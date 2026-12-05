@@ -29,6 +29,41 @@ function EconomyService:clear(player: Player)
 	self.ledgers[player] = nil
 end
 
+function EconomyService:beginShift(player: Player)
+	self.ledgers[player] = newLedger()
+	self.ledgers[player].openedAt = os.time()
+	self.ledgers[player].active = true
+end
+
+function EconomyService:closeShift(player: Player)
+	local l = self.ledgers[player]
+	if not l or not l.active then
+		return nil
+	end
+	local summary = {
+		revenue = l.revenue,
+		tips = l.tips,
+		ingredients = l.ingredients,
+		refunds = l.refunds,
+		served = l.served,
+		wasted = l.wasted,
+		net = l.revenue + l.tips - l.ingredients,
+		openedAt = l.openedAt,
+		closedAt = os.time(),
+	}
+	local data = self.S.PlayerDataService:get(player)
+	if data then
+		data.stats.shifts = (data.stats.shifts or 0) + 1
+		data.stats.tips = (data.stats.tips or 0) + summary.tips
+		data.stats.ingredientsSpent = (data.stats.ingredientsSpent or 0) + summary.ingredients
+		data.stats.netProfit = (data.stats.netProfit or 0) + summary.net
+		data.stats.lastShift = summary
+		self.S.PlayerDataService:markDirty(player)
+	end
+	l.active = false
+	return summary
+end
+
 function EconomyService:getCash(player: Player): number
 	local data = self.S.PlayerDataService:get(player)
 	return data and data.cash or 0

@@ -12,7 +12,7 @@ local Feedback = require(script.Parent.Parent.Util.Feedback)
 local PlayerDataService = {}
 
 local STORE_NAME = "BasakToast_PlayerData"
-local SCHEMA_VERSION = 1
+local SCHEMA_VERSION = 2
 local AUTOSAVE_INTERVAL = 120
 local RETRIES = 3
 
@@ -29,6 +29,21 @@ local DEFAULT_DATA = {
 		served = 0,
 		perfectToasts = 0,
 		revenue = 0,
+		tips = 0,
+		ingredientsSpent = 0,
+		netProfit = 0,
+		shifts = 0,
+		lastShift = {
+			revenue = 0,
+			tips = 0,
+			ingredients = 0,
+			refunds = 0,
+			served = 0,
+			wasted = 0,
+			net = 0,
+			openedAt = 0,
+			closedAt = 0,
+		},
 	},
 	unlocks = {
 		menus = { BasakEgg = true, BasakHamCheese = true },
@@ -59,7 +74,10 @@ end
 -- 스키마 마이그레이션. 버전이 오를 때마다 단계를 추가한다.
 local function migrate(data)
 	data.schema = data.schema or 1
-	-- if data.schema < 2 then ... data.schema = 2 end
+	if data.schema < 2 then
+		-- Preserve prior totals. New shift rollups start at zero until the next close.
+		data.schema = 2
+	end
 	return fillDefaults(data, DEFAULT_DATA)
 end
 

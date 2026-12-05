@@ -172,5 +172,29 @@ check("unwrapped rejected", (function()
 	return OrderService:serve(player, t4, raw) == nil
 end)())
 
+-------------------------------------------------- EconomyService shift settlement
+local EconomyService = vrequire(serverRoot.Services.EconomyService)
+local financeData = {
+	cash = 10000,
+	stats = { served = 0, revenue = 0, tips = 0, ingredientsSpent = 0, netProfit = 0, shifts = 0 },
+}
+EconomyService:Init({
+	PlayerDataService = {
+		get = function() return financeData end,
+		markDirty = function() end,
+	},
+})
+EconomyService:beginShift(player)
+EconomyService:earnSale(player, 3200, 800)
+check("shift ingredient cost", EconomyService:spend(player, 500, "ingredient"))
+EconomyService:recordWaste(player)
+local shift = EconomyService:closeShift(player)
+check("shift net is sales plus tips less food", shift and shift.net == 3500, shift and shift.net)
+check("shift counters saved", financeData.stats.shifts == 1 and financeData.stats.tips == 800 and financeData.stats.ingredientsSpent == 500)
+check("shift waste saved", financeData.stats.lastShift.wasted == 1)
+check("shift cannot settle twice", EconomyService:closeShift(player) == nil)
+EconomyService:beginShift(player)
+check("new shift starts empty", EconomyService:netProfit(player) == 0)
+
 print(string.format("logic tests: %d passed, %d failed", passed, failed))
 return failed

@@ -164,8 +164,29 @@ end
 
 function CustomerService:toggleOpen(player: Player, ts)
 	local open = not self:isOpen(ts.id)
+	if not open then
+		for _, customer in self.byId do
+			if customer.truckId == ts.id and customer.state ~= "Leaving" then
+				return Feedback.notify(player, "notify.closeAfterCustomers", nil, "info")
+			end
+		end
+	end
 	self:setOpen(ts.id, open)
-	Feedback.notify(player, open and "notify.storeOpened" or "notify.storeClosed", nil, open and "good" or "info")
+	if open then
+		self.S.EconomyService:beginShift(player)
+		Feedback.notify(player, "notify.storeOpened", nil, "good")
+	else
+		local summary = self.S.EconomyService:closeShift(player)
+		Feedback.notify(player, "notify.storeClosed", nil, "info")
+		if summary then
+			Feedback.notify(player, "notify.shiftSummary", {
+				revenue = Localize.money(summary.revenue),
+				tips = Localize.money(summary.tips),
+				ingredients = Localize.money(summary.ingredients),
+				net = Localize.money(summary.net),
+			}, "good")
+		end
+	end
 	Feedback.fx(player, "UIClick")
 end
 
@@ -281,6 +302,7 @@ end
 
 function CustomerService:clearTruck(truckId: string)
 	local store = self.stores[truckId]
+	local refs = self.S.PlotService.trucks[truckId]
 	if store then
 		store.spots = {}
 	end
@@ -289,6 +311,9 @@ function CustomerService:clearTruck(truckId: string)
 			c.model:Destroy()
 			self.byId[id] = nil
 		end
+	end
+	if store and store.open and refs and refs.owner then
+		self.S.EconomyService:closeShift(refs.owner)
 	end
 	self:setOpen(truckId, false)
 end
