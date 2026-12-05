@@ -669,7 +669,7 @@ function HUD.refreshKitchen()
 end
 
 function HUD.tutorialAction(kind: string, held: string, target: Instance?)
-	if tutorialStep == 1 and kind == "Window" and target and target:GetAttribute("Open") == false then
+	if tutorialStep == 1 and kind == "Window" and target and target:GetAttribute("Open") ~= true then
 		tutorialStep = 2
 	elseif tutorialStep == 2 and kind == "Customer" and target and target:GetAttribute("State") == "Ordering" then
 		tutorialStep = 3
