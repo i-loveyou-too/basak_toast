@@ -125,6 +125,7 @@ function CoachService:snapshot(player: Player, refs)
 		molds = ts.molds,
 		pitcherOut = ts.pitcherOut,
 		wrapWaiting = ts.wrapWaiting ~= nil,
+		sauceReady = player:GetAttribute("SauceReady") == true,
 	}
 	local activeBoard = ts.boards[ts.activeBoard] or ts.board
 	if #activeBoard.layers == 0 then activeBoard = ts.board end
@@ -204,7 +205,11 @@ function CoachService:resolve(target, refs, ts): Instance?
 		return refs.slots[target.index]
 	elseif kind == "board" then
 		local board = ts.boards[ts.activeBoard]
-		return board and #board.layers > 0 and board.part or refs.board
+		if board and #board.layers > 0 then return board.part end
+		for _, candidate in ts.boards do
+			if #candidate.layers > 0 then return candidate.part end
+		end
+		return refs.board
 	elseif kind == "item" then
 		local item = S.ItemService.items[target.id]
 		return item and item.model or nil

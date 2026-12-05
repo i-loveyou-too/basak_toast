@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Cooking = require(Shared.Config.Cooking)
 local Net = require(Shared.Constants.Net)
+local Feedback = require(script.Parent.Parent.Util.Feedback)
 
 local InteractionService = {}
 
@@ -76,6 +77,9 @@ function InteractionService:onInteract(player: Player, target, mode)
 	local ts = self.S.CookingService.trucks[refs.id]
 	if not ts then
 		return
+	end
+	if player:GetAttribute("SauceReady") == true and kind ~= "Board" and kind ~= "HoldingSlot" and kind ~= "SauceBottle" then
+		return Feedback.notify(player, "notify.sauceChooseBoard", nil, "info")
 	end
 	if mode == "flip" then
 		local item

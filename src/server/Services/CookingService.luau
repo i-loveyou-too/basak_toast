@@ -140,6 +140,7 @@ function CookingService:resetTruck(truckId: string)
 		tray.part:SetAttribute("Occupied", false)
 	end
 	ts.activeBoard = 0
+	if ts.refs.owner then ts.refs.owner:SetAttribute("SauceReady", false) end
 	ts.molds = Cooking.StartEggMolds
 	ts.pitcherOut = false
 	ts.butter = 0
@@ -534,6 +535,9 @@ end
 H.HoldingSlot = function(self, player, ts, target)
 	local tray = ts.holdingSlots[target:GetAttribute("HoldingIndex")]
 	if not tray then return end
+	if player:GetAttribute("SauceReady") == true then
+		return self:applySauce(player, ts, tray.board)
+	end
 	if #tray.board.layers > 0 then
 		return self:useBoard(player, ts, tray.board)
 	end
@@ -693,6 +697,9 @@ function CookingService:flip(player, item)
 end
 
 function CookingService:useBoard(player, ts, board)
+	if player:GetAttribute("SauceReady") == true then
+		return self:applySauce(player, ts, board)
+	end
 	local held = IS:getHeld(player)
 	local layers = board.layers
 	ts.activeBoard = board.index
@@ -730,13 +737,23 @@ H.Board = function(self, player, ts, target)
 end
 
 H.SauceBottle = function(self, player, ts)
-	local board = ts.boards[ts.activeBoard] or ts.board
-	local layers = board.layers
-	if #layers == 0 then
-		for _, candidate in ts.boards do
-			if #candidate.layers > 0 then board, layers = candidate, candidate.layers break end
-		end
+	if player:GetAttribute("SauceReady") == true then
+		player:SetAttribute("SauceReady", false)
+		return Feedback.notify(player, "notify.sauceCancelled", nil, "info")
 	end
+	local hasBase = false
+	for _, board in ts.boards do
+		if #board.layers > 0 then hasBase = true break end
+	end
+	if not hasBase then
+		return Feedback.notify(player, "notify.sauceNeedsBase", nil, "bad")
+	end
+	player:SetAttribute("SauceReady", true)
+	Feedback.notify(player, "notify.sauceChooseBoard", nil, "info")
+end
+
+function CookingService:applySauce(player, ts, board)
+	local layers = board.layers
 	if #layers == 0 then
 		return Feedback.notify(player, "notify.sauceNeedsBase", nil, "bad")
 	end
@@ -749,6 +766,7 @@ H.SauceBottle = function(self, player, ts)
 	end
 	local sauce = IS:create("Sauce", player, ts.id)
 	self:pushLayer(ts, board, sauce, player)
+	player:SetAttribute("SauceReady", false)
 	Feedback.notify(player, "notify.sauceAdded", nil, "good")
 end
 

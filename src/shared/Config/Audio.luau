@@ -9,13 +9,14 @@ local Audio = {
 		Default = 0.6,
 		Ambient = 0.35,
 		Music = 0.22,
+		Sizzle = 0.28,
 	},
 
 	Sfx = {
 		Pick = "rbxassetid://133240825703908", -- 재료 집기
 		Place = "rbxassetid://122186242051782", -- 내려놓기
 		Butter = "rbxassetid://133431813882174", -- 버터 녹는 소리
-		Sizzle = "rbxassetid://77469781138837", -- 철판에 올릴 때
+		Sizzle = "rbxassetid://85677403517631", -- 부드러운 철판 지글음 (기존 저음 충격음 교체)
 		Flip = "rbxassetid://104352303909718", -- 뒤집개 + 철판
 		Pour = "rbxassetid://136317476936715", -- 계란물 붓기
 		Lift = "rbxassetid://78355607353750", -- 계란 틀 들어 올리기

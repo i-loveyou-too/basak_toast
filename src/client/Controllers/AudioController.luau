@@ -23,7 +23,7 @@ local function getSound(name: string): Sound?
 		s = Instance.new("Sound")
 		s.Name = name
 		s.SoundId = id
-		s.Volume = Audio.Volume.Default
+		s.Volume = Audio.Volume[name] or Audio.Volume.Default
 		s.SoundGroup = group
 		s.Parent = SoundService
 		cache[name] = s

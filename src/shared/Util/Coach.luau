@@ -75,6 +75,9 @@ function Coach.next(s, Menu)
 	if not s.inKitchen then
 		return result("coach.enterTruck", { { kind = "door" } })
 	end
+	if s.sauceReady then
+		return result("coach.sauceHere", { { kind = "board" } })
+	end
 	if not s.windowOpen then
 		return result("coach.openWindow", { { kind = "window" } })
 	end

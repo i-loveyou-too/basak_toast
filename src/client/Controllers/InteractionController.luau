@@ -74,6 +74,14 @@ local function hintFor(target: Instance): string?
 	local kind = target:GetAttribute("Interact")
 	local held = player:GetAttribute("Held") or ""
 	local empty = held == ""
+	if player:GetAttribute("SauceReady") == true then
+		if kind == "SauceBottle" then return T("hint.sauceCancel") end
+		if kind == "Board" or kind == "HoldingSlot" then
+			local occupied = (target:GetAttribute("Count") or 0) > 0 or (kind == "Board" and target:IsA("Model"))
+			return occupied and T("hint.sauceHere") or T("notify.sauceNeedsBase")
+		end
+		return T("notify.sauceChooseBoard")
+	end
 
 	if SOURCES[kind] then
 		local item = SOURCES[kind]
@@ -219,10 +227,15 @@ function InteractionController.init(dependencies)
 		end
 		current = target
 		highlight.Adornee = target
+		local sauceHere = player:GetAttribute("SauceReady") == true and target ~= nil
+			and (target:GetAttribute("Interact") == "Board" or target:GetAttribute("Interact") == "HoldingSlot")
+			and ((target:GetAttribute("Count") or 0) > 0 or target:IsA("Model"))
+		highlight.FillColor = sauceHere and Palette.TomatoRed or Palette.ButterYellow
+		highlight.OutlineColor = highlight.FillColor
 		if highlight.Parent ~= workspace.CurrentCamera then
 			highlight.Parent = workspace.CurrentCamera
 		end
-		deps.HUD.setHint(target and hintFor(target) or nil)
+		deps.HUD.setHint(target and hintFor(target) or (player:GetAttribute("SauceReady") == true and T("notify.sauceChooseBoard") or nil))
 	end)
 
 	UserInputService.InputBegan:Connect(function(input, processed)

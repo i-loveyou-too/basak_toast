@@ -205,6 +205,7 @@ function PlotService:exitKitchen(player: Player)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	player:SetAttribute("InKitchen", false)
+	player:SetAttribute("SauceReady", false)
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	if refs and character then
 		character:PivotTo(refs.exitCFrame)

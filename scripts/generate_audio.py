@@ -72,6 +72,28 @@ def effect(name: str, duration: float, tones=(), noises=()) -> None:
     write(name, buf)
 
 
+def sizzle() -> None:
+    """Soft, steady frying hiss with tiny fat bubbles and no low impact."""
+    duration = 1.25
+    buf = [0.0] * int(duration * RATE)
+    rng = random.Random(260606)
+    low = 0.0
+    smooth = 0.0
+    bubbles = [int((0.12 + i * 0.075 + rng.random() * 0.045) * RATE) for i in range(12)]
+    for j in range(len(buf)):
+        t = j / RATE
+        raw = rng.uniform(-1, 1)
+        low = low * 0.985 + raw * 0.015
+        smooth = smooth * 0.35 + (raw - low) * 0.65
+        envelope = min(1.0, t / 0.09, (duration - t) / 0.18)
+        buf[j] = smooth * 0.12 * max(0.0, envelope)
+        for start in bubbles:
+            age = j - start
+            if 0 <= age < 75:
+                buf[j] += 0.035 * math.exp(-age / 17) * math.sin(2 * math.pi * 2300 * age / RATE)
+    write("Sizzle", buf)
+
+
 def music() -> None:
     # Original 8-bar, 4/4 theme. The final chord resolves to the first chord.
     beat = 60 / 116
@@ -104,7 +126,9 @@ music()
 effect("Pick", .32, [(0, .22, 67, .32, "pluck"), (.08, .22, 72, .24, "bell")])
 effect("Place", .30, [(0, .22, 60, .25, "pluck")], [(0, .08, .12, 8)])
 effect("Butter", .8, [(0, .5, 76, .10, "bell")], [(0, .75, .32, 2)])
-effect("Sizzle", 1.0, noises=[(0, .95, .50, 1.2)])
+# Keep the original RNG sequence for all other effects when only Sizzle changes.
+noise([0.0] * RATE, 0, .95, .50, 1.2)
+sizzle()
 effect("Flip", .48, [(0.09, .3, 72, .26, "pluck")], [(0, .16, .28, 8)])
 effect("Pour", .85, noises=[(0, .75, .20, 1.0), (.17, .5, .16, 2)])
 effect("Lift", .40, [(0, .3, 74, .27, "pluck")], [(0, .12, .10, 7)])
