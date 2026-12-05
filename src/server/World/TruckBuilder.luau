@@ -171,9 +171,9 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 	for i = -3, 3 do
 		P({ name = "CabinetLine", size = Vector3.new(0.06, 2.0, 0.04), cf = L(i * 2.4, FLOOR_TOP + 1.3, 0.49), color = Palette.BrownSoft, collide = false, parent = interior })
 	end
-	-- 뒤 조리대
-	P({ name = "BackCabinet", size = Vector3.new(12.0, 2.6, 1.6), cf = L(-0.5, FLOOR_TOP + 1.3, -3.4), color = Palette.CreamShade, parent = interior })
-	Shapes.roundedSlab({ name = "BackTop", size = Vector3.new(12.0, 0.2, 1.8), radius = 0.15, cf = L(-0.5, COUNTER_TOP - 0.1, -3.35), color = Palette.Wood, parent = interior })
+	-- 후면 수납장을 벽 쪽으로 얕게 붙여 중앙 통로를 확보한다.
+	P({ name = "BackCabinet", size = Vector3.new(12.0, 2.6, 0.75), cf = L(-0.5, FLOOR_TOP + 1.3, -3.78), color = Palette.CreamShade, parent = interior })
+	Shapes.roundedSlab({ name = "BackTop", size = Vector3.new(12.0, 0.2, 0.95), radius = 0.15, cf = L(-0.5, COUNTER_TOP - 0.1, -3.75), color = Palette.Wood, parent = interior })
 	-- 냉장고
 	Shapes.roundedBox({ name = "Fridge", size = Vector3.new(2.0, 5.8, 1.8), radius = 0.3, cf = L(7.6, FLOOR_TOP + 2.9, -3.3), color = Palette.CreamLight, parent = interior })
 	P({ name = "FridgeHandle", size = Vector3.new(0.12, 1.4, 0.12), cf = L(6.9, FLOOR_TOP + 3.6, -2.35), color = Palette.ToastBrown, parent = interior })

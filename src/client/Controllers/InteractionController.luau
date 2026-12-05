@@ -201,7 +201,7 @@ function InteractionController.init(dependencies)
 			return
 		end
 		local target = nil
-		if player:GetAttribute("RecipeBookOpen") ~= true and UserInputService.MouseEnabled then
+		if player:GetAttribute("RecipeBookOpen") ~= true and player:GetAttribute("CameraSettingsOpen") ~= true and UserInputService.MouseEnabled then
 			local point = UserInputService:GetMouseLocation()
 			if not deps.HUD.pointerOverUI(point) then
 				target = raycast(cursorRay())
@@ -221,7 +221,7 @@ function InteractionController.init(dependencies)
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
 			local point = UserInputService:GetMouseLocation()
-			if player:GetAttribute("RecipeBookOpen") ~= true and not deps.HUD.pointerOverUI(point) then
+			if player:GetAttribute("RecipeBookOpen") ~= true and player:GetAttribute("CameraSettingsOpen") ~= true and not deps.HUD.pointerOverUI(point) then
 				send(raycast(cursorRay()))
 			end
 		end
@@ -234,7 +234,7 @@ function InteractionController.init(dependencies)
 		end
 		local camera = workspace.CurrentCamera
 		local p = positions[1]
-		if player:GetAttribute("RecipeBookOpen") ~= true and not deps.HUD.pointerOverUI(p) then
+		if player:GetAttribute("RecipeBookOpen") ~= true and player:GetAttribute("CameraSettingsOpen") ~= true and not deps.HUD.pointerOverUI(p) then
 			send(raycast(camera:ScreenPointToRay(p.X, p.Y)))
 		end
 	end)

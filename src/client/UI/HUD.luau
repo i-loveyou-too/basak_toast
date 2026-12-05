@@ -243,6 +243,76 @@ function HUD.init()
 	pad(recipeButton, 12, 0)
 	refs.recipeButton = recipeButton
 
+	local settingsButton = Instance.new("TextButton")
+	settingsButton.Name = "CameraSettingsButton"
+	settingsButton.AnchorPoint = Vector2.new(1, 0)
+	settingsButton.Position = UDim2.new(1, 0, 0, 92)
+	settingsButton.Size = UDim2.fromOffset(150, 36)
+	settingsButton.BackgroundColor3 = Palette.CreamLight
+	settingsButton.Font = FONT
+	settingsButton.TextSize = 15
+	settingsButton.TextColor3 = Palette.ToastBrown
+	settingsButton.Text = T("ui.cameraSettings")
+	settingsButton.Parent = safe
+	corner(settingsButton, UDim.new(1, 0))
+	stroke(settingsButton)
+	refs.settingsButton = settingsButton
+
+	local settingsPanel = Instance.new("Frame")
+	settingsPanel.Name = "CameraSettings"
+	settingsPanel.AnchorPoint = Vector2.new(1, 0)
+	settingsPanel.Position = UDim2.new(1, 0, 0, 134)
+	settingsPanel.Size = UDim2.fromOffset(230, 148)
+	settingsPanel.BackgroundColor3 = Palette.MilkCream
+	settingsPanel.Visible = false
+	settingsPanel.Parent = safe
+	corner(settingsPanel, UDim.new(0, 16))
+	stroke(settingsPanel)
+	refs.settingsPanel = settingsPanel
+	local function settingRow(name, y)
+		local button = Instance.new("TextButton")
+		button.Name = name
+		button.Position = UDim2.fromOffset(10, y)
+		button.Size = UDim2.new(1, -20, 0, 38)
+		button.BackgroundColor3 = Palette.CreamLight
+		button.Font = FONT
+		button.TextSize = 15
+		button.TextColor3 = Palette.ToastBrown
+		button.Parent = settingsPanel
+		corner(button, UDim.new(0, 10))
+		return button
+	end
+	local sensitivityButton = settingRow("Sensitivity", 8)
+	local invertXButton = settingRow("InvertX", 55)
+	local invertYButton = settingRow("InvertY", 102)
+	local levels = { 0.5, 0.75, 1, 1.25, 1.5, 2 }
+	local function refreshSettings()
+		sensitivityButton.Text = T("ui.cameraSensitivity", { value = tostring(player:GetAttribute("CameraSensitivity") or 1) })
+		invertXButton.Text = T("ui.cameraInvertX") .. "  " .. T(player:GetAttribute("CameraInvertX") and "ui.on" or "ui.off")
+		invertYButton.Text = T("ui.cameraInvertY") .. "  " .. T(player:GetAttribute("CameraInvertY") and "ui.on" or "ui.off")
+	end
+	sensitivityButton.Activated:Connect(function()
+		local current = player:GetAttribute("CameraSensitivity") or 1
+		for i, value in levels do
+			if value == current then player:SetAttribute("CameraSensitivity", levels[i % #levels + 1]) break end
+		end
+		refreshSettings()
+	end)
+	invertXButton.Activated:Connect(function()
+		player:SetAttribute("CameraInvertX", not player:GetAttribute("CameraInvertX"))
+		refreshSettings()
+	end)
+	invertYButton.Activated:Connect(function()
+		player:SetAttribute("CameraInvertY", not player:GetAttribute("CameraInvertY"))
+		refreshSettings()
+	end)
+	settingsButton.Activated:Connect(function()
+		settingsPanel.Visible = not settingsPanel.Visible
+		player:SetAttribute("CameraSettingsOpen", settingsPanel.Visible)
+		refreshSettings()
+	end)
+	refreshSettings()
+
 	local book = Instance.new("Frame")
 	book.Name = "RecipeBook"
 	book.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -583,6 +653,11 @@ end
 function HUD.refreshKitchen()
 	local inKitchen = player:GetAttribute("InKitchen") == true
 	refs.crosshair.Visible = false
+	refs.settingsButton.Visible = inKitchen
+	if not inKitchen then
+		refs.settingsPanel.Visible = false
+		player:SetAttribute("CameraSettingsOpen", false)
+	end
 	refs.exit.Visible = inKitchen
 	refs.orderList.Visible = inKitchen or #orders > 0
 	refs.tutorial.Visible = inKitchen and tutorialStep <= 6
@@ -628,7 +703,7 @@ local function containsPoint(gui, point)
 end
 
 function HUD.pointerOverUI(point: Vector2): boolean
-	if refs.recipeBook.Visible then return true end
+	if refs.recipeBook.Visible or refs.settingsPanel.Visible then return true end
 	for _, gui in refs.gui:GetDescendants() do
 		if gui:IsA("GuiButton") and gui.Visible and containsPoint(gui, point) then
 			local ancestor = gui.Parent
