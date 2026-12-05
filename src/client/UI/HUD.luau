@@ -1,5 +1,5 @@
 --!nonstrict
--- 기본 HUD (GDD 18장): 보유 현금, 영업 상태, 주문 목록, 상호작용 안내, 들고 있는 재료, 조준점
+-- 기본 HUD (GDD 18장): 보유 현금, 영업 상태, 주문 목록, 커서 상호작용 안내, 들고 있는 재료
 -- 밀크 크림 배경 · 둥근 모서리 · 따뜻한 브라운 텍스트 · 화면을 가리지 않는 작은 크기
 
 local Players = game:GetService("Players")
@@ -145,7 +145,7 @@ function HUD.init()
 	layout.Parent = list
 	refs.orderList = list
 
-	-- 조준점
+	-- 커서 조작에서는 중앙 조준점이 실제 클릭 위치를 오해하게 만들므로 숨긴다.
 	local cross = Instance.new("Frame")
 	cross.Name = "Crosshair"
 	cross.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -582,7 +582,7 @@ end
 
 function HUD.refreshKitchen()
 	local inKitchen = player:GetAttribute("InKitchen") == true
-	refs.crosshair.Visible = inKitchen
+	refs.crosshair.Visible = false
 	refs.exit.Visible = inKitchen
 	refs.orderList.Visible = inKitchen or #orders > 0
 	refs.tutorial.Visible = inKitchen and tutorialStep <= 6
@@ -622,6 +622,27 @@ function HUD.refreshStatus()
 end
 
 local currentHint = nil
+local function containsPoint(gui, point)
+	local pos, size = gui.AbsolutePosition, gui.AbsoluteSize
+	return point.X >= pos.X and point.Y >= pos.Y and point.X < pos.X + size.X and point.Y < pos.Y + size.Y
+end
+
+function HUD.pointerOverUI(point: Vector2): boolean
+	if refs.recipeBook.Visible then return true end
+	for _, gui in refs.gui:GetDescendants() do
+		if gui:IsA("GuiButton") and gui.Visible and containsPoint(gui, point) then
+			local ancestor = gui.Parent
+			local visible = true
+			while ancestor and ancestor ~= refs.gui do
+				if ancestor:IsA("GuiObject") and not ancestor.Visible then visible = false break end
+				ancestor = ancestor.Parent
+			end
+			if visible then return true end
+		end
+	end
+	return false
+end
+
 function HUD.setHint(text: string?)
 	if text == currentHint then
 		return

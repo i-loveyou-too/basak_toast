@@ -15,6 +15,8 @@ local KITCHEN_FOV = 84
 local WORLD_FOV = 70
 local CAMERA_BIND = "BasakKitchenCamera"
 local LOOK_SENSITIVITY = 0.0025
+local PAN_SENSITIVITY = 0.0022
+local WHEEL_SENSITIVITY = 0.045
 local MIN_PITCH = math.rad(18)
 local MAX_PITCH = math.rad(68)
 -- PlotService의 주방 배치에 맞춰 카메라를 아바타 루트 기준으로 고정한다.
@@ -27,6 +29,9 @@ local pitch = math.rad(34)
 local oldMouseBehavior = Enum.MouseBehavior.Default
 local oldMouseIconEnabled = true
 local kitchenCameraActive = false
+local rightDragging = false
+local hiddenParts = {}
+local lastTouchPan = Vector2.zero
 
 local function updatePrompts(inKitchen: boolean)
 	local trucks = workspace:FindFirstChild("Trucks")
@@ -42,11 +47,20 @@ local function updatePrompts(inKitchen: boolean)
 	end
 end
 
-local function setLocalHeadHidden(hidden: boolean)
+local function setLocalAvatarHidden(hidden: boolean)
 	local character = player.Character
-	local head = character and character:FindFirstChild("Head")
-	if head and head:IsA("BasePart") then
-		head.LocalTransparencyModifier = hidden and 1 or 0
+	if hidden and character then
+		for _, part in character:GetDescendants() do
+			if part:IsA("BasePart") then
+				if hiddenParts[part] == nil then hiddenParts[part] = part.LocalTransparencyModifier end
+				part.LocalTransparencyModifier = 1
+			end
+		end
+	else
+		for part, old in hiddenParts do
+			if part.Parent then part.LocalTransparencyModifier = old end
+		end
+		table.clear(hiddenParts)
 	end
 end
 
@@ -66,11 +80,9 @@ local function beginKitchenCamera()
 		oldMouseIconEnabled = UserInputService.MouseIconEnabled
 		kitchenCameraActive = true
 	end
-	local recipeOpen = player:GetAttribute("RecipeBookOpen") == true
-	local hasMouse = UserInputService.MouseEnabled and UserInputService.KeyboardEnabled
-	UserInputService.MouseBehavior = (recipeOpen or not hasMouse) and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
-	UserInputService.MouseIconEnabled = recipeOpen and hasMouse
-	setLocalHeadHidden(true)
+	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	UserInputService.MouseIconEnabled = true
+	setLocalAvatarHidden(true)
 
 	local look = root.CFrame.LookVector
 	yaw = math.atan2(look.X, look.Z)
@@ -81,6 +93,11 @@ local function beginKitchenCamera()
 		local currentCharacter = player.Character
 		local currentRoot = currentCharacter and currentCharacter:FindFirstChild("HumanoidRootPart")
 		if not currentRoot then return end
+		-- Newly loaded accessories must also stay out of the local first-person view.
+		setLocalAvatarHidden(true)
+		if UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default then
+			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		end
 		local position = currentRoot.Position + Vector3.new(0, CAMERA_HEIGHT, 0) + currentRoot.CFrame.LookVector * CAMERA_FORWARD
 		local horizontal = math.cos(pitch)
 		local direction = Vector3.new(math.sin(yaw) * horizontal, -math.sin(pitch), math.cos(yaw) * horizontal)
@@ -112,7 +129,8 @@ local function endKitchenCamera()
 		UserInputService.MouseIconEnabled = oldMouseIconEnabled
 		kitchenCameraActive = false
 	end
-	setLocalHeadHidden(false)
+	rightDragging = false
+	setLocalAvatarHidden(false)
 	-- 주방에서 나올 때 자연스럽게 기본 카메라 줌으로 복귀
 	player.CameraMinZoomDistance = 12
 	task.delay(0.15, function()
@@ -153,24 +171,37 @@ function CameraController.init()
 
 	UserInputService.InputChanged:Connect(function(input, processed)
 		if processed or player:GetAttribute("InKitchen") ~= true or player:GetAttribute("RecipeBookOpen") == true then return end
-		local isMouse = input.UserInputType == Enum.UserInputType.MouseMovement
-		local isTouch = input.UserInputType == Enum.UserInputType.Touch and UserInputService.TouchEnabled
-		if not isMouse and not isTouch then return end
-		yaw += input.Delta.X * LOOK_SENSITIVITY
-		pitch = math.clamp(pitch + input.Delta.Y * LOOK_SENSITIVITY, MIN_PITCH, MAX_PITCH)
+		if input.UserInputType == Enum.UserInputType.MouseMovement and rightDragging then
+			yaw += input.Delta.X * LOOK_SENSITIVITY
+			pitch = math.clamp(pitch + input.Delta.Y * LOOK_SENSITIVITY, MIN_PITCH, MAX_PITCH)
+		end
 	end)
-	player:GetAttributeChangedSignal("RecipeBookOpen"):Connect(function()
-		if player:GetAttribute("InKitchen") ~= true then return end
-		local open = player:GetAttribute("RecipeBookOpen") == true
-		local hasMouse = UserInputService.MouseEnabled and UserInputService.KeyboardEnabled
-		UserInputService.MouseBehavior = (open or not hasMouse) and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
-		UserInputService.MouseIconEnabled = open and hasMouse
+	UserInputService.PointerAction:Connect(function(wheel, pan, _pinch, processed)
+		if processed or player:GetAttribute("InKitchen") ~= true or player:GetAttribute("RecipeBookOpen") == true then return end
+		yaw += pan.X * PAN_SENSITIVITY
+		pitch = math.clamp(pitch + pan.Y * PAN_SENSITIVITY - wheel * WHEEL_SENSITIVITY, MIN_PITCH, MAX_PITCH)
+	end)
+	UserInputService.TouchPan:Connect(function(_positions, translation, _velocity, state, processed)
+		if state == Enum.UserInputState.Begin then lastTouchPan = Vector2.zero end
+		local delta = translation - lastTouchPan
+		lastTouchPan = translation
+		if processed or player:GetAttribute("InKitchen") ~= true or player:GetAttribute("RecipeBookOpen") == true then return end
+		if state == Enum.UserInputState.Change then
+			yaw += delta.X * PAN_SENSITIVITY
+			pitch = math.clamp(pitch + delta.Y * PAN_SENSITIVITY, MIN_PITCH, MAX_PITCH)
+		end
 	end)
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if processed then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton2 and player:GetAttribute("InKitchen") == true then
+			rightDragging = true
+		end
 		if input.KeyCode == Enum.KeyCode.Q and player:GetAttribute("InKitchen") then
 			Net.get("Kitchen"):FireServer("exit")
 		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton2 then rightDragging = false end
 	end)
 end
 

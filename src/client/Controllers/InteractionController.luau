@@ -1,6 +1,6 @@
 --!nonstrict
 -- 1인칭 상호작용 (GDD 7장, 10.1)
--- PC: 화면 중앙 조준점 기준 레이캐스트 + 마우스 클릭 / 모바일: 터치한 지점 레이캐스트
+-- PC: 실제 커서 위치 레이캐스트 / 모바일: 터치한 지점 레이캐스트
 -- 클라이언트는 대상 Instance만 보내고, 실제 판정은 모두 서버에서 한다.
 
 local Players = game:GetService("Players")
@@ -59,10 +59,10 @@ local function raycast(ray: Ray): Instance?
 	return target
 end
 
-local function centerRay(): Ray
+local function cursorRay(): Ray
 	local camera = workspace.CurrentCamera
-	local size = camera.ViewportSize
-	return camera:ViewportPointToRay(size.X / 2, size.Y / 2)
+	local point = UserInputService:GetMouseLocation()
+	return camera:ViewportPointToRay(point.X, point.Y)
 end
 
 ----------------------------------------------------------------------------- 안내 문구
@@ -197,9 +197,16 @@ function InteractionController.init(dependencies)
 		if player:GetAttribute("InKitchen") ~= true then
 			current = nil
 			highlight.Adornee = nil
+			deps.HUD.setHint(nil)
 			return
 		end
-		local target = raycast(centerRay())
+		local target = nil
+		if player:GetAttribute("RecipeBookOpen") ~= true and UserInputService.MouseEnabled then
+			local point = UserInputService:GetMouseLocation()
+			if not deps.HUD.pointerOverUI(point) then
+				target = raycast(cursorRay())
+			end
+		end
 		current = target
 		highlight.Adornee = target
 		if highlight.Parent ~= workspace.CurrentCamera then
@@ -213,7 +220,10 @@ function InteractionController.init(dependencies)
 			return
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
-			send(current)
+			local point = UserInputService:GetMouseLocation()
+			if player:GetAttribute("RecipeBookOpen") ~= true and not deps.HUD.pointerOverUI(point) then
+				send(raycast(cursorRay()))
+			end
 		end
 	end)
 
@@ -224,7 +234,9 @@ function InteractionController.init(dependencies)
 		end
 		local camera = workspace.CurrentCamera
 		local p = positions[1]
-		send(raycast(camera:ScreenPointToRay(p.X, p.Y)))
+		if player:GetAttribute("RecipeBookOpen") ~= true and not deps.HUD.pointerOverUI(p) then
+			send(raycast(camera:ScreenPointToRay(p.X, p.Y)))
+		end
 	end)
 end
 
