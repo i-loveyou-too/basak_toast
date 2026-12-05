@@ -142,6 +142,13 @@ function CustomerService:isOpen(truckId: string): boolean
 	return store ~= nil and store.open
 end
 
+function CustomerService:hasCustomers(truckId: string): boolean
+	for _, customer in self.byId do
+		if customer.truckId == truckId then return true end
+	end
+	return false
+end
+
 function CustomerService:setOpen(truckId: string, open: boolean)
 	local store = self.stores[truckId]
 	local refs = self.S.PlotService.trucks[truckId]
@@ -153,7 +160,8 @@ function CustomerService:setOpen(truckId: string, open: boolean)
 		store.nextSpawn = now() + CFG.FirstSpawnDelay
 	end
 	local target = open and refs.shutterOpen or refs.shutterClosed
-	Anim.tween(refs.shutter, 0.6, { Size = target.size, CFrame = target.cf }, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+	if refs.shutterTween then refs.shutterTween:Cancel() end
+	refs.shutterTween = Anim.tween(refs.shutter, 0.6, { Size = target.size, CFrame = target.cf }, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
 	refs.shutterGui.Enabled = not open
 	refs.shutter:SetAttribute("Open", open)
 	local owner = refs.owner
@@ -164,6 +172,9 @@ end
 
 function CustomerService:toggleOpen(player: Player, ts)
 	local open = not self:isOpen(ts.id)
+	if open and not self.S.VehicleService:isServiceParked(ts.id) then
+		return Feedback.notify(player, "world.serviceParking", nil, "info")
+	end
 	if not open then
 		for _, customer in self.byId do
 			if customer.truckId == ts.id and customer.state ~= "Leaving" then

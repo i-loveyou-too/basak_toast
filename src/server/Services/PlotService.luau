@@ -1,7 +1,6 @@
 --!nonstrict
 -- 영업 구역의 푸드트럭 생성과 소유권 배정, 주방 출입 (GDD 5장, 6장)
--- Phase 1: 구역마다 트럭 한 대. 접속한 플레이어에게 빈 트럭을 배정한다.
--- Phase 2에서 차량 운전/주차가 들어오면 "주차된 트럭에서만 영업 시작" 규칙으로 바뀐다.
+-- 접속 시 빈 차량을 배정한다. 이후 주차 위치와 차량 ID는 독립적이다.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,6 +11,7 @@ local Localize = require(Shared.Localization.Localize)
 local Palette = require(Shared.Config.Palette)
 local TruckBuilder = require(script.Parent.Parent.World.TruckBuilder)
 local Feedback = require(script.Parent.Parent.Util.Feedback)
+local WorldPrompt = require(script.Parent.Parent.World.WorldPrompt)
 
 local PlotService = {}
 
@@ -136,6 +136,7 @@ function PlotService:release(player: Player)
 			self.S.CustomerService:clearTruck(id)
 			self.S.CookingService:resetTruck(id)
 			self.S.OrderService:clearOwner(player.UserId)
+			self.S.VehicleService:returnTruck(id)
 			refs.owner = nil
 			refs.ownerTag.Enabled = false
 		end
@@ -153,6 +154,9 @@ function PlotService:getTruck(player: Player)
 end
 
 function PlotService:onEnterPrompt(player: Player, refs)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not WorldPrompt.near(root, refs.enterPrompt.Parent) then return end
 	if refs.owner ~= player then
 		return Feedback.notify(player, "notify.notYourTruck", nil, "bad")
 	end
@@ -163,7 +167,8 @@ function PlotService:enterKitchen(player: Player)
 	local refs = self:getTruck(player)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if not refs or not humanoid or humanoid.Health <= 0 then
+	if not refs or not humanoid or humanoid.Health <= 0 or player:GetAttribute("Driving")
+		or player:GetAttribute("InKitchen") or humanoid.SeatPart then
 		return
 	end
 	character:PivotTo(refs.standCFrame)

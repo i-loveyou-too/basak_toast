@@ -76,6 +76,30 @@ local function check(name, cond, detail)
 	if cond then passed += 1 else failed += 1; print("FAIL: " .. name .. (detail and (" -> " .. tostring(detail)) or "")) end
 end
 
+-------------------------------------------------- Driving and parking boundaries
+local Driving = vrequire(shared.Util.Driving)
+check("axis accepts analog and endpoints", Driving.validAxis(-1) and Driving.validAxis(0.25) and Driving.validAxis(1))
+check("axis rejects forged values", not Driving.validAxis(0/0) and not Driving.validAxis(math.huge)
+	and not Driving.validAxis("1") and not Driving.validAxis(1.001))
+check("gas eases from rest", Driving.speed(0, 1, 0.5) == 9.5)
+check("forward speed capped", Driving.speed(0, 1, 15) == Driving.MaxSpeed)
+check("reverse speed capped", Driving.speed(0, -1, 15) == -Driving.ReverseSpeed)
+check("neutral brakes in both directions", Driving.speed(9, 0, 0.3) == 0 and Driving.speed(-9, 0, 0.3) == 0)
+check("slow aligned approach", Driving.canPark(2, -5, 3.5, Driving.ParkAlignment))
+check("moving too fast", not Driving.canPark(2.1, 0, 0, 1) and not Driving.canPark(-2.1, 0, 0, 1))
+check("out of bay on both axes", not Driving.canPark(0, -5.1, 0, 1) and not Driving.canPark(0, 0, -3.6, 1))
+check("backwards and sideways rejected", not Driving.canPark(0, 0, 0, -1) and not Driving.canPark(0, 0, 0, 0))
+G.CFrame = { new = function(x, y, z) return { Position = { X = x, Y = y, Z = z } } end }
+local World = vrequire(shared.Config.World)
+for _, bay in World.Bays do
+	check("bay uses its declared region " .. bay.id, World.regionAt(bay.cf.Position) == bay.region)
+	check("bay indexed uniquely " .. bay.id, World.BayById[bay.id] == bay)
+end
+check("camper has matching home", World.BayById[World.CamperHomeBayId].kind == "Camper")
+check("region seam does not leave a gap", World.regionAt({ X = -108.01, Z = 20 }) == "PineCamp"
+	and World.regionAt({ X = -108, Z = 20 }) == "Town")
+check("out of bounds blocked", World.regionAt({ X = 225, Z = 20 }) == nil and World.regionAt({ X = 0, Z = -50 }) == nil)
+
 -------------------------------------------------- Doneness
 local Doneness = vrequire(shared.Util.Doneness)
 local bread = Doneness.profile("Bread", "a")

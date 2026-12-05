@@ -8,6 +8,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Shapes = require(Shared.Visuals.Shapes)
 local Palette = require(Shared.Config.Palette)
 local World = require(Shared.Config.World)
+local TownDetails = require(script.Parent.TownDetails)
 
 local WorldBuilder = {}
 
@@ -152,15 +153,18 @@ end
 local function buildGround(parent)
 	Shapes.part({ name = "Ground", size = Vector3.new(700, 2, 700), cf = CFrame.new(60, -1, 20), color = Palette.Grass, parent = parent })
 	-- 도로
-	Shapes.part({ name = "Road", size = Vector3.new(700, 0.1, 10), cf = CFrame.new(60, 0.05, 57), color = Palette.Road, parent = parent })
-	for x = -150, 260, 9 do
-		Shapes.part({ name = "RoadLine", size = Vector3.new(4.5, 0.02, 0.35), cf = CFrame.new(x, 0.11, 57), color = Palette.MilkCream, collide = false, parent = parent })
+	Shapes.part({ name = "Road", size = Vector3.new(264, 0.1, 10), cf = CFrame.new(63, 0.05, 57), color = Palette.Road, parent = parent })
+	for x = -59, 183, 9 do
+		if math.abs(x + 63) > 8 and math.abs(x - 189) > 8 and math.abs(x + 48) > 4
+			and math.abs(x - 60) > 4 and math.abs(x - 145) > 4 then
+			Shapes.part({ name = "RoadLine", size = Vector3.new(4.5, 0.02, 0.35), cf = CFrame.new(x, 0.11, 57), color = Palette.MilkCream, collide = false, parent = parent })
+		end
 	end
 	for _, z in { 49.5, 64.5 } do
-		Shapes.part({ name = "Sidewalk", size = Vector3.new(700, 0.14, 4), cf = CFrame.new(60, 0.07, z), color = Palette.Path, parent = parent })
+		Shapes.part({ name = "Sidewalk", size = Vector3.new(264, 0.14, 4), cf = CFrame.new(63, 0.07, z), color = Palette.Path, parent = parent })
 	end
 	-- 손님 동선 (트럭 앞 산책로)
-	Shapes.part({ name = "Promenade", size = Vector3.new(230, 0.08, 3.4), cf = CFrame.new(60, 0.04, 43), color = Palette.Path, parent = parent })
+	Shapes.part({ name = "Promenade", size = Vector3.new(244, 0.08, 3.4), cf = CFrame.new(68, 0.04, 43), color = Palette.Path, parent = parent })
 	-- 시작 광장
 	Shapes.cylinderY({ name = "Plaza", height = 0.1, diameter = 18, cf = CFrame.new(World.SpawnCFrame.Position.X, 0.05, World.SpawnCFrame.Position.Z), color = Palette.Path, parent = parent })
 	Shapes.cylinderY({ name = "PlazaRing", height = 0.12, diameter = 7, cf = CFrame.new(World.SpawnCFrame.Position.X, 0.06, World.SpawnCFrame.Position.Z), color = Palette.ButterYellow, parent = parent })
@@ -191,17 +195,16 @@ local function buildPark(parent)
 	-- 나무와 덤불: 트럭 뒤편과 양옆, 영업 공간은 비워 둔다
 	for _ = 1, 26 do
 		local x = rng:NextNumber(-70, 60)
-		local z = rng:NextNumber(-45, 18)
-		local nearPond = (Vector3.new(x, 0, z) - Vector3.new(-32, 0, 2)).Magnitude < 14
-		local nearTruck = math.abs(x) < 16 and z > 14
-		if not nearPond and not nearTruck then
+		local z = rng:NextNumber(-45, 9)
+		local nearPond = (Vector3.new(x, 0, z) - Vector3.new(-32, 0, -3)).Magnitude < 21
+		if not nearPond then
 			tree(park, Vector3.new(x, 0, z), rng:NextNumber(0.85, 1.3))
 		end
 	end
 	for _ = 1, 18 do
 		local x = rng:NextNumber(-65, 60)
-		local z = rng:NextNumber(-35, 22)
-		if math.abs(x) > 14 or z < 15 then
+		local z = rng:NextNumber(-35, 9)
+		if (Vector3.new(x, 0, z) - Vector3.new(-32, 0, -3)).Magnitude > 21 then
 			bush(park, Vector3.new(x, 0, z))
 		end
 	end
@@ -212,6 +215,7 @@ local function buildPark(parent)
 	for x = -45, 165, 30 do
 		lamp(park, Vector3.new(x, 0, 46.5))
 	end
+	TownDetails.pondWalk(park)
 end
 
 local function buildTown(parent)
@@ -247,7 +251,7 @@ local function buildCamp(parent)
 	local camp = Instance.new("Model")
 	camp.Name = "Campsite"
 	camp.Parent = parent
-	local origin = CFrame.new(-85, 0, -10)
+	local origin = CFrame.new(-154, 0, -19)
 	Shapes.cylinderY({ name = "Ground", height = 0.1, diameter = 26, cf = origin * CFrame.new(0, 0.05, 0), color = Palette.Path, parent = camp })
 	-- 텐트
 	for i, color in { Palette.ButterYellow, Palette.TomatoRed } do
@@ -267,6 +271,7 @@ local function buildCamp(parent)
 		local a = rng:NextNumber(0, math.pi * 2)
 		tree(camp, (origin * CFrame.new(math.cos(a) * 18, 0, math.sin(a) * 18)).Position, rng:NextNumber(1.0, 1.4))
 	end
+	TownDetails.restArea(camp, origin)
 end
 
 function WorldBuilder.build()
@@ -288,9 +293,11 @@ function WorldBuilder.build()
 
 	WorldBuilder.setupLighting()
 	buildGround(root)
+	TownDetails.roadAndBays(root)
 	buildSpawn(root)
 	buildPark(root)
 	buildTown(root)
+	TownDetails.storefronts(root)
 	buildCamp(root)
 	return root
 end

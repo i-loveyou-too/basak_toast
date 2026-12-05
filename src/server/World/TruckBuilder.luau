@@ -23,8 +23,9 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 	model.Name = "FoodTruck_" .. id
 	model:SetAttribute("TruckId", id)
 
+	local refs = { origin = origin }
 	local function L(x, y, z)
-		return origin * CFrame.new(x, y, z)
+		return refs.origin * CFrame.new(x, y, z)
 	end
 
 	local function folder(name, p)
@@ -350,22 +351,16 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 	end
 
 	---------------------------------------------------------------- 손님 쪽: 데크, 줄 서는 위치, 동선
-	Shapes.roundedSlab({ name = "Deck", size = Vector3.new(18.0, 0.1, 5.2), radius = 0.6, cf = L(-3.0, 0.05, 8.0), color = Palette.Path, parent = body })
 	local queue = {}
 	for i = 0, Cooking.Customer.MaxQueue - 1 do
 		-- 손님은 트럭 쪽(-Z)을 바라본다
 		queue[i + 1] = L(-i * 2.6, 0.1, 6.9 + i * 0.8)
 	end
 
-	-- 정면 화분과 A형 입간판
-	for _, x in { -11.8, 7.4 } do
-		Shapes.cylinderY({ name = "Planter", height = 0.9, diameter = 1.3, cf = L(x, 0.45, 9.8), color = Palette.TomatoRed, parent = body })
-		Shapes.ball({ name = "Bush", size = Vector3.new(1.6, 1.6, 1.6), cf = L(x, 1.3, 9.8), color = Palette.SageGreen, parent = body })
-	end
-
+	model.WorldPivot = origin
 	model.Parent = parent
 
-	return {
+	local built = {
 		id = id,
 		model = model,
 		origin = origin,
@@ -385,10 +380,35 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 		exitPrompt = exitPrompt,
 		queue = queue,
 		laneZ = 13,
-		walkIn = L(-44, 0.1, 13),
-		walkOut = L(44, 0.1, 13),
+		walkIn = L(-20, 0.1, 13),
+		walkOut = L(20, 0.1, 13),
 		local_ = L,
 	}
+	for key, value in built do
+		refs[key] = value
+	end
+	return refs
+end
+
+-- Legacy services keep this refs table and its Instance identities throughout a session.
+function TruckBuilder.move(refs, target: CFrame)
+	local delta = target * refs.origin:Inverse()
+	if refs.shutterTween then
+		refs.shutterTween:Cancel()
+		refs.shutterTween = nil
+		refs.shutter.Size = refs.shutterClosed.size
+		refs.shutter.CFrame = refs.shutterClosed.cf
+	end
+	refs.model:PivotTo(target)
+	for _, key in { "standCFrame", "exitCFrame", "boardTop", "wrapPoint", "walkIn", "walkOut" } do
+		refs[key] = delta * refs[key]
+	end
+	for index, point in refs.queue do
+		refs.queue[index] = delta * point
+	end
+	refs.shutterOpen.cf = delta * refs.shutterOpen.cf
+	refs.shutterClosed.cf = delta * refs.shutterClosed.cf
+	refs.origin = target
 end
 
 return TruckBuilder
