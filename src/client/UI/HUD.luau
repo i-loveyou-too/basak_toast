@@ -14,6 +14,8 @@ local Palette = require(Shared.Config.Palette)
 local Menu = require(Shared.Recipes.Menu)
 local Localize = require(Shared.Localization.Localize)
 local Net = require(Shared.Constants.Net)
+local CoachPanel = require(script.Parent.CoachPanel)
+local CameraController = require(script.Parent.Parent.Controllers.CameraController)
 
 local player = Players.LocalPlayer
 local locale = LocalizationService.RobloxLocaleId
@@ -23,8 +25,6 @@ local HUD = {}
 local FONT = Enum.Font.FredokaOne
 local refs = {}
 local orders = {}
-local tutorialStep = 1
-local practiceMode = false
 
 local function T(key, args)
 	return Localize.get(locale, key, args)
@@ -197,34 +197,18 @@ function HUD.init()
 	local toasts = Instance.new("Frame")
 	toasts.Name = "Toasts"
 	toasts.BackgroundTransparency = 1
-	toasts.AnchorPoint = Vector2.new(0.5, 0)
-	toasts.Position = UDim2.new(0.5, 0, 0, 56)
-	toasts.Size = UDim2.fromOffset(520, 200)
+	toasts.AnchorPoint = Vector2.new(0.5, 1)
+	toasts.Position = UDim2.new(0.5, 0, 1, -128)
+	toasts.Size = UDim2.fromOffset(620, 170)
 	toasts.Parent = safe
 	local tl = Instance.new("UIListLayout")
 	tl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	tl.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	tl.Padding = UDim.new(0, 6)
 	tl.SortOrder = Enum.SortOrder.LayoutOrder
 	tl.Parent = toasts
 	refs.toasts = toasts
 
-	local tutorial = Instance.new("TextLabel")
-	tutorial.Name = "FirstOrderTutorial"
-	tutorial.AnchorPoint = Vector2.new(0.5, 0)
-	tutorial.Position = UDim2.new(0.5, 0, 0, 110)
-	tutorial.Size = UDim2.new(0, 540, 0, 44)
-	tutorial.BackgroundColor3 = Palette.CreamLight
-	tutorial.BackgroundTransparency = 0.06
-	tutorial.Font = FONT
-	tutorial.TextSize = 18
-	tutorial.TextWrapped = true
-	tutorial.TextColor3 = Palette.ToastBrown
-	tutorial.Visible = false
-	tutorial.Parent = gui
-	corner(tutorial, UDim.new(0, 16))
-	stroke(tutorial)
-	pad(tutorial, 12, 4)
-	refs.tutorial = tutorial
 
 	-- 레시피는 계산대 수첩처럼 언제든 꺼내 보는 보조 화면이다.
 	local recipeButton = Instance.new("TextButton")
@@ -262,7 +246,7 @@ function HUD.init()
 	settingsPanel.Name = "CameraSettings"
 	settingsPanel.AnchorPoint = Vector2.new(1, 0)
 	settingsPanel.Position = UDim2.new(1, 0, 0, 134)
-	settingsPanel.Size = UDim2.fromOffset(230, 148)
+	settingsPanel.Size = UDim2.fromOffset(230, 195)
 	settingsPanel.BackgroundColor3 = Palette.MilkCream
 	settingsPanel.Visible = false
 	settingsPanel.Parent = safe
@@ -285,6 +269,13 @@ function HUD.init()
 	local sensitivityButton = settingRow("Sensitivity", 8)
 	local invertXButton = settingRow("InvertX", 55)
 	local invertYButton = settingRow("InvertY", 102)
+	local restartButton = settingRow("RestartTutorial", 149)
+	restartButton.Text = T("ui.restartTutorial")
+	restartButton.Activated:Connect(function()
+		CoachPanel.restartTutorial()
+		settingsPanel.Visible = false
+		player:SetAttribute("CameraSettingsOpen", false)
+	end)
 	local levels = { 0.5, 0.75, 1, 1.25, 1.5, 2 }
 	local function refreshSettings()
 		sensitivityButton.Text = T("ui.cameraSensitivity", { value = tostring(player:GetAttribute("CameraSensitivity") or 1) })
@@ -452,7 +443,8 @@ function HUD.init()
 	practice.Position = UDim2.new(1, -16, 1, -14)
 	practice.Size = UDim2.fromOffset(210, 42)
 	practice.BackgroundColor3 = Palette.ButterYellow
-	practice.Text = T("ui.recipePractice")
+	practice.Text = ""
+	practice.Visible = false
 	practice.Font = FONT
 	practice.TextSize = 16
 	practice.TextColor3 = Palette.ToastBrown
@@ -519,8 +511,7 @@ function HUD.init()
 		local lines = {}
 		for i = 1, 6 do table.insert(lines, tostring(i) .. ". " .. T("ui.recipeStep" .. i)) end
 		refs.recipeSteps.Text = table.concat(lines, "\n")
-		refs.recipePractice.Visible = unlocked
-		refs.recipePractice.Active = unlocked and player:GetAttribute("InKitchen") == true
+		refs.recipePractice.Visible = false
 		for _, tab in tabs:GetChildren() do
 			if tab:IsA("TextButton") then
 				tab.BackgroundColor3 = tab:GetAttribute("MenuId") == menuId and Palette.ButterYellow or Palette.CreamLight
@@ -551,18 +542,6 @@ function HUD.init()
 	closeBook.Activated:Connect(function()
 		book.Visible = false
 		player:SetAttribute("RecipeBookOpen", false)
-	end)
-	practice.Activated:Connect(function()
-		if player:GetAttribute("InKitchen") ~= true then
-			HUD.notify(T("ui.recipePracticeNeedsKitchen"), "bad")
-			return
-		end
-		practiceMode = true
-		tutorialStep = 3
-		book.Visible = false
-		player:SetAttribute("RecipeBookOpen", false)
-		HUD.refreshKitchen()
-		HUD.notify(T("ui.recipePracticeStarted"), "good")
 	end)
 	player:GetAttributeChangedSignal("UnlockedMenus"):Connect(function()
 		renderRecipe(selectedRecipe)
@@ -600,6 +579,90 @@ function HUD.init()
 		Net.get("Kitchen"):FireServer("exit")
 	end)
 	refs.exit = exit
+
+	-- 밖에 있을 때: 내 트럭 주방으로 바로 들어가기 (마을을 헤매지 않게)
+	local enter = Instance.new("TextButton")
+	enter.Name = "EnterKitchen"
+	enter.AnchorPoint = Vector2.new(0.5, 1)
+	enter.Position = UDim2.new(0.5, 0, 1, -14)
+	enter.Size = UDim2.fromOffset(240, 54)
+	enter.BackgroundColor3 = Palette.ButterYellow
+	enter.Font = FONT
+	enter.TextSize = 22
+	enter.TextColor3 = Palette.ToastBrown
+	enter.Text = T("ui.goKitchen")
+	enter.Visible = false
+	enter.Parent = safe
+	corner(enter, UDim.new(1, 0))
+	stroke(enter, 0.2)
+	enter.Activated:Connect(function()
+		Net.get("Kitchen"):FireServer("enter")
+	end)
+	refs.enter = enter
+
+	-- 주방 조작 안내 (좌하단)
+	local touchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	local controls = label(safe, touchOnly and T("ui.controlsTouch") or T("ui.controls"), 14, Palette.BrownSoft)
+	controls.Name = "Controls"
+	controls.AnchorPoint = Vector2.new(0, 1)
+	controls.Position = UDim2.new(0, 0, 1, -8)
+	controls.BackgroundColor3 = Palette.CreamLight
+	controls.BackgroundTransparency = 0.2
+	controls.Visible = false
+	corner(controls, UDim.new(0, 10))
+	pad(controls, 10, 6)
+	refs.controls = controls
+
+	-- 시점 돌리기 버튼 (모바일은 크게, PC는 보조용으로 작게)
+	local function panButton(name, text, anchorX, dir)
+		local b = Instance.new("TextButton")
+		b.Name = name
+		b.AnchorPoint = Vector2.new(anchorX, 0.5)
+		b.Position = UDim2.new(anchorX, anchorX == 0 and 0 or 0, 0.55, 0)
+		b.Size = touchOnly and UDim2.fromOffset(64, 64) or UDim2.fromOffset(40, 40)
+		b.BackgroundColor3 = Palette.CreamLight
+		b.BackgroundTransparency = 0.25
+		b.Font = Enum.Font.GothamBlack
+		b.TextSize = touchOnly and 28 or 18
+		b.TextColor3 = Palette.ToastBrown
+		b.Text = text
+		b.Visible = false
+		b.Parent = safe
+		corner(b, UDim.new(1, 0))
+		stroke(b)
+		b.MouseButton1Down:Connect(function()
+			CameraController.setButtonDirection(dir)
+		end)
+		b.MouseButton1Up:Connect(function()
+			CameraController.setButtonDirection(0)
+		end)
+		b.MouseLeave:Connect(function()
+			CameraController.setButtonDirection(0)
+		end)
+		return b
+	end
+	refs.panLeft = panButton("LookLeft", "◀", 0, -1)
+	refs.panRight = panButton("LookRight", "▶", 1, 1)
+
+	-- 도움말(지금 할 일) 켜기/끄기
+	local help = Instance.new("TextButton")
+	help.Name = "HelpButton"
+	help.AnchorPoint = Vector2.new(1, 0)
+	help.Position = UDim2.new(1, -158, 0, 48)
+	help.Size = UDim2.fromOffset(120, 38)
+	help.BackgroundColor3 = Palette.CreamLight
+	help.Font = FONT
+	help.TextSize = 15
+	help.TextColor3 = Palette.ToastBrown
+	help.Text = T("ui.help")
+	help.Parent = safe
+	corner(help, UDim.new(1, 0))
+	stroke(help)
+	help.Activated:Connect(CoachPanel.toggleHelp)
+	refs.help = help
+
+	CoachPanel.init(gui)
+	player:GetAttributeChangedSignal("TruckId"):Connect(HUD.refreshKitchen)
 
 	-- 속성 연결
 	player:GetAttributeChangedSignal("Cash"):Connect(HUD.refreshCash)
@@ -660,34 +723,14 @@ function HUD.refreshKitchen()
 	end
 	refs.exit.Visible = inKitchen
 	refs.orderList.Visible = inKitchen or #orders > 0
-	refs.tutorial.Visible = inKitchen and tutorialStep <= 6
-	refs.tutorial.Text = T("tutorial." .. tostring(math.clamp(tutorialStep, 1, 6)))
+	refs.enter.Visible = not inKitchen and player:GetAttribute("TruckId") ~= nil
+	refs.controls.Visible = inKitchen
+	refs.panLeft.Visible = inKitchen
+	refs.panRight.Visible = inKitchen
 	if not inKitchen then
 		HUD.setHint(nil)
 	end
 	HUD.refreshHeld()
-end
-
-function HUD.tutorialAction(kind: string, held: string, target: Instance?)
-	if tutorialStep == 1 and kind == "Window" and target and target:GetAttribute("Open") ~= true then
-		tutorialStep = 2
-	elseif tutorialStep == 2 and kind == "Customer" and target and target:GetAttribute("State") == "Ordering" then
-		tutorialStep = 3
-	elseif tutorialStep == 3 and kind == "Item" and target and target:GetAttribute("Flipped") == true then
-		tutorialStep = 4
-	elseif tutorialStep == 4 and kind == "Board" and held == "Bread" then
-		tutorialStep = 5
-	elseif tutorialStep == 5 and kind == "WrapStation" and held == "Toast" then
-		tutorialStep = practiceMode and 7 or 6
-	elseif tutorialStep == 6 and kind == "Customer" and held == "WrappedToast" and target and target:GetAttribute("State") == "Waiting" then
-		tutorialStep = 7
-	end
-	refs.tutorial.Visible = player:GetAttribute("InKitchen") == true and tutorialStep <= 6
-	if tutorialStep <= 6 then refs.tutorial.Text = T("tutorial." .. tostring(tutorialStep)) end
-	if tutorialStep == 7 and practiceMode then
-		practiceMode = false
-		HUD.notify(T("ui.recipePracticeDone"), "good")
-	end
 end
 
 function HUD.refreshStatus()
@@ -703,7 +746,7 @@ local function containsPoint(gui, point)
 end
 
 function HUD.pointerOverUI(point: Vector2): boolean
-	if refs.recipeBook.Visible or refs.settingsPanel.Visible then return true end
+	if refs.recipeBook.Visible or refs.settingsPanel.Visible or CoachPanel.welcomeOpen() then return true end
 	for _, gui in refs.gui:GetDescendants() do
 		if gui:IsA("GuiButton") and gui.Visible and containsPoint(gui, point) then
 			local ancestor = gui.Parent
@@ -865,8 +908,12 @@ function HUD.updateTimers()
 				local f = math.clamp((deadline - now) / total, 0, 1)
 				bar.Size = UDim2.fromScale(f, 1)
 				bar.BackgroundColor3 = f > 0.35 and Palette.SageGreen or Palette.TomatoRed
+			elseif status ~= "Cancelled" then
+				-- 시간 제한 없는 주문(튜토리얼)과 완료 주문은 가득 찬 막대
+				bar.Size = UDim2.fromScale(1, 1)
+				bar.BackgroundColor3 = Palette.SageGreen
 			else
-				bar.Size = UDim2.fromScale(status == "Served" and 1 or 0, 1)
+				bar.Size = UDim2.fromScale(0, 1)
 			end
 		end
 	end

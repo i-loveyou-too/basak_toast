@@ -5,13 +5,15 @@
 --   Notify   (S→C) key, args, tone              알림 문구
 --   Orders   (S→C) tickets                       주문 목록 갱신
 --   Fx       (S→C) name, position?               효과음/이펙트
+--   Coach    (S→C) key, args, targets, flags     "지금 할 일" 안내와 강조 대상
+--   Tutorial (C→S) action: "start" | "skip"     첫 접속 안내 시작/건너뛰기
 
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = {}
 
-Net.Events = { "Interact", "Kitchen", "Notify", "Orders", "Fx" }
+Net.Events = { "Interact", "Kitchen", "Notify", "Orders", "Fx", "Coach", "Tutorial" }
 
 local folder: Folder? = nil
 

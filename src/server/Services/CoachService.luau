@@ -1,0 +1,240 @@
+--!nonstrict
+-- 튜토리얼 + "지금 할 일" 안내.
+-- 0.25초마다 트럭 주인의 주방 상태를 스냅샷으로 만들어 Shared/Util/Coach 에 넘기고,
+-- 결과(문구 키 + 강조할 Instance)를 바뀔 때만 클라이언트에 보낸다.
+-- 튜토리얼은 단계 번호를 저장하지 않는다: 첫 판매를 끝낼 때까지 같은 코치가 크게 안내하고,
+-- 끝나면 data.tutorial.done = true 로 저장한다. (재접속해도 중간부터 자연스럽게 이어짐)
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Coach = require(Shared.Util.Coach)
+local Cooking = require(Shared.Config.Cooking)
+local Doneness = require(Shared.Util.Doneness)
+local Menu = require(Shared.Recipes.Menu)
+local Net = require(Shared.Constants.Net)
+local Feedback = require(script.Parent.Parent.Util.Feedback)
+
+local CoachService = {}
+
+local lastSignature = {}
+local lastSent = {}
+local OPEN_ORDER = { Accepted = true, Cooking = true, Ready = true }
+
+function CoachService:Init(S)
+	self.S = S
+end
+
+function CoachService:Start()
+	Players.PlayerRemoving:Connect(function(player)
+		lastSignature[player] = nil
+		lastSent[player] = nil
+	end)
+	Net.get("Tutorial").OnServerEvent:Connect(function(player, action)
+		if action == "skip" then
+			self:completeTutorial(player, true)
+		elseif action == "restart" then
+			self:restartTutorial(player)
+		elseif action == "help" and type(player:GetAttribute("CoachEnabled")) == "boolean" then
+			player:SetAttribute("CoachEnabled", not player:GetAttribute("CoachEnabled"))
+			lastSignature[player] = nil
+		end
+	end)
+	local acc = 0
+	RunService.Heartbeat:Connect(function(dt)
+		acc += dt
+		if acc < 0.25 then
+			return
+		end
+		acc = 0
+		for _, refs in self.S.PlotService.trucks do
+			local owner = refs.owner
+			if owner and owner.Parent then
+				local ok, err = pcall(self.update, self, owner, refs)
+				if not ok then
+					warn("[Coach] 계산 오류:", err)
+				end
+			end
+		end
+	end)
+end
+
+----------------------------------------------------------------------------- 튜토리얼 상태
+
+function CoachService:publish(player: Player)
+	local data = self.S.PlayerDataService:get(player)
+	local done = data and data.tutorial and data.tutorial.done == true
+	player:SetAttribute("TutorialDone", done == true)
+	if player:GetAttribute("CoachEnabled") == nil then
+		player:SetAttribute("CoachEnabled", true)
+	end
+end
+
+function CoachService:completeTutorial(player: Player, skipped: boolean?)
+	local data = self.S.PlayerDataService:get(player)
+	if not data then
+		return
+	end
+	if data.tutorial.done then
+		return
+	end
+	data.tutorial.done = true
+	data.tutorial.skipped = skipped == true
+	self.S.PlayerDataService:markDirty(player)
+	player:SetAttribute("TutorialDone", true)
+	lastSignature[player] = nil
+	Feedback.notify(player, skipped and "notify.tutorialSkipped" or "notify.tutorialDone", nil, "good")
+end
+
+function CoachService:restartTutorial(player: Player)
+	local data = self.S.PlayerDataService:get(player)
+	if not data then
+		return
+	end
+	data.tutorial.done = false
+	self.S.PlayerDataService:markDirty(player)
+	player:SetAttribute("TutorialDone", false)
+	player:SetAttribute("CoachEnabled", true)
+	lastSignature[player] = nil
+end
+
+----------------------------------------------------------------------------- 스냅샷
+
+local function burnt(item): boolean
+	local cook = item.cook
+	if not cook then
+		return false
+	end
+	return Doneness.state(cook.a, Doneness.profile(item.kind, "a")) == "Burnt"
+		or Doneness.state(cook.b, Doneness.profile(item.kind, "b")) == "Burnt"
+end
+
+function CoachService:snapshot(player: Player, refs)
+	local S = self.S
+	local ts = S.CookingService.trucks[refs.id]
+	local snap = {
+		inKitchen = player:GetAttribute("InKitchen") == true,
+		windowOpen = S.CustomerService:isOpen(refs.id),
+		board = {},
+		slots = {},
+		orders = {},
+		customers = {},
+		molds = ts.molds,
+		pitcherOut = ts.pitcherOut,
+		wrapWaiting = ts.wrapWaiting ~= nil,
+	}
+	for _, layer in ts.board.layers do
+		table.insert(snap.board, layer.kind)
+	end
+	for i, slot in ts.slots do
+		local entry = { index = i, butter = ts.butter, moldId = slot.mold and slot.mold.id or nil }
+		local it = slot.item
+		if it and it.cook then
+			local down = it.cook.down
+			entry.item = {
+				id = it.id,
+				kind = it.kind,
+				flips = it.cook.flips,
+				downState = Doneness.state(it.cook[down], Doneness.profile(it.kind, down)),
+				inMold = it.inMold == true,
+				set = it.kind ~= "Egg" or it.cook.a >= Cooking.EggSetTime or it.cook.flips > 0,
+				burnt = burnt(it),
+			}
+		end
+		table.insert(snap.slots, entry)
+	end
+	local held = S.ItemService:getHeld(player)
+	if held then
+		local layers = nil
+		if held.layers then
+			layers = {}
+			for _, l in held.layers do
+				table.insert(layers, l.kind)
+			end
+		end
+		snap.held = {
+			kind = held.kind,
+			fresh = held.cook == nil or (held.cook.a == 0 and held.cook.b == 0),
+			burnt = burnt(held),
+			layers = layers,
+		}
+	end
+	for _, t in S.OrderService:list(player.UserId) do
+		if OPEN_ORDER[t.status] then
+			table.insert(snap.orders, { id = t.id, menuId = t.menuId, status = t.status, customerId = t.customerId })
+		end
+	end
+	local customers = {}
+	for _, c in S.CustomerService.byId do
+		if c.truckId == refs.id and (c.state == "Ordering" or c.state == "Waiting") then
+			table.insert(customers, { id = c.id, state = c.state })
+		end
+	end
+	table.sort(customers, function(a, b)
+		return a.id < b.id
+	end)
+	snap.customers = customers
+	return snap, ts
+end
+
+----------------------------------------------------------------------------- 대상 → Instance
+
+function CoachService:resolve(target, refs, ts): Instance?
+	local S = self.S
+	local kind = target.kind
+	if kind == "door" then
+		return refs.rearDoor
+	elseif kind == "window" then
+		return refs.shutter
+	elseif kind == "station" then
+		return refs.stations[target.name]
+	elseif kind == "slot" then
+		return refs.slots[target.index]
+	elseif kind == "board" then
+		return refs.board
+	elseif kind == "item" then
+		local item = S.ItemService.items[target.id]
+		return item and item.model or nil
+	elseif kind == "customer" then
+		local c = S.CustomerService.byId[target.id]
+		return c and c.model or nil
+	end
+	return nil
+end
+
+function CoachService:update(player: Player, refs)
+	local snap, ts = self:snapshot(player, refs)
+	local r = Coach.next(snap, Menu)
+	local instances = {}
+	local names = {}
+	for _, target in r.targets do
+		local inst = self:resolve(target, refs, ts)
+		if inst then
+			table.insert(instances, inst)
+			table.insert(names, inst:GetFullName())
+		end
+	end
+	local tutorial = player:GetAttribute("TutorialDone") ~= true
+	local parts = { r.key, tostring(tutorial), tostring(r.urgent), tostring(r.passive) }
+	for k, v in r.args do
+		table.insert(parts, tostring(k) .. "=" .. tostring(v))
+	end
+	table.sort(parts, function(a, b)
+		return a < b
+	end)
+	local signature = table.concat(parts, "|") .. "#" .. table.concat(names, ",")
+	local t = os.clock()
+	if signature == lastSignature[player] and (lastSent[player] or 0) > t - 3 then
+		return
+	end
+	lastSignature[player] = signature
+	lastSent[player] = t
+	Net.get("Coach"):FireClient(player, r.key, r.args, instances, {
+		urgent = r.urgent,
+		passive = r.passive == true,
+		tutorial = tutorial,
+	})
+end
+
+return CoachService

@@ -91,7 +91,7 @@ local function buildCustomer(): Model
 	bubble.Name = "Bubble"
 	bubble.Adornee = head
 	bubble.Size = UDim2.fromOffset(170, 62)
-	bubble.StudsOffset = Vector3.new(0, 2.7, 0)
+	bubble.StudsOffset = Vector3.new(0, 2.0, 0)
 	bubble.MaxDistance = 70
 	bubble.LightInfluence = 0
 	bubble.Enabled = false
@@ -137,6 +137,22 @@ end
 
 ----------------------------------------------------------------------------- 영업창
 
+-- 튜토리얼 중: 손님은 한 명씩, 메뉴는 바삭 햄치즈 고정, 시간 제한 없음
+local function inTutorial(owner: Player?): boolean
+	return owner ~= nil and owner:GetAttribute("TutorialDone") ~= true
+end
+CustomerService.inTutorial = inTutorial
+
+function CustomerService:activeCount(truckId: string): number
+	local n = 0
+	for _, c in self.byId do
+		if c.truckId == truckId and c.state ~= "Leaving" then
+			n += 1
+		end
+	end
+	return n
+end
+
 function CustomerService:isOpen(truckId: string): boolean
 	local store = self.stores[truckId]
 	return store ~= nil and store.open
@@ -150,7 +166,7 @@ function CustomerService:setOpen(truckId: string, open: boolean)
 	end
 	store.open = open
 	if open then
-		store.nextSpawn = now() + CFG.FirstSpawnDelay
+		store.nextSpawn = now() + (inTutorial(refs.owner) and 1 or CFG.FirstSpawnDelay)
 	end
 	local target = open and refs.shutterOpen or refs.shutterClosed
 	Anim.tween(refs.shutter, 0.6, { Size = target.size, CFrame = target.cf }, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
@@ -236,7 +252,8 @@ function CustomerService:spawn(truckId: string)
 		model = model,
 		state = "Walking",
 		spot = spot,
-		menuId = Menu.pickRandom(rng, profile and profile.unlocks and profile.unlocks.menus or nil),
+		menuId = inTutorial(owner) and "BasakHamCheese" or Menu.pickRandom(rng, profile and profile.unlocks and profile.unlocks.menus or nil),
+		tutorial = inTutorial(owner),
 	}
 	store.spots[spot] = c
 	self.byId[c.id] = c
@@ -260,8 +277,13 @@ function CustomerService:spawn(truckId: string)
 		model:PivotTo(spotCF)
 		c.state = "Ordering"
 		model:SetAttribute("State", c.state)
-		c.deadline = now() + CFG.OrderingPatience
-		c.ticket = self.S.OrderService:create(owner.UserId, c.id, c.menuId, c.deadline, CFG.OrderingPatience)
+		if c.tutorial then
+			c.deadline = nil -- 튜토리얼 손님은 떠나지 않는다
+			c.ticket = self.S.OrderService:create(owner.UserId, c.id, c.menuId, nil, nil)
+		else
+			c.deadline = now() + CFG.OrderingPatience
+			c.ticket = self.S.OrderService:create(owner.UserId, c.id, c.menuId, c.deadline, CFG.OrderingPatience)
+		end
 		self:setBubble(c, Localize.get(owner.LocaleId, "bubble.ordering"), 1)
 		Feedback.fx(owner, "Order", model:GetPivot().Position)
 	end)
@@ -323,8 +345,15 @@ function CustomerService:tick()
 	for truckId, store in self.stores do
 		local refs = self.S.PlotService.trucks[truckId]
 		if store.open and refs.owner and t >= store.nextSpawn then
-			store.nextSpawn = t + rng:NextNumber(CFG.SpawnMin, CFG.SpawnMax)
-			self:spawn(truckId)
+			if inTutorial(refs.owner) then
+				store.nextSpawn = t + 2
+				if self:activeCount(truckId) == 0 then
+					self:spawn(truckId)
+				end
+			else
+				store.nextSpawn = t + rng:NextNumber(CFG.SpawnMin, CFG.SpawnMax)
+				self:spawn(truckId)
+			end
 		end
 	end
 	for _, c in self.byId do
@@ -359,8 +388,13 @@ function CustomerService:onInteract(player: Player, ts, model: Instance)
 	if c.state == "Ordering" then
 		c.state = "Waiting"
 		model:SetAttribute("State", c.state)
-		c.deadline = now() + CFG.WaitingPatience
-		self.S.OrderService:accept(c.ticket, c.deadline, CFG.WaitingPatience)
+		if c.tutorial then
+			c.deadline = nil
+			self.S.OrderService:accept(c.ticket, nil, nil)
+		else
+			c.deadline = now() + CFG.WaitingPatience
+			self.S.OrderService:accept(c.ticket, c.deadline, CFG.WaitingPatience)
+		end
 		self:setBubble(c, menuName, 1)
 		Feedback.notify(player, "notify.orderTaken", { menu = menuName }, "good")
 		Feedback.fx(player, "Order")
@@ -389,6 +423,9 @@ function CustomerService:onInteract(player: Player, ts, model: Instance)
 			Feedback.notify(player, "notify.wrongOrder", { pay = Localize.money(result.pay) }, "bad")
 		end
 		self:leave(c, (result.correct and result.stars >= 3) and "happy" or "meh")
+		if inTutorial(player) then
+			self.S.CoachService:completeTutorial(player)
+		end
 	end
 end
 

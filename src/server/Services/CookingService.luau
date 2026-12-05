@@ -92,13 +92,15 @@ function CookingService:setupTruck(refs)
 		board = { layers = {} },
 		molds = Cooking.StartEggMolds,
 		pitcherOut = false,
+		butter = 0, -- 철판 전체 버터 잔량 (식빵 몇 장 분량)
 		wrapBusy = false,
 	}
 	for i, part in refs.slots do
-		ts.slots[i] = { index = i, part = part, item = nil, mold = nil, butter = 0, sheen = makeSheen(part) }
+		ts.slots[i] = { index = i, part = part, item = nil, mold = nil, ts = ts, sheen = makeSheen(part) }
 	end
 	self.trucks[refs.id] = ts
 	self:updateRack(ts)
+	self:updateButter(ts)
 	return ts
 end
 
@@ -114,7 +116,7 @@ function CookingService:resetTruck(truckId: string)
 		if slot.mold then
 			IS:destroy(slot.mold)
 		end
-		slot.item, slot.mold, slot.butter = nil, nil, 0
+		slot.item, slot.mold = nil, nil
 		self:updateSlot(slot)
 	end
 	for _, layer in ts.board.layers do
@@ -124,6 +126,10 @@ function CookingService:resetTruck(truckId: string)
 	self:updateBoard(ts)
 	ts.molds = Cooking.StartEggMolds
 	ts.pitcherOut = false
+	ts.butter = 0
+	for _, slot in ts.slots do
+		self:updateSlot(slot)
+	end
 	ts.wrapBusy = false
 	for _, child in ts.refs.itemsFolder:GetChildren() do
 		child:Destroy()
@@ -154,12 +160,19 @@ function CookingService:updateRack(ts)
 	setVisible(home:FindFirstChild("Pitcher"), not ts.pitcherOut)
 end
 
+function CookingService:updateButter(ts)
+	for _, slot in ts.slots do
+		self:updateSlot(slot)
+	end
+end
+
 function CookingService:updateSlot(slot)
-	slot.sheen.Transparency = slot.butter > 0 and (0.75 - 0.12 * slot.butter) or 1
+	local butter = slot.ts.butter
+	slot.sheen.Transparency = butter > 0 and math.clamp(0.8 - 0.08 * butter, 0.45, 0.8) or 1
 	slot.part:SetAttribute("HasMold", slot.mold ~= nil)
 	slot.part:SetAttribute("HasEgg", slot.item ~= nil and slot.item.kind == "Egg" and slot.item.inMold == true)
 	slot.part:SetAttribute("Busy", slot.item ~= nil or slot.mold ~= nil)
-	slot.part:SetAttribute("Butter", slot.butter)
+	slot.part:SetAttribute("Butter", butter)
 	if slot.mold then
 		slot.mold.model:SetAttribute("HasEgg", slot.item ~= nil)
 	end
@@ -311,9 +324,10 @@ function CookingService:placeCookable(ts, slot, item, player)
 	slot.item = item
 	item.slot = slot
 	item.location = "Griddle"
-	if item.kind == "Bread" and not item.buttered and slot.butter > 0 then
+	if item.kind == "Bread" and not item.buttered and ts.butter > 0 then
 		item.buttered = true
-		slot.butter -= 1
+		ts.butter -= 1
+		self:updateButter(ts)
 	end
 	item.model:SetAttribute("Interact", "Item")
 	item.model.Parent = ts.refs.itemsFolder
@@ -343,6 +357,14 @@ function CookingService:pour(player, ts, slot)
 	egg.shape = 1
 	self:placeCookable(ts, slot, egg, player)
 	Feedback.fx(player, "Pour", slot.part.Position)
+	-- 계란물 통은 붓고 나면 자동으로 제자리로 (클릭 수 줄이기)
+	local held = IS:getHeld(player)
+	if held and held.kind == "EggPitcher" then
+		IS:release(player)
+		IS:destroy(held)
+		ts.pitcherOut = false
+		self:updateRack(ts)
+	end
 end
 
 function CookingService:pushLayer(ts, item, player)
@@ -467,8 +489,8 @@ function CookingService:useSlot(player, ts, slot)
 	if k == "Butter" then
 		IS:release(player)
 		IS:destroy(held)
-		slot.butter = Cooking.ButterUses
-		self:updateSlot(slot)
+		ts.butter = Cooking.ButterUses
+		self:updateButter(ts)
 		return Feedback.fx(player, "Butter", slot.part.Position)
 	elseif k == "EggPitcher" then
 		if slot.mold and not slot.item then
@@ -521,10 +543,7 @@ function CookingService:clickMold(player, ts, mold)
 		end
 		return self:pour(player, ts, slot)
 	end
-	if held then
-		return Feedback.notify(player, "notify.handsFull", nil, "bad")
-	end
-	-- 틀 들어 올리기
+	-- 틀 들어 올리기: 틀은 자동으로 거치대에 돌아가므로 손에 무엇을 들고 있어도 된다
 	local egg = slot.item
 	if egg and egg.kind == "Egg" and egg.inMold then
 		egg.inMold = false
@@ -543,7 +562,10 @@ function CookingService:clickMold(player, ts, mold)
 	if egg then
 		self:applyVisual(egg)
 	end
-	IS:hold(player, mold)
+	mold.slot = nil
+	IS:destroy(mold)
+	ts.molds += 1
+	self:updateRack(ts)
 	Feedback.fx(player, "Lift", slot.part.Position)
 end
 

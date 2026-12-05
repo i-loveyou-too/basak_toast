@@ -12,7 +12,7 @@ local Feedback = require(script.Parent.Parent.Util.Feedback)
 local PlayerDataService = {}
 
 local STORE_NAME = "BasakToast_PlayerData"
-local SCHEMA_VERSION = 2
+local SCHEMA_VERSION = 3
 local AUTOSAVE_INTERVAL = 120
 local RETRIES = 3
 
@@ -49,6 +49,11 @@ local DEFAULT_DATA = {
 		menus = { BasakEgg = true, BasakHamCheese = true },
 		eggMoldSlots = 1,
 	},
+	-- 첫 판매까지 안내하는 튜토리얼 (CoachService)
+	tutorial = {
+		done = false,
+		skipped = false,
+	},
 }
 
 local function deepCopy(t)
@@ -74,11 +79,17 @@ end
 -- 스키마 마이그레이션. 버전이 오를 때마다 단계를 추가한다.
 local function migrate(data)
 	data.schema = data.schema or 1
-	if data.schema < 2 then
-		-- Preserve prior totals. New shift rollups start at zero until the next close.
-		data.schema = 2
+	local hadTutorial = type(data.tutorial) == "table"
+	-- 스키마 2: 영업 정산 누적값은 다음 마감부터 0에서 시작한다.
+	fillDefaults(data, DEFAULT_DATA)
+	if data.schema < 3 then
+		-- 스키마 3: 튜토리얼 상태. 이미 판매 경험이 있는 플레이어는 튜토리얼을 완료한 것으로 본다.
+		if not hadTutorial and (data.stats.served or 0) > 0 then
+			data.tutorial.done = true
+		end
+		data.schema = 3
 	end
-	return fillDefaults(data, DEFAULT_DATA)
+	return data
 end
 
 local function withRetry(fn)
@@ -186,6 +197,10 @@ function PlayerDataService:publish(player: Player)
 	end
 	table.sort(unlocked)
 	player:SetAttribute("UnlockedMenus", table.concat(unlocked, ","))
+	player:SetAttribute("TutorialDone", data.tutorial.done == true)
+	if player:GetAttribute("CoachEnabled") == nil then
+		player:SetAttribute("CoachEnabled", true)
+	end
 end
 
 function PlayerDataService:save(player: Player)

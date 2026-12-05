@@ -110,7 +110,7 @@ local function hintFor(target: Instance): string?
 			if held == "EggPitcher" then
 				return target:GetAttribute("HasEgg") and T("notify.moldFull") or T("hint.pour")
 			end
-			return empty and T("hint.liftMold") or T("hint.handsFull")
+			return T("hint.liftMold") -- 틀은 자동으로 거치대로 돌아가므로 손이 차 있어도 된다
 		end
 		local down, up = target:GetAttribute("DownState"), target:GetAttribute("UpState")
 		local state = (down and up) and T("hint.doneness", { down = T("state." .. down), up = T("state." .. up) }) or ""
@@ -172,9 +172,6 @@ local function send(target: Instance?)
 		return
 	end
 	lastSend = t
-	if deps.HUD.tutorialAction then
-		deps.HUD.tutorialAction(target:GetAttribute("Interact") or "", player:GetAttribute("Held") or "", target)
-	end
 	Net.get("Interact"):FireServer(target)
 	if deps.ViewModel then
 		deps.ViewModel.poke()

@@ -21,6 +21,7 @@ local S = {
 	CookingService = require(Services.CookingService),
 	CustomerService = require(Services.CustomerService),
 	InteractionService = require(Services.InteractionService),
+	CoachService = require(Services.CoachService),
 }
 
 local ORDER = {
@@ -32,6 +33,7 @@ local ORDER = {
 	"CookingService",
 	"CustomerService",
 	"InteractionService",
+	"CoachService",
 }
 
 for _, name in ORDER do

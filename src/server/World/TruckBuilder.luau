@@ -158,7 +158,7 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 
 	---------------------------------------------------------------- 롤업 셔터 (영업창 개폐, GDD 6.1)
 	local shutterClosedSize = Vector3.new(11.0, 3.2, 0.12)
-	local shutterOpenSize = Vector3.new(11.0, 0.35, 0.12)
+	local shutterOpenSize = Vector3.new(11.0, 0.22, 0.12)
 	local shutter = P({ name = "Shutter", size = shutterClosedSize, cf = L(0, 5.8, 4.6), color = Palette.ButterYellow })
 	shutter:SetAttribute("Interact", "Window")
 	shutter:SetAttribute("TruckId", id)
@@ -178,12 +178,12 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 	Shapes.roundedBox({ name = "Fridge", size = Vector3.new(2.0, 5.8, 1.8), radius = 0.3, cf = L(7.6, FLOOR_TOP + 2.9, -3.3), color = Palette.CreamLight, parent = interior })
 	P({ name = "FridgeHandle", size = Vector3.new(0.12, 1.4, 0.12), cf = L(6.9, FLOOR_TOP + 3.6, -2.35), color = Palette.ToastBrown, parent = interior })
 	-- 선반 + 작은 화분 (분위기 소품)
-	Shapes.roundedSlab({ name = "Shelf", size = Vector3.new(6.0, 0.15, 0.9), radius = 0.1, cf = L(-2.0, 6.9, -3.65), color = Palette.Wood, parent = interior })
-	for i, x in { -4.2, -3.2, 0.2 } do
+	Shapes.roundedSlab({ name = "Shelf", size = Vector3.new(3.6, 0.15, 0.9), radius = 0.1, cf = L(-4.4, 6.9, -3.65), color = Palette.Wood, parent = interior })
+	for i, x in { -5.6, -4.8, -4.0 } do
 		Shapes.cylinderY({ name = "Jar", height = 0.7, diameter = 0.55, cf = L(x, 7.33, -3.65), color = (i == 2) and Palette.ButterYellow or Palette.CreamLight, parent = interior })
 	end
-	Shapes.cylinderY({ name = "Pot", height = 0.5, diameter = 0.6, cf = L(1.4, 7.23, -3.65), color = Palette.TomatoRed, parent = interior })
-	Shapes.ball({ name = "Plant", size = Vector3.new(0.9, 0.9, 0.9), cf = L(1.4, 7.75, -3.65), color = Palette.SageGreen, parent = interior })
+	Shapes.cylinderY({ name = "Pot", height = 0.5, diameter = 0.6, cf = L(-3.1, 7.23, -3.65), color = Palette.TomatoRed, parent = interior })
+	Shapes.ball({ name = "Plant", size = Vector3.new(0.9, 0.9, 0.9), cf = L(-3.1, 7.75, -3.65), color = Palette.SageGreen, parent = interior })
 	-- 조명
 	local lampPart = Shapes.cylinderY({ name = "CeilingLamp", height = 0.2, diameter = 1.4, cf = L(0, 8.45, 0), color = Palette.CreamLight, collide = false, parent = interior })
 	local light = Instance.new("PointLight")
@@ -246,35 +246,46 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 		return m
 	end
 
+	-- 배치 원칙 (한 화면 안에 모든 작업대):
+	--   왼쪽 = 재료(식빵·햄·버터 / 계란 틀·베이컨·계란물), 가운데 = 철판, 오른쪽 = 조립·포장·소스·치즈·쓰레기통
+	--   앞줄(z≈1.2)은 손에 가까운 자주 쓰는 것, 뒷줄(z≈3.0)은 영업창 쪽
 	-- 식빵 통
 	do
 		local m = station("BreadBin")
-		Shapes.roundedSlab({ name = "Box", size = Vector3.new(2.1, 0.55, 1.7), radius = 0.25, cf = L(-5.7, COUNTER_TOP + 0.28, 1.35), color = Palette.WoodDark, parent = m })
+		Shapes.roundedSlab({ name = "Box", size = Vector3.new(1.8, 0.55, 1.5), radius = 0.25, cf = L(-6.7, COUNTER_TOP + 0.28, 1.2), color = Palette.WoodDark, parent = m })
 		for i = 0, 3 do
 			Shapes.roundedSlab({
 				name = "Slice",
-				size = Vector3.new(1.3, 0.12, 1.25),
+				size = Vector3.new(1.2, 0.12, 1.15),
 				radius = 0.25,
-				cf = L(-6.3 + i * 0.4, COUNTER_TOP + 0.78, 1.35) * CFrame.Angles(0, 0, math.rad(78)),
+				cf = L(-7.2 + i * 0.34, COUNTER_TOP + 0.76, 1.2) * CFrame.Angles(0, 0, math.rad(78)),
 				color = Cooking.Colors.Bread.raw,
 				parent = m,
 			})
 		end
 	end
+	-- 햄 트레이
+	do
+		local m = station("HamTray")
+		Shapes.roundedSlab({ name = "Tray", size = Vector3.new(1.4, 0.1, 1.3), radius = 0.2, cf = L(-5.05, COUNTER_TOP + 0.05, 1.2), color = Palette.CreamLight, parent = m })
+		for i = 0, 3 do
+			Shapes.cylinderY({ name = "Ham", height = 0.06, diameter = 1.0, cf = L(-5.15 + i * 0.07, COUNTER_TOP + 0.14 + i * 0.065, 1.2), color = Cooking.Colors.Ham.raw, parent = m })
+		end
+	end
 	-- 버터 접시
 	do
 		local m = station("ButterDish")
-		Shapes.cylinderY({ name = "Plate", height = 0.1, diameter = 1.1, cf = L(-4.05, COUNTER_TOP + 0.05, 1.1), color = Palette.CreamLight, parent = m })
-		Shapes.roundedSlab({ name = "Butter", size = Vector3.new(0.7, 0.35, 0.5), radius = 0.1, cf = L(-4.05, COUNTER_TOP + 0.28, 1.1), color = Palette.ButterYellow, parent = m })
+		Shapes.cylinderY({ name = "Plate", height = 0.1, diameter = 1.0, cf = L(-3.85, COUNTER_TOP + 0.05, 1.1), color = Palette.CreamLight, parent = m })
+		Shapes.roundedSlab({ name = "Butter", size = Vector3.new(0.65, 0.35, 0.45), radius = 0.1, cf = L(-3.85, COUNTER_TOP + 0.28, 1.1), color = Palette.ButterYellow, parent = m })
 	end
 	-- 계란 틀 거치대
 	do
 		local m = station("MoldRack")
-		Shapes.roundedSlab({ name = "Base", size = Vector3.new(2.0, 0.12, 1.9), radius = 0.2, cf = L(-5.7, COUNTER_TOP + 0.06, 3.15), color = Palette.SteelDark, parent = m })
+		Shapes.roundedSlab({ name = "Base", size = Vector3.new(1.8, 0.12, 1.8), radius = 0.2, cf = L(-6.7, COUNTER_TOP + 0.06, 3.1), color = Palette.SteelDark, parent = m })
 		for i = 1, Cooking.StartEggMolds do
 			local mold = ItemVisuals.build("EggMold")
 			mold.Name = "Mold" .. i
-			mold:PivotTo(L(-5.95, COUNTER_TOP + 0.12 + (i - 1) * 0.36, 3.15))
+			mold:PivotTo(L(-6.95, COUNTER_TOP + 0.12 + (i - 1) * 0.36, 3.1))
 			for _, d in mold:GetDescendants() do
 				if d:IsA("BasePart") then
 					d.CanQuery = true
@@ -283,71 +294,78 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 			mold.Parent = m
 		end
 	end
+	-- 베이컨 트레이
+	do
+		local m = station("BaconTray")
+		Shapes.roundedSlab({ name = "Tray", size = Vector3.new(1.4, 0.1, 1.3), radius = 0.2, cf = L(-5.05, COUNTER_TOP + 0.05, 3.0), color = Palette.CreamLight, parent = m })
+		for i = 0, 2 do
+			Shapes.roundedSlab({ name = "Strip", size = Vector3.new(1.15, 0.05, 0.32), radius = 0.1, cf = L(-5.05, COUNTER_TOP + 0.13 + i * 0.055, 2.7 + i * 0.3), color = Cooking.Colors.Bacon.raw, parent = m })
+		end
+	end
 	-- 계란물 통 자리
 	do
 		local m = station("PitcherHome")
-		Shapes.cylinderY({ name = "Coaster", height = 0.08, diameter = 1.2, cf = L(-4.05, COUNTER_TOP + 0.04, 3.1), color = Palette.ToastBrown, parent = m })
+		Shapes.cylinderY({ name = "Coaster", height = 0.08, diameter = 1.1, cf = L(-3.85, COUNTER_TOP + 0.04, 3.0), color = Palette.ToastBrown, parent = m })
 		local pitcher = ItemVisuals.build("EggPitcher")
 		pitcher.Name = "Pitcher"
-		pitcher:PivotTo(L(-4.05, COUNTER_TOP + 0.08, 3.1) * CFrame.Angles(0, math.rad(200), 0))
+		pitcher:PivotTo(L(-3.85, COUNTER_TOP + 0.08, 3.0) * CFrame.Angles(0, math.rad(200), 0))
 		pitcher.Parent = m
 	end
-	-- 조리대(도마)
-	local board = P({ name = "Board", size = Vector3.new(2.5, 0.15, 2.1), cf = L(4.35, COUNTER_TOP + 0.075, 1.5), color = Palette.Wood, parent = stationsFolder })
+	-- 조립용 도마
+	local board = P({ name = "Board", size = Vector3.new(2.4, 0.15, 2.0), cf = L(4.75, COUNTER_TOP + 0.075, 1.4), color = Palette.Wood, parent = stationsFolder })
 	board:SetAttribute("Interact", "Board")
 	board:SetAttribute("TruckId", id)
 	stations.Board = board
-	P({ name = "BoardEdge", size = Vector3.new(2.56, 0.1, 2.16), cf = L(4.35, COUNTER_TOP + 0.03, 1.5), color = Palette.WoodDark, collide = false, parent = interior })
+	P({ name = "BoardEdge", size = Vector3.new(2.46, 0.1, 2.06), cf = L(4.75, COUNTER_TOP + 0.03, 1.4), color = Palette.WoodDark, collide = false, parent = interior })
+	-- 포장대
+	do
+		local m = station("WrapStation")
+		Shapes.roundedSlab({ name = "PaperStack", size = Vector3.new(2.2, 0.18, 1.2), radius = 0.15, cf = L(4.75, COUNTER_TOP + 0.09, 3.3), color = Palette.MilkCream, parent = m })
+		Shapes.roundedSlab({ name = "PaperBand", size = Vector3.new(2.22, 0.05, 0.4), radius = 0.05, cf = L(4.75, COUNTER_TOP + 0.2, 3.3), color = Palette.ButterYellow, parent = m })
+	end
 	-- 소스통
 	do
 		local m = station("SauceBottle")
-		Shapes.cylinderY({ name = "Bottle", height = 1.0, diameter = 0.55, cf = L(6.65, COUNTER_TOP + 0.5, 1.0), color = Palette.TomatoRed, parent = m })
-		Shapes.ball({ name = "Shoulder", size = Vector3.new(0.55, 0.55, 0.55), cf = L(6.65, COUNTER_TOP + 1.0, 1.0), color = Palette.TomatoRed, parent = m })
-		Shapes.cylinderY({ name = "Cap", height = 0.3, diameter = 0.3, cf = L(6.65, COUNTER_TOP + 1.35, 1.0), color = Palette.CreamLight, parent = m })
-		Shapes.cylinderY({ name = "Nozzle", height = 0.25, diameter = 0.1, cf = L(6.65, COUNTER_TOP + 1.6, 1.0), color = Palette.CreamLight, parent = m })
+		Shapes.cylinderY({ name = "Bottle", height = 1.0, diameter = 0.55, cf = L(6.6, COUNTER_TOP + 0.5, 0.95), color = Palette.TomatoRed, parent = m })
+		Shapes.ball({ name = "Shoulder", size = Vector3.new(0.55, 0.55, 0.55), cf = L(6.6, COUNTER_TOP + 1.0, 0.95), color = Palette.TomatoRed, parent = m })
+		Shapes.cylinderY({ name = "Cap", height = 0.3, diameter = 0.3, cf = L(6.6, COUNTER_TOP + 1.35, 0.95), color = Palette.CreamLight, parent = m })
+		Shapes.cylinderY({ name = "Nozzle", height = 0.25, diameter = 0.1, cf = L(6.6, COUNTER_TOP + 1.6, 0.95), color = Palette.CreamLight, parent = m })
 	end
 	-- 치즈 트레이
 	do
 		local m = station("CheeseTray")
-		Shapes.roundedSlab({ name = "Tray", size = Vector3.new(1.8, 0.1, 1.7), radius = 0.2, cf = L(6.5, COUNTER_TOP + 0.05, 2.9), color = Palette.CreamLight, parent = m })
+		Shapes.roundedSlab({ name = "Tray", size = Vector3.new(1.4, 0.1, 1.3), radius = 0.2, cf = L(6.75, COUNTER_TOP + 0.05, 2.3), color = Palette.CreamLight, parent = m })
 		for i = 0, 3 do
 			Shapes.roundedSlab({
 				name = "Slice",
-				size = Vector3.new(1.2, 0.05, 1.2),
+				size = Vector3.new(1.0, 0.05, 1.0),
 				radius = 0.06,
-				cf = L(6.5, COUNTER_TOP + 0.13 + i * 0.055, 2.9) * CFrame.Angles(0, math.rad(45 + i * 4), 0),
+				cf = L(6.75, COUNTER_TOP + 0.13 + i * 0.055, 2.3) * CFrame.Angles(0, math.rad(45 + i * 4), 0),
 				color = Color3.fromHex("F5C653"),
 				parent = m,
 			})
 		end
 	end
-	-- 포장대
-	do
-		local m = station("WrapStation")
-		Shapes.roundedSlab({ name = "PaperStack", size = Vector3.new(2.2, 0.18, 1.3), radius = 0.15, cf = L(4.35, COUNTER_TOP + 0.09, 3.4), color = Palette.MilkCream, parent = m })
-		Shapes.roundedSlab({ name = "PaperBand", size = Vector3.new(2.22, 0.05, 0.4), radius = 0.05, cf = L(4.35, COUNTER_TOP + 0.2, 3.4), color = Palette.ButterYellow, parent = m })
-	end
-	-- 뒤 조리대: 햄/베이컨 트레이
-	do
-		local m = station("HamTray")
-		Shapes.roundedSlab({ name = "Tray", size = Vector3.new(1.8, 0.1, 1.4), radius = 0.2, cf = L(-4.5, COUNTER_TOP + 0.05, 0.2), color = Palette.CreamLight, parent = m })
-		for i = 0, 3 do
-			Shapes.cylinderY({ name = "Ham", height = 0.06, diameter = 1.1, cf = L(-4.65 + i * 0.1, COUNTER_TOP + 0.14 + i * 0.065, 0.2), color = Cooking.Colors.Ham.raw, parent = m })
-		end
-	end
-	do
-		local m = station("BaconTray")
-		Shapes.roundedSlab({ name = "Tray", size = Vector3.new(1.8, 0.1, 1.4), radius = 0.2, cf = L(-2.3, COUNTER_TOP + 0.05, 0.2), color = Palette.CreamLight, parent = m })
-		for i = 0, 2 do
-			Shapes.roundedSlab({ name = "Strip", size = Vector3.new(1.4, 0.05, 0.36), radius = 0.1, cf = L(-2.3, COUNTER_TOP + 0.13 + i * 0.055, 0.2 + i * 0.25), color = Cooking.Colors.Bacon.raw, parent = m })
-		end
-	end
-	-- 쓰레기통
+	-- 쓰레기통 (조리대 위 작은 통)
 	do
 		local m = station("Trash")
-		Shapes.cylinderY({ name = "Bin", height = 2.2, diameter = 1.4, cf = L(-7.4, FLOOR_TOP + 1.1, -3.2), color = Palette.SageGreen, parent = m })
-		Shapes.cylinderY({ name = "Lid", height = 0.2, diameter = 1.5, cf = L(-7.4, FLOOR_TOP + 2.3, -3.2), color = Palette.ToastBrown, parent = m })
+		Shapes.cylinderY({ name = "Bin", height = 0.9, diameter = 1.1, cf = L(6.75, COUNTER_TOP + 0.45, 3.55), color = Palette.SageGreen, parent = m })
+		Shapes.cylinderY({ name = "Lid", height = 0.12, diameter = 1.2, cf = L(6.75, COUNTER_TOP + 0.95, 3.55), color = Palette.ToastBrown, parent = m })
+		Shapes.ball({ name = "Knob", size = Vector3.new(0.25, 0.25, 0.25), cf = L(6.75, COUNTER_TOP + 1.08, 3.55), color = Palette.CreamLight, parent = m })
 	end
+
+	-- 조리 카메라 기준점: 뒤쪽 위에서 조리대 전체와 영업창 밖 손님까지 한 화면에 담는다
+	local cameraPoint = P({
+		name = "KitchenCamera",
+		size = Vector3.new(0.2, 0.2, 0.2),
+		cf = CFrame.lookAt(L(0, 7.7, -3.85).Position, L(0, 4.4, 2.6).Position),
+		color = Palette.MilkCream,
+		alpha = 1,
+		collide = false,
+		query = false,
+		shadow = false,
+		parent = interior,
+	})
 
 	---------------------------------------------------------------- 손님 쪽: 데크, 줄 서는 위치, 동선
 	Shapes.roundedSlab({ name = "Deck", size = Vector3.new(18.0, 0.1, 5.2), radius = 0.6, cf = L(-3.0, 0.05, 8.0), color = Palette.Path, parent = body })
@@ -373,13 +391,15 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 		slots = slots,
 		stations = stations,
 		board = board,
-		boardTop = L(4.35, COUNTER_TOP + 0.15, 1.5),
-		wrapPoint = L(4.35, COUNTER_TOP + 0.2, 3.4),
+		boardTop = L(4.75, COUNTER_TOP + 0.15, 1.4),
+		wrapPoint = L(4.75, COUNTER_TOP + 0.2, 3.3),
 		shutter = shutter,
 		shutterGui = shutterGui,
 		shutterOpen = { size = shutterOpenSize, cf = L(0, 7.4 - shutterOpenSize.Y / 2, 4.6) },
 		shutterClosed = { size = shutterClosedSize, cf = L(0, 5.8, 4.6) },
-		standCFrame = L(0, FLOOR_TOP + 3.0, -1.3) * CFrame.Angles(0, math.pi, 0),
+		standCFrame = L(0, FLOOR_TOP + 3.0, -2.4) * CFrame.Angles(0, math.pi, 0),
+		cameraPoint = cameraPoint,
+		rearDoor = door,
 		exitCFrame = L(-12.0, 3.0, 0) * CFrame.Angles(0, math.pi / 2, 0),
 		enterPrompt = enterPrompt,
 		exitPrompt = exitPrompt,

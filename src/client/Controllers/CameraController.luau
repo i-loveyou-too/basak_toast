@@ -1,44 +1,41 @@
 --!nonstrict
--- 이동 중에는 Roblox 기본 카메라, 주방 안에서는 키와 무관한 조리 전용 오버헤드 카메라.
+-- 카메라 시스템 (GDD 7장): 이동/여행은 Roblox 기본 3인칭, 조리는 1인칭 고정 시점.
+-- 조리 시점은 트럭 안 "KitchenCamera" 기준점(조리대 뒤 눈높이 위)에서 조리대 전체와
+-- 영업창 밖 손님까지 한 화면에 담는다. 커서는 자유롭게 움직이고, 시점은 조금만 둘러볼 수 있다.
+--   PC: A/D 또는 ←/→ (누르고 있기), 우클릭 드래그, 트랙패드 두 손가락
+--   모바일: 화면의 ◀ ▶ 버튼(HUD) 또는 빈 곳 드래그
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
+local ContextActionService = game:GetService("ContextActionService")
 
 local Net = require(ReplicatedStorage:WaitForChild("Shared").Constants.Net)
 
 local player = Players.LocalPlayer
 local CameraController = {}
 
-local KITCHEN_FOV = 84
+local KITCHEN_FOV = 78
 local CAMERA_BIND = "BasakKitchenCamera"
-local LOOK_SENSITIVITY = 0.0025
-local PAN_SENSITIVITY = 0.0022
-local WHEEL_SENSITIVITY = 0.045
-local MIN_PITCH = math.rad(18)
-local MAX_PITCH = math.rad(68)
-local MAX_YAW_OFFSET = math.rad(115)
--- PlotService의 주방 배치에 맞춰 카메라를 아바타 루트 기준으로 고정한다.
--- 기본 2.25 스터드 상승은 체형/키 변경과 무관하다.
-local CAMERA_HEIGHT = 2.25
-local CAMERA_FORWARD = 0.35
+local KEY_ACTION = "BasakKitchenLook"
+local MAX_YAW = math.rad(55)
+local MIN_PITCH = math.rad(-14)
+local MAX_PITCH = math.rad(18)
+local KEY_YAW_SPEED = math.rad(85) -- 초당
+local DRAG_SENSITIVITY = 0.004
+local PAN_SENSITIVITY = 0.003
 
-local yaw = 0
-local baseYaw = 0
-local pitch = math.rad(34)
-local oldMouseBehavior = Enum.MouseBehavior.Default
-local oldMouseIconEnabled = true
-local kitchenCameraActive = false
+local yaw, pitch = 0, 0 -- 목표값
+local curYaw, curPitch = 0, 0 -- 부드럽게 따라가는 현재값
+local keyDir = 0
+local buttonDir = 0
 local rightDragging = false
+local active = false
+local saved = {}
 local hiddenParts = {}
 local avatarAddedConnection = nil
 local lastTouchPan = Vector2.zero
-local oldCameraType = Enum.CameraType.Custom
-local oldFov = 70
-local oldCameraMode = Enum.CameraMode.Classic
-local oldMinZoom = 0.5
-local oldMaxZoom = 40
 
 local function settings()
 	return player:GetAttribute("CameraSensitivity") or 1,
@@ -48,13 +45,19 @@ end
 
 local function rotate(dx, dy, scale)
 	local sensitivity, xSign, ySign = settings()
-	yaw = math.clamp(yaw + dx * scale * sensitivity * xSign, baseYaw - MAX_YAW_OFFSET, baseYaw + MAX_YAW_OFFSET)
-	pitch = math.clamp(pitch + dy * scale * sensitivity * ySign, MIN_PITCH, MAX_PITCH)
+	yaw = math.clamp(yaw - dx * scale * sensitivity * xSign, -MAX_YAW, MAX_YAW)
+	pitch = math.clamp(pitch - dy * scale * sensitivity * ySign, MIN_PITCH, MAX_PITCH)
+end
+
+local function uiBlocked(): boolean
+	return player:GetAttribute("RecipeBookOpen") == true or player:GetAttribute("CameraSettingsOpen") == true
 end
 
 local function updatePrompts(inKitchen: boolean)
 	local trucks = workspace:FindFirstChild("Trucks")
-	if not trucks then return end
+	if not trucks then
+		return
+	end
 	for _, d in trucks:GetDescendants() do
 		if d:IsA("ProximityPrompt") then
 			if d.Name == "EnterPrompt" then
@@ -69,46 +72,84 @@ end
 local function setLocalAvatarHidden(hidden: boolean)
 	local character = player.Character
 	if hidden and character then
-		for _, part in character:GetDescendants() do
-			if part:IsA("BasePart") then
-				if hiddenParts[part] == nil then hiddenParts[part] = part.LocalTransparencyModifier end
+		local function hide(part)
+			if part:IsA("BasePart") or part:IsA("Decal") then
+				if hiddenParts[part] == nil then
+					hiddenParts[part] = part.LocalTransparencyModifier
+				end
 				part.LocalTransparencyModifier = 1
 			end
 		end
-		if avatarAddedConnection then avatarAddedConnection:Disconnect() end
-		avatarAddedConnection = character.DescendantAdded:Connect(function(part)
-			if part:IsA("BasePart") then
-				if hiddenParts[part] == nil then hiddenParts[part] = part.LocalTransparencyModifier end
-				part.LocalTransparencyModifier = 1
-			end
-		end)
+		for _, part in character:GetDescendants() do
+			hide(part)
+		end
+		if avatarAddedConnection then
+			avatarAddedConnection:Disconnect()
+		end
+		avatarAddedConnection = character.DescendantAdded:Connect(hide)
 	else
-		if avatarAddedConnection then avatarAddedConnection:Disconnect() avatarAddedConnection = nil end
+		if avatarAddedConnection then
+			avatarAddedConnection:Disconnect()
+			avatarAddedConnection = nil
+		end
 		for part, old in hiddenParts do
-			if part.Parent then part.LocalTransparencyModifier = old end
+			if part.Parent then
+				part.LocalTransparencyModifier = old
+			end
 		end
 		table.clear(hiddenParts)
 	end
 end
 
+-- 내 트럭의 조리 카메라 기준점
+local function kitchenAnchor(): BasePart?
+	local truckId = player:GetAttribute("TruckId")
+	local trucks = workspace:FindFirstChild("Trucks")
+	local truck = trucks and truckId and trucks:FindFirstChild("FoodTruck_" .. truckId)
+	local interior = truck and truck:FindFirstChild("Interior")
+	local point = interior and interior:FindFirstChild("KitchenCamera")
+	return point
+end
+
+local function onKey(_name, state, input)
+	local k = input.KeyCode
+	local dir = 0
+	if k == Enum.KeyCode.A or k == Enum.KeyCode.Left then
+		dir = -1
+	elseif k == Enum.KeyCode.D or k == Enum.KeyCode.Right then
+		dir = 1
+	end
+	if state == Enum.UserInputState.Begin then
+		if dir ~= 0 then
+			keyDir = dir
+		end
+	elseif state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then
+		if dir ~= 0 and keyDir == dir then
+			keyDir = 0
+		end
+	end
+	-- W/S/Space 등 이동 키는 주방에서 먹어 버려 캐릭터가 움직이지 않게 한다
+	return Enum.ContextActionResult.Sink
+end
+
 local function beginKitchenCamera()
 	local camera = workspace.CurrentCamera
-	local character = player.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if not camera or not root then return end
-
-	-- LockFirstPerson + CameraOffset는 기본 카메라의 머리 위치를 기준으로 삼으며
-	-- 작은 아바타일수록 눈높이가 내려간다. Scriptable은 기본 카메라 갱신 자체를 끊는다.
-	if not kitchenCameraActive then
-		oldMouseBehavior = UserInputService.MouseBehavior
-		oldMouseIconEnabled = UserInputService.MouseIconEnabled
-		oldCameraType = camera.CameraType
-		oldFov = camera.FieldOfView
-		oldCameraMode = player.CameraMode
-		oldMinZoom = player.CameraMinZoomDistance
-		oldMaxZoom = player.CameraMaxZoomDistance
-		kitchenCameraActive = true
+	if not camera then
+		return
 	end
+	if not active then
+		saved = {
+			cameraType = camera.CameraType,
+			fov = camera.FieldOfView,
+			cameraMode = player.CameraMode,
+			minZoom = player.CameraMinZoomDistance,
+			maxZoom = player.CameraMaxZoomDistance,
+			mouseBehavior = UserInputService.MouseBehavior,
+			mouseIcon = UserInputService.MouseIconEnabled,
+		}
+		active = true
+	end
+	yaw, pitch, curYaw, curPitch, keyDir, buttonDir = 0, 0, 0, 0, 0, 0
 	player.CameraMode = Enum.CameraMode.Classic
 	camera.CameraType = Enum.CameraType.Scriptable
 	camera.FieldOfView = KITCHEN_FOV
@@ -116,63 +157,79 @@ local function beginKitchenCamera()
 	UserInputService.MouseIconEnabled = true
 	setLocalAvatarHidden(true)
 
-	local look = root.CFrame.LookVector
-	baseYaw = math.atan2(look.X, look.Z)
-	yaw = baseYaw
-	pitch = math.rad(34)
+	ContextActionService:BindActionAtPriority(
+		KEY_ACTION,
+		onKey,
+		false,
+		Enum.ContextActionPriority.High.Value,
+		Enum.KeyCode.A,
+		Enum.KeyCode.D,
+		Enum.KeyCode.Left,
+		Enum.KeyCode.Right,
+		Enum.KeyCode.W,
+		Enum.KeyCode.S,
+		Enum.KeyCode.Up,
+		Enum.KeyCode.Down,
+		Enum.KeyCode.Space
+	)
+
 	RunService:UnbindFromRenderStep(CAMERA_BIND)
-	RunService:BindToRenderStep(CAMERA_BIND, Enum.RenderPriority.Camera.Value + 1, function()
-		if player:GetAttribute("InKitchen") ~= true then return end
-		local currentCharacter = player.Character
-		local currentRoot = currentCharacter and currentCharacter:FindFirstChild("HumanoidRootPart")
-		if not currentRoot then return end
+	RunService:BindToRenderStep(CAMERA_BIND, Enum.RenderPriority.Camera.Value + 1, function(dt)
+		if player:GetAttribute("InKitchen") ~= true then
+			return
+		end
+		local cam = workspace.CurrentCamera
+		local anchor = kitchenAnchor()
+		if not cam or not anchor then
+			return
+		end
+		local dir = keyDir ~= 0 and keyDir or buttonDir
+		if dir ~= 0 and not uiBlocked() then
+			local sensitivity, xSign = settings()
+			yaw = math.clamp(yaw - dir * KEY_YAW_SPEED * dt * sensitivity * xSign, -MAX_YAW, MAX_YAW)
+		end
+		local alpha = 1 - math.exp(-dt * 12)
+		curYaw += (yaw - curYaw) * alpha
+		curPitch += (pitch - curPitch) * alpha
+		if cam.CameraType ~= Enum.CameraType.Scriptable then
+			cam.CameraType = Enum.CameraType.Scriptable
+		end
+		if cam.FieldOfView ~= KITCHEN_FOV then
+			cam.FieldOfView = KITCHEN_FOV
+		end
 		if UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default then
 			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		end
-		local offset = Vector3.new(0, CAMERA_HEIGHT, 0) + currentRoot.CFrame.LookVector * CAMERA_FORWARD
-		local position = currentRoot.Position + offset
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances = { currentCharacter }
-		local wall = workspace:Raycast(currentRoot.Position, offset, params)
-		if wall then position = wall.Position - offset.Unit * 0.18 end
-		local horizontal = math.cos(pitch)
-		local direction = Vector3.new(math.sin(yaw) * horizontal, -math.sin(pitch), math.cos(yaw) * horizontal)
-		local activeCamera = workspace.CurrentCamera
-		if activeCamera then
-			if activeCamera ~= camera then
-				camera = activeCamera
-				camera.CameraType = Enum.CameraType.Scriptable
-				camera.FieldOfView = KITCHEN_FOV
-			end
-			if camera.CameraType ~= Enum.CameraType.Scriptable then
-				camera.CameraType = Enum.CameraType.Scriptable
-			end
-			camera.CFrame = CFrame.lookAt(position, position + direction, Vector3.yAxis)
-		end
+		local base = anchor.CFrame
+		cam.CFrame = CFrame.new(base.Position) * CFrame.Angles(0, curYaw, 0) * base.Rotation * CFrame.Angles(curPitch, 0, 0)
 	end)
 end
 
 local function endKitchenCamera()
-	if not kitchenCameraActive then return end
+	if not active then
+		return
+	end
+	active = false
 	RunService:UnbindFromRenderStep(CAMERA_BIND)
+	ContextActionService:UnbindAction(KEY_ACTION)
+	keyDir, buttonDir, rightDragging = 0, 0, false
 	local camera = workspace.CurrentCamera
 	if camera then
-		camera.CameraType = oldCameraType == Enum.CameraType.Scriptable and Enum.CameraType.Custom or oldCameraType
-		camera.FieldOfView = oldFov
+		camera.CameraType = (saved.cameraType == Enum.CameraType.Scriptable or saved.cameraType == nil) and Enum.CameraType.Custom
+			or saved.cameraType
+		camera.FieldOfView = saved.fov or 70
 	end
-	player.CameraMode = oldCameraMode
-	if kitchenCameraActive then
-		UserInputService.MouseBehavior = oldMouseBehavior
-		UserInputService.MouseIconEnabled = oldMouseIconEnabled
-		kitchenCameraActive = false
-	end
-	rightDragging = false
+	player.CameraMode = saved.cameraMode or Enum.CameraMode.Classic
+	UserInputService.MouseBehavior = saved.mouseBehavior or Enum.MouseBehavior.Default
+	UserInputService.MouseIconEnabled = saved.mouseIcon ~= false
 	setLocalAvatarHidden(false)
-	player.CameraMinZoomDistance = math.max(12, oldMinZoom)
-	player.CameraMaxZoomDistance = oldMaxZoom
+	local oldMin = saved.minZoom or 0.5
+	player.CameraMaxZoomDistance = saved.maxZoom or 40
+	player.CameraMinZoomDistance = math.max(12, oldMin)
 	task.delay(0.2, function()
-		if player:GetAttribute("InKitchen") ~= true then player.CameraMinZoomDistance = oldMinZoom end
+		if player:GetAttribute("InKitchen") ~= true then
+			player.CameraMinZoomDistance = oldMin
+		end
 	end)
 end
 
@@ -186,15 +243,23 @@ local function apply()
 	end
 end
 
+-- HUD의 ◀ ▶ 버튼 (누르고 있는 동안 회전)
+function CameraController.setButtonDirection(dir: number)
+	buttonDir = dir
+end
+
+function CameraController.recenter()
+	yaw, pitch = 0, 0
+end
+
 function CameraController.init()
-	if player:GetAttribute("CameraSensitivity") == nil then player:SetAttribute("CameraSensitivity", 1) end
+	if player:GetAttribute("CameraSensitivity") == nil then
+		player:SetAttribute("CameraSensitivity", 1)
+	end
+	player.CameraMaxZoomDistance = 40
 	player:GetAttributeChangedSignal("InKitchen"):Connect(apply)
-	player.CharacterAdded:Connect(function(character)
+	player.CharacterAdded:Connect(function()
 		task.defer(apply)
-		task.spawn(function()
-			character:WaitForChild("HumanoidRootPart", 10)
-			if player:GetAttribute("InKitchen") == true then apply() end
-		end)
 	end)
 	apply()
 	task.spawn(function()
@@ -202,34 +267,47 @@ function CameraController.init()
 		if trucks then
 			updatePrompts(player:GetAttribute("InKitchen") == true)
 			trucks.DescendantAdded:Connect(function(d)
-				if d:IsA("ProximityPrompt") then updatePrompts(player:GetAttribute("InKitchen") == true) end
+				if d:IsA("ProximityPrompt") then
+					updatePrompts(player:GetAttribute("InKitchen") == true)
+				end
 			end)
 		end
 	end)
 
 	UserInputService.InputChanged:Connect(function(input, processed)
-		if processed or player:GetAttribute("InKitchen") ~= true or player:GetAttribute("RecipeBookOpen") == true or player:GetAttribute("CameraSettingsOpen") == true then return end
+		if processed or not active or uiBlocked() then
+			return
+		end
 		if input.UserInputType == Enum.UserInputType.MouseMovement and rightDragging then
-			rotate(input.Delta.X, input.Delta.Y, LOOK_SENSITIVITY)
+			rotate(input.Delta.X, input.Delta.Y, DRAG_SENSITIVITY)
 		end
 	end)
-	UserInputService.PointerAction:Connect(function(wheel, pan, _pinch, processed)
-		if processed or player:GetAttribute("InKitchen") ~= true or player:GetAttribute("RecipeBookOpen") == true or player:GetAttribute("CameraSettingsOpen") == true then return end
-		rotate(pan.X, pan.Y, PAN_SENSITIVITY)
-		rotate(0, -wheel, WHEEL_SENSITIVITY)
+	UserInputService.PointerAction:Connect(function(_wheel, pan, _pinch, processed)
+		if processed or not active or uiBlocked() then
+			return
+		end
+		if pan.Magnitude > 0 then
+			rotate(-pan.X, -pan.Y, PAN_SENSITIVITY)
+		end
 	end)
 	UserInputService.TouchPan:Connect(function(_positions, translation, _velocity, state, processed)
-		if state == Enum.UserInputState.Begin then lastTouchPan = Vector2.zero end
+		if state == Enum.UserInputState.Begin then
+			lastTouchPan = Vector2.zero
+		end
 		local delta = translation - lastTouchPan
 		lastTouchPan = translation
-		if processed or player:GetAttribute("InKitchen") ~= true or player:GetAttribute("RecipeBookOpen") == true or player:GetAttribute("CameraSettingsOpen") == true then return end
+		if processed or not active or uiBlocked() then
+			return
+		end
 		if state == Enum.UserInputState.Change then
-			rotate(delta.X, delta.Y, PAN_SENSITIVITY)
+			rotate(delta.X, delta.Y, DRAG_SENSITIVITY)
 		end
 	end)
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if processed then return end
-		if input.UserInputType == Enum.UserInputType.MouseButton2 and player:GetAttribute("InKitchen") == true then
+		if processed then
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseButton2 and active then
 			rightDragging = true
 		end
 		if input.KeyCode == Enum.KeyCode.Q and player:GetAttribute("InKitchen") then
@@ -237,7 +315,9 @@ function CameraController.init()
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton2 then rightDragging = false end
+		if input.UserInputType == Enum.UserInputType.MouseButton2 then
+			rightDragging = false
+		end
 	end)
 end
 

@@ -196,5 +196,186 @@ check("shift cannot settle twice", EconomyService:closeShift(player) == nil)
 EconomyService:beginShift(player)
 check("new shift starts empty", EconomyService:netProfit(player) == 0)
 
+-------------------------------------------------- Coach: 코치를 그대로 따라 하면 주문이 끝까지 완료되는지 시뮬레이션
+do
+	local Coach = vrequire(shared.Util.Coach)
+	local Cooking = vrequire(shared.Config.Cooking)
+	local COOK = { Bread = true, Egg = true, Ham = true, Bacon = true }
+	local STACK = { Bread = true, Egg = true, Ham = true, Bacon = true, Cheese = true }
+
+	local function simulate(menuId, opts)
+		opts = opts or {}
+		local st = { butter = 0, inKitchen = false, windowOpen = false, slots = {}, board = {}, molds = 2, pitcherOut = false,
+			wrapWaiting = false, orders = {}, customers = {}, held = nil, served = nil, t = 0 }
+		for i = 1, 6 do st.slots[i] = { index = i, butter = 0 } end
+		local nextId, items, trace = 0, {}, {}
+		local function newItem(kind)
+			nextId += 1
+			local it = { id = nextId, kind = kind, flips = 0 }
+			if COOK[kind] then it.cook = { a = 0, b = 0, down = "a" } end
+			items[nextId] = it
+			return it
+		end
+		local function slotOf(it) for _, sl in st.slots do if sl.item == it then return sl end end end
+		local function moldSlot(id) for _, sl in st.slots do if sl.moldId == id then return sl end end end
+		local function state(it, side) return Doneness.state(it.cook[side], Doneness.profile(it.kind, side)) end
+		local function burnt(it) return it.cook ~= nil and (state(it, "a") == "Burnt" or state(it, "b") == "Burnt") end
+		local function snapshot()
+			local s = { inKitchen = st.inKitchen, windowOpen = st.windowOpen, board = {}, slots = {}, orders = st.orders,
+				customers = st.customers, molds = st.molds, pitcherOut = st.pitcherOut, wrapWaiting = st.wrapWaiting }
+			for _, l in st.board do table.insert(s.board, l.kind) end
+			for _, sl in st.slots do
+				local e = { index = sl.index, butter = st.butter, moldId = sl.moldId }
+				local it = sl.item
+				if it then
+					e.item = { id = it.id, kind = it.kind, flips = it.flips, downState = state(it, it.cook.down), inMold = it.inMold == true,
+						set = it.kind ~= "Egg" or it.cook.a >= Cooking.EggSetTime, burnt = burnt(it) }
+				end
+				table.insert(s.slots, e)
+			end
+			local h = st.held
+			if h then
+				s.held = { kind = h.kind, fresh = (not h.cook) or (h.cook.a == 0 and h.cook.b == 0), burnt = burnt(h), layers = h.layers }
+			end
+			return s
+		end
+		local function tick(dt)
+			st.t += dt
+			for _, sl in st.slots do
+				local it = sl.item
+				if it and it.cook then it.cook[it.cook.down] += dt end
+			end
+		end
+		local SRC = { BreadBin = "Bread", HamTray = "Ham", BaconTray = "Bacon", CheeseTray = "Cheese", ButterDish = "Butter" }
+		local function act(a)
+			local tg = a.targets[1]
+			table.insert(trace, a.key .. (tg and tg.id and ("#" .. tg.id) or "") .. (st.held and ("[" .. st.held.kind .. "]") or ""))
+			if not tg or a.passive then tick(0.5) return end
+			local h = st.held
+			if tg.kind == "door" then st.inKitchen = true
+			elseif tg.kind == "window" then
+				st.windowOpen = true
+				table.insert(st.customers, { id = 1, state = "Ordering" })
+			elseif tg.kind == "customer" then
+				local c = st.customers[1]
+				if c.state == "Ordering" then
+					c.state = "Waiting"
+					table.insert(st.orders, { id = 1, menuId = menuId, status = "Accepted", customerId = 1 })
+				elseif h and h.kind == "WrappedToast" then
+					st.served = h
+					st.held = nil
+				end
+			elseif tg.kind == "station" then
+				local n = tg.name
+				if SRC[n] then
+					if h and h.kind == SRC[n] then st.held = nil else assert(not h, "hands full at " .. n); st.held = newItem(SRC[n]) end
+				elseif n == "PitcherHome" then
+					if h then st.held = nil; st.pitcherOut = false else st.held = newItem("EggPitcher"); st.pitcherOut = true end
+				elseif n == "MoldRack" then
+					if h then st.held = nil; st.molds += 1 else st.held = newItem("EggMold"); st.molds -= 1 end
+				elseif n == "SauceBottle" then table.insert(st.board, { kind = "Sauce", q = 1 })
+				elseif n == "WrapStation" then
+					if h and h.kind == "Toast" then h.kind = "WrappedToast" end
+				elseif n == "Trash" then st.held = nil end
+			elseif tg.kind == "slot" then
+				local sl = st.slots[tg.index]
+				if h.kind == "Butter" then st.butter = Cooking.ButterUses; st.held = nil
+				elseif h.kind == "EggMold" then sl.moldId = h.id; st.held = nil
+				elseif COOK[h.kind] then
+					sl.item = h
+					if h.kind == "Bread" and st.butter > 0 then h.buttered = true; st.butter -= 1 end
+					st.held = nil
+				end
+			elseif tg.kind == "item" then
+				local it = items[tg.id]
+				if it.kind == "EggMold" then
+					local sl = moldSlot(it.id)
+					if h and h.kind == "EggPitcher" and not sl.item then
+						local egg = newItem("Egg"); egg.inMold = true; sl.item = egg
+						st.held = nil; st.pitcherOut = false -- 붓고 나면 계란물 통이 자동으로 제자리로
+					else
+						if sl.item then sl.item.inMold = false end
+						sl.moldId = nil; st.molds += 1 -- 틀은 자동으로 거치대로
+					end
+				elseif it.flips == 0 then
+					it.flips = 1; it.cook.down = it.cook.down == "a" and "b" or "a"
+				else
+					assert(not h, "pick with full hands")
+					slotOf(it).item = nil; st.held = it
+				end
+			elseif tg.kind == "board" then
+				if h and h.kind == "Toast" then return end
+				if h and STACK[h.kind] then
+					local q = 1
+					if h.cook then
+						q = (Doneness.score(state(h, "a")) + Doneness.score(state(h, "b"))) / 2
+					end
+					table.insert(st.board, { kind = h.kind, q = q }); st.held = nil
+				elseif not h then
+					local n = #st.board
+					if n >= 2 and st.board[1].kind == "Bread" and st.board[n].kind == "Bread" then
+						local layers, q = {}, {}
+						for _, l in st.board do table.insert(layers, l.kind); table.insert(q, l.q) end
+						st.held = { kind = "Toast", layers = layers, q = q }; st.board = {}
+						st.orders[1].status = "Ready"
+					else
+						table.remove(st.board)
+					end
+				end
+			end
+			tick(opts.clickTime or 0.6)
+		end
+		for _ = 1, 400 do
+			if st.served then break end
+			act(Coach.next(snapshot(), Menu))
+		end
+		return st, trace
+	end
+
+	for _, menuId in { "BasakHamCheese", "BasakEgg", "BasakBacon" } do
+		local st, trace = simulate(menuId)
+		local served = st.served
+		check("coach completes " .. menuId, served ~= nil, table.concat(trace, ","):sub(-400))
+		if served then
+			check("coach recipe exact " .. menuId, table.concat(served.layers, ",") == table.concat(Menu.Items[menuId].layers, ","), table.concat(served.layers, ","))
+			local worst = 1
+			for _, q in served.q do worst = math.min(worst, q) end
+			check("coach cooked well " .. menuId, worst >= 0.6, table.concat(served.q, ",") .. " / " .. table.concat(trace, ","):sub(1, 900))
+			check("coach time " .. menuId, st.t < 120, st.t)
+		end
+	end
+	-- 느린 플레이어(클릭마다 2초)도 타지 않고 끝내는지
+	local slow = simulate("BasakHamCheese", { clickTime = 2.0 })
+	check("coach slow player completes", slow.served ~= nil)
+	local _, fastTrace = simulate("BasakHamCheese")
+	local butterCount = 0
+	for _, k in fastTrace do if string.find(k, "takeButter", 1, true) then butterCount += 1 end end
+	check("coach butters griddle once per toast", butterCount == 1, butterCount)
+	if slow.served then
+		local worst = 1
+		for _, q in slow.served.q do worst = math.min(worst, q) end
+		check("coach slow player not burnt", worst > 0, worst)
+	end
+
+	-- 상태별 단발 검사
+	local base = { inKitchen = true, windowOpen = true, slots = {}, board = {}, orders = {}, customers = {}, molds = 2 }
+	for i = 1, 6 do base.slots[i] = { index = i, butter = 0 } end
+	check("coach enter first", Coach.next({ inKitchen = false }, Menu).key == "coach.enterTruck")
+	check("coach open window", Coach.next({ inKitchen = true, windowOpen = false }, Menu).key == "coach.openWindow")
+	check("coach wait customers", Coach.next(base, Menu).key == "coach.waitCustomers")
+	local b2 = table.clone(base)
+	b2.customers = { { id = 9, state = "Ordering" } }
+	local r = Coach.next(b2, Menu)
+	check("coach take order targets customer", r.key == "coach.takeOrder" and r.targets[1].id == 9)
+	local b3 = table.clone(base)
+	b3.orders = { { id = 1, menuId = "BasakEgg", status = "Accepted", customerId = 1 } }
+	b3.board = { "Bread", "Egg" }
+	check("coach fix wrong board", Coach.next(b3, Menu).key == "coach.fixBoard")
+	local b4 = table.clone(base)
+	b4.held = { kind = "Bread", fresh = false, burnt = true }
+	b4.orders = b3.orders
+	check("coach trash burnt", Coach.next(b4, Menu).key == "coach.trash")
+end
+
 print(string.format("logic tests: %d passed, %d failed", passed, failed))
 return failed

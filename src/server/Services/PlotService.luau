@@ -18,7 +18,7 @@ local PlotService = {}
 PlotService.trucks = {} -- [truckId] = refs (TruckBuilder 결과 + owner)
 PlotService.order = {}
 
-local KITCHEN_WALK_SPEED = 10
+local KITCHEN_WALK_SPEED = 0
 local NORMAL_WALK_SPEED = 16
 
 function PlotService:Init(S)
@@ -51,6 +51,9 @@ function PlotService:Start()
 	Net.get("Kitchen").OnServerEvent:Connect(function(player, action)
 		if action == "exit" and player:GetAttribute("InKitchen") then
 			self:exitKitchen(player)
+		elseif action == "enter" and not player:GetAttribute("InKitchen") then
+			-- HUD의 "주방 들어가기" 버튼: 자기 트럭이면 어디서든 바로 입장
+			self:enterKitchen(player)
 		end
 	end)
 
@@ -105,11 +108,12 @@ function PlotService:onPlayerAdded(player: Player)
 	player:SetAttribute("Held", "")
 	player:SetAttribute("StoreOpen", false)
 
-	player.CharacterAdded:Connect(function()
-		-- 리스폰 시 주방 상태 초기화
+	player.CharacterAdded:Connect(function(character)
+		-- 리스폰 시 주방 상태 초기화 후 내 트럭 뒷문 앞에서 시작
 		if player:GetAttribute("InKitchen") then
 			player:SetAttribute("InKitchen", false)
 		end
+		self:placeAtTruck(player, character)
 	end)
 
 	for _, id in self.order do
@@ -119,6 +123,9 @@ function PlotService:onPlayerAdded(player: Player)
 			player:SetAttribute("TruckId", id)
 			refs.ownerTag.Text.Text = Localize.get(player.LocaleId, "ui.truck", { name = player.DisplayName })
 			refs.ownerTag.Enabled = true
+			if player.Character then
+				self:placeAtTruck(player, player.Character)
+			end
 			task.delay(2, function()
 				Feedback.notify(player, "notify.truckAssigned", { zone = Localize.get(player.LocaleId, refs.zone.nameKey) }, "good")
 			end)
@@ -152,6 +159,19 @@ function PlotService:getTruck(player: Player)
 	return nil
 end
 
+-- 접속/리스폰 직후 넓은 마을을 헤매지 않도록 내 트럭 뒷문 앞으로 옮긴다
+function PlotService:placeAtTruck(player: Player, character: Model)
+	task.spawn(function()
+		local root = character:WaitForChild("HumanoidRootPart", 10)
+		local refs = self:getTruck(player)
+		if root and refs and character.Parent then
+			task.wait(0.2)
+			-- 뒷문을 바라보는 방향으로 (exitCFrame은 트럭 반대쪽을 본다)
+			character:PivotTo(refs.exitCFrame * CFrame.Angles(0, math.pi, 0))
+		end
+	end)
+end
+
 function PlotService:onEnterPrompt(player: Player, refs)
 	if refs.owner ~= player then
 		return Feedback.notify(player, "notify.notYourTruck", nil, "bad")
@@ -167,7 +187,15 @@ function PlotService:enterKitchen(player: Player)
 		return
 	end
 	character:PivotTo(refs.standCFrame)
+	-- 조리 중에는 제자리에 고정 (WASD가 시점 이동에 쓰이고, 몸이 밀려 카메라가 흔들리지 않게)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root then
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.Anchored = true
+	end
 	humanoid.WalkSpeed = KITCHEN_WALK_SPEED
+	humanoid.JumpHeight = 0
+	humanoid.JumpPower = 0
 	player:SetAttribute("InKitchen", true)
 	self.S.OrderService:broadcast(player.UserId)
 end
@@ -177,11 +205,17 @@ function PlotService:exitKitchen(player: Player)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	player:SetAttribute("InKitchen", false)
+	local root = character and character:FindFirstChild("HumanoidRootPart")
 	if refs and character then
 		character:PivotTo(refs.exitCFrame)
 	end
+	if root then
+		root.Anchored = false
+	end
 	if humanoid then
 		humanoid.WalkSpeed = NORMAL_WALK_SPEED
+		humanoid.JumpHeight = 7.2
+		humanoid.JumpPower = 50
 	end
 end
 

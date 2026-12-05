@@ -39,8 +39,8 @@ Cooking.DonenessScore = {
 
 -- 버터 미사용 식빵 품질 배수
 Cooking.UnbutteredBreadMultiplier = 0.85
--- 버터 한 번 바르면 사용할 수 있는 횟수
-Cooking.ButterUses = 3
+-- 철판 전체에 버터를 한 번 바르면 식빵 몇 장까지 버터 효과를 받는지 (토스트 2개 분량)
+Cooking.ButterUses = 4
 
 -- 장비 (Phase 1: 1구 계란 틀 2개)
 Cooking.StartEggMolds = 2
@@ -67,21 +67,21 @@ Cooking.LayerHeight = {
 }
 
 -- 상호작용
-Cooking.InteractRange = 16 -- 서버 거리 검증 (stud)
-Cooking.RaycastRange = 18 -- 클라이언트 조준 거리
+Cooking.InteractRange = 18 -- 서버 거리 검증 (stud)
+Cooking.RaycastRange = 30 -- 클라이언트 조준 거리
 Cooking.InteractCooldown = 0.08
 
 -- 주문 처리 시간 점수 기준 (초)
-Cooking.TargetServeTime = 45
+Cooking.TargetServeTime = 75
 
 -- 손님
 Cooking.Customer = {
-	SpawnMin = 9,
-	SpawnMax = 16,
+	SpawnMin = 14,
+	SpawnMax = 24,
 	FirstSpawnDelay = 3,
-	MaxQueue = 4,
-	OrderingPatience = 70, -- 주문을 받아주길 기다리는 시간
-	WaitingPatience = 120, -- 주문 후 음식을 기다리는 시간
+	MaxQueue = 3,
+	OrderingPatience = 90, -- 주문을 받아주길 기다리는 시간
+	WaitingPatience = 180, -- 주문 후 음식을 기다리는 시간
 	WalkSpeed = 7,
 }
 
