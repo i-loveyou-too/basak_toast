@@ -1,0 +1,729 @@
+--!nonstrict
+-- 조리 시스템 (GDD 10장). 서버 권한 기반.
+-- 철판 슬롯마다 독립적인 상태와 조리 시간을 가지며, 하나의 작업이 다른 작업을 막지 않는다.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Cooking = require(Shared.Config.Cooking)
+local Palette = require(Shared.Config.Palette)
+local Doneness = require(Shared.Util.Doneness)
+local ItemVisuals = require(Shared.Visuals.ItemVisuals)
+local Shapes = require(Shared.Visuals.Shapes)
+local Feedback = require(script.Parent.Parent.Util.Feedback)
+local Anim = require(script.Parent.Parent.Util.Anim)
+
+local CookingService = {}
+CookingService.trucks = {}
+
+local COOKABLE = { Bread = true, Egg = true, Ham = true, Bacon = true }
+local STACKABLE = { Bread = true, Egg = true, Ham = true, Bacon = true, Cheese = true }
+local SOURCE_KIND = { BreadBin = "Bread", HamTray = "Ham", BaconTray = "Bacon", CheeseTray = "Cheese", ButterDish = "Butter" }
+
+local IS -- ItemService (Init에서 연결)
+
+----------------------------------------------------------------------------- 초기화
+
+function CookingService:Init(S)
+	self.S = S
+	IS = S.ItemService
+end
+
+function CookingService:Start()
+	for _, refs in self.S.PlotService.trucks do
+		self:setupTruck(refs)
+	end
+	local acc = 0
+	RunService.Heartbeat:Connect(function(dt)
+		self:step(dt)
+		acc += dt
+		if acc >= 0.1 then
+			acc = 0
+			self:refresh()
+		end
+	end)
+end
+
+local function slotTop(slot): CFrame
+	return slot.part.CFrame * CFrame.new(0, slot.part.Size.Y / 2, 0)
+end
+
+local function makeSheen(slotPart: BasePart)
+	return Shapes.part({
+		name = "ButterSheen",
+		size = Vector3.new(1.7, 0.012, 1.48),
+		cf = slotPart.CFrame * CFrame.new(0, 0.014, 0),
+		color = Palette.ButterYellow,
+		alpha = 1,
+		collide = false,
+		query = false,
+		shadow = false,
+		reflect = 0.2,
+		parent = slotPart.Parent,
+	})
+end
+
+local function makeSteam(): ParticleEmitter
+	local e = Instance.new("ParticleEmitter")
+	e.Name = "Steam"
+	e.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	e.Color = ColorSequence.new(Color3.fromRGB(255, 250, 242))
+	e.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.3, 0.82),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	e.Size = NumberSequence.new(0.35, 0.9)
+	e.Lifetime = NumberRange.new(0.8, 1.3)
+	e.Rate = 3
+	e.Speed = NumberRange.new(1.0, 1.6)
+	e.SpreadAngle = Vector2.new(12, 12)
+	e.EmissionDirection = Enum.NormalId.Top
+	e.LightInfluence = 0.6
+	e.Enabled = false
+	return e
+end
+
+function CookingService:setupTruck(refs)
+	local ts = {
+		refs = refs,
+		id = refs.id,
+		slots = {},
+		board = { layers = {} },
+		molds = Cooking.StartEggMolds,
+		pitcherOut = false,
+		wrapBusy = false,
+	}
+	for i, part in refs.slots do
+		ts.slots[i] = { index = i, part = part, item = nil, mold = nil, butter = 0, sheen = makeSheen(part) }
+	end
+	self.trucks[refs.id] = ts
+	self:updateRack(ts)
+	return ts
+end
+
+function CookingService:resetTruck(truckId: string)
+	local ts = self.trucks[truckId]
+	if not ts then
+		return
+	end
+	for _, slot in ts.slots do
+		if slot.item then
+			IS:destroy(slot.item)
+		end
+		if slot.mold then
+			IS:destroy(slot.mold)
+		end
+		slot.item, slot.mold, slot.butter = nil, nil, 0
+		self:updateSlot(slot)
+	end
+	for _, layer in ts.board.layers do
+		IS:destroy(layer)
+	end
+	ts.board.layers = {}
+	self:updateBoard(ts)
+	ts.molds = Cooking.StartEggMolds
+	ts.pitcherOut = false
+	ts.wrapBusy = false
+	for _, child in ts.refs.itemsFolder:GetChildren() do
+		child:Destroy()
+	end
+	self:updateRack(ts)
+end
+
+----------------------------------------------------------------------------- 표시 상태
+
+local function setVisible(model: Instance?, visible: boolean)
+	if not model then
+		return
+	end
+	Shapes.forEachPart(model, function(p)
+		if not p:GetAttribute("AlwaysHidden") then
+			p.Transparency = visible and (p:GetAttribute("BaseAlpha") or 0) or 1
+		end
+		p.CanQuery = visible
+	end)
+end
+
+function CookingService:updateRack(ts)
+	local rack = ts.refs.stations.MoldRack
+	for i = 1, Cooking.StartEggMolds do
+		setVisible(rack:FindFirstChild("Mold" .. i), i <= ts.molds)
+	end
+	local home = ts.refs.stations.PitcherHome
+	setVisible(home:FindFirstChild("Pitcher"), not ts.pitcherOut)
+end
+
+function CookingService:updateSlot(slot)
+	slot.sheen.Transparency = slot.butter > 0 and (0.75 - 0.12 * slot.butter) or 1
+	slot.part:SetAttribute("HasMold", slot.mold ~= nil)
+	slot.part:SetAttribute("HasEgg", slot.item ~= nil and slot.item.kind == "Egg" and slot.item.inMold == true)
+	slot.part:SetAttribute("Busy", slot.item ~= nil or slot.mold ~= nil)
+	slot.part:SetAttribute("Butter", slot.butter)
+	if slot.mold then
+		slot.mold.model:SetAttribute("HasEgg", slot.item ~= nil)
+	end
+end
+
+function CookingService:boardHeight(ts): number
+	local h = 0
+	for _, layer in ts.board.layers do
+		h += layer.layerHeight or 0
+	end
+	return h
+end
+
+function CookingService:boardComplete(ts): boolean
+	local layers = ts.board.layers
+	return #layers >= 2 and layers[1].kind == "Bread" and layers[#layers].kind == "Bread"
+end
+
+function CookingService:updateBoard(ts)
+	local board = ts.refs.board
+	board:SetAttribute("Count", #ts.board.layers)
+	board:SetAttribute("Complete", self:boardComplete(ts))
+	local top = ts.board.layers[#ts.board.layers]
+	board:SetAttribute("Top", top and top.kind or "")
+end
+
+-- 굽기 색상과 상태 속성 갱신
+function CookingService:applyVisual(item)
+	local cook = item.cook
+	if not cook then
+		return
+	end
+	local kind = item.kind
+	local model = item.model
+	local downSide = cook.down
+	local upSide = downSide == "a" and "b" or "a"
+	local pDown = Doneness.profile(kind, downSide)
+	local pUp = Doneness.profile(kind, upSide)
+	local down = model:FindFirstChild("Down")
+	local up = model:FindFirstChild("Up")
+	if down then
+		Shapes.setColor(down, Doneness.color(kind, cook[downSide], pDown))
+	end
+	if up then
+		if kind == "Egg" and cook.flips == 0 then
+			-- 뒤집기 전 계란 윗면: 액체 → 굳은 상태
+			local set = math.clamp(cook.a / Cooking.EggSetTime, 0, 1)
+			Shapes.setColor(up, Cooking.Colors.Egg.liquid:Lerp(Cooking.Colors.Egg.raw, set))
+			Shapes.forEachPart(up, function(p)
+				p.Transparency = 0.3 * (1 - set)
+				p.Reflectance = 0.15 * (1 - set)
+			end)
+		else
+			Shapes.setColor(up, Doneness.color(kind, cook[upSide], pUp))
+			Shapes.forEachPart(up, function(p)
+				p.Transparency = 0
+				p.Reflectance = 0
+			end)
+		end
+	end
+	model:SetAttribute("DownState", Doneness.state(cook[downSide], pDown))
+	model:SetAttribute("UpState", Doneness.state(cook[upSide], pUp))
+	model:SetAttribute("Flipped", cook.flips > 0)
+	model:SetAttribute("InMold", item.inMold == true)
+	model:SetAttribute("Set", kind ~= "Egg" or cook.a >= Cooking.EggSetTime or cook.flips > 0)
+end
+
+----------------------------------------------------------------------------- 시간 진행
+
+function CookingService:step(dt: number)
+	for _, ts in self.trucks do
+		for _, slot in ts.slots do
+			local item = slot.item
+			if item and item.cook then
+				item.cook[item.cook.down] += dt
+			end
+		end
+	end
+end
+
+function CookingService:refresh()
+	for _, ts in self.trucks do
+		local owner = ts.refs.owner
+		for _, slot in ts.slots do
+			local item = slot.item
+			if item and item.cook then
+				self:applyVisual(item)
+				local side = item.cook.down
+				local state = item.model:GetAttribute("DownState")
+				if item.lastState[side] ~= state then
+					item.lastState[side] = state
+					if owner then
+						local pos = item.model:GetPivot().Position
+						if state == "Perfect" then
+							Feedback.fx(owner, "Ding", pos)
+						elseif state == "Burnt" then
+							Feedback.fx(owner, "Burnt", pos)
+						end
+					end
+				end
+				local steam = item.model.PrimaryPart and item.model.PrimaryPart:FindFirstChild("Steam")
+				if steam then
+					steam.Rate = (state == "Burnt" or state == "Overcooked") and 8 or 3
+					steam.Color = ColorSequence.new(state == "Burnt" and Color3.fromRGB(120, 110, 105) or Color3.fromRGB(255, 250, 242))
+				end
+			end
+		end
+	end
+end
+
+----------------------------------------------------------------------------- 품질
+
+function CookingService:componentQuality(item): number
+	if item.cook then
+		local pa = Doneness.profile(item.kind, "a")
+		local pb = Doneness.profile(item.kind, "b")
+		local q = (Doneness.score(Doneness.state(item.cook.a, pa)) + Doneness.score(Doneness.state(item.cook.b, pb))) / 2
+		if item.kind == "Bread" and not item.buttered then
+			q *= Cooking.UnbutteredBreadMultiplier
+		end
+		if item.kind == "Egg" then
+			q *= item.shape or 1
+		end
+		return q
+	end
+	return 1
+end
+
+----------------------------------------------------------------------------- 배치/이동
+
+function CookingService:attachSteam(item, enabled: boolean)
+	local root = item.model.PrimaryPart
+	if not root then
+		return
+	end
+	local steam = root:FindFirstChild("Steam")
+	if not steam and enabled then
+		steam = makeSteam()
+		steam.Parent = root
+	end
+	if steam then
+		steam.Enabled = enabled
+	end
+end
+
+function CookingService:placeCookable(ts, slot, item, player)
+	slot.item = item
+	item.slot = slot
+	item.location = "Griddle"
+	if item.kind == "Bread" and not item.buttered and slot.butter > 0 then
+		item.buttered = true
+		slot.butter -= 1
+	end
+	item.model:SetAttribute("Interact", "Item")
+	item.model.Parent = ts.refs.itemsFolder
+	item.model:PivotTo(slotTop(slot) * CFrame.Angles(0, math.rad(math.random(-4, 4)), 0))
+	self:attachSteam(item, true)
+	self:applyVisual(item)
+	self:updateSlot(slot)
+	Feedback.fx(player, "Sizzle", item.model:GetPivot().Position)
+end
+
+function CookingService:placeMold(ts, slot, mold, player)
+	slot.mold = mold
+	mold.slot = slot
+	mold.location = "Griddle"
+	mold.model.Parent = ts.refs.itemsFolder
+	mold.model:PivotTo(slotTop(slot))
+	self:updateSlot(slot)
+	Feedback.fx(player, "Place", slot.part.Position)
+end
+
+function CookingService:pour(player, ts, slot)
+	if not self.S.EconomyService:spend(player, Cooking.IngredientCost.Egg, "ingredient") then
+		return Feedback.notify(player, "notify.noMoney", nil, "bad")
+	end
+	local egg = IS:create("Egg", player, ts.id)
+	egg.inMold = true
+	egg.shape = 1
+	self:placeCookable(ts, slot, egg, player)
+	Feedback.fx(player, "Pour", slot.part.Position)
+end
+
+function CookingService:pushLayer(ts, item, player)
+	local layers = ts.board.layers
+	item.layerQuality = self:componentQuality(item)
+	item.layerHeight = Cooking.LayerHeight[item.kind] or 0.1
+	local base = ts.refs.boardTop * CFrame.new(0, self:boardHeight(ts), 0)
+	local jitter = (item.kind == "Bread" or item.kind == "Sauce") and 0 or math.rad(math.random(-5, 5))
+	item.location = "Board"
+	item.model:SetAttribute("Interact", "Board")
+	item.model.Parent = ts.refs.itemsFolder
+	item.model:PivotTo(base * CFrame.Angles(0, jitter, 0))
+	self:attachSteam(item, false)
+	table.insert(layers, item)
+	self:updateBoard(ts)
+	if #layers == 1 then
+		self.S.OrderService:markCooking(player)
+	end
+	Feedback.fx(player, item.kind == "Sauce" and "Sauce" or "Stack", item.model:GetPivot().Position)
+end
+
+----------------------------------------------------------------------------- 상호작용 처리
+
+local H = {}
+
+function CookingService:handle(player: Player, ts, target: Instance, kind: string)
+	local fn = H[kind]
+	if fn then
+		fn(self, player, ts, target)
+	end
+end
+
+-- 재료 통: 빈손이면 집고, 방금 집은 같은 재료를 들고 있으면 되돌린다(환불)
+local function source(self, player, ts, target)
+	local kind = SOURCE_KIND[target:GetAttribute("Interact")]
+	local held = IS:getHeld(player)
+	local cost = Cooking.IngredientCost[kind] or 0
+	if held then
+		local untouched = held.kind == kind and (not held.cook or (held.cook.a == 0 and held.cook.b == 0))
+		if untouched then
+			IS:release(player)
+			IS:destroy(held)
+			self.S.EconomyService:refund(player, cost)
+			Feedback.fx(player, "Place")
+			return
+		end
+		return Feedback.notify(player, "notify.handsFull", nil, "bad")
+	end
+	if not self.S.EconomyService:spend(player, cost, "ingredient") then
+		return Feedback.notify(player, "notify.noMoney", nil, "bad")
+	end
+	IS:hold(player, IS:create(kind, player, ts.id))
+	Feedback.fx(player, "Pick")
+end
+
+H.BreadBin = source
+H.HamTray = source
+H.BaconTray = source
+H.CheeseTray = source
+H.ButterDish = source
+
+H.PitcherHome = function(self, player, ts)
+	local held = IS:getHeld(player)
+	if held and held.kind == "EggPitcher" then
+		IS:release(player)
+		IS:destroy(held)
+		ts.pitcherOut = false
+		self:updateRack(ts)
+		return Feedback.fx(player, "Place")
+	end
+	if held then
+		return Feedback.notify(player, "notify.handsFull", nil, "bad")
+	end
+	if ts.pitcherOut then
+		return
+	end
+	ts.pitcherOut = true
+	self:updateRack(ts)
+	IS:hold(player, IS:create("EggPitcher", player, ts.id))
+	Feedback.fx(player, "Pick")
+end
+
+H.MoldRack = function(self, player, ts)
+	local held = IS:getHeld(player)
+	if held and held.kind == "EggMold" then
+		IS:release(player)
+		IS:destroy(held)
+		ts.molds += 1
+		self:updateRack(ts)
+		return Feedback.fx(player, "Place")
+	end
+	if held then
+		return Feedback.notify(player, "notify.handsFull", nil, "bad")
+	end
+	if ts.molds <= 0 then
+		return
+	end
+	ts.molds -= 1
+	self:updateRack(ts)
+	IS:hold(player, IS:create("EggMold", player, ts.id))
+	Feedback.fx(player, "Pick")
+end
+
+H.GriddleSlot = function(self, player, ts, target)
+	local slot = ts.slots[target:GetAttribute("SlotIndex")]
+	if slot then
+		self:useSlot(player, ts, slot)
+	end
+end
+
+function CookingService:useSlot(player, ts, slot)
+	local held = IS:getHeld(player)
+	if not held then
+		if slot.mold then
+			return self:clickMold(player, ts, slot.mold)
+		elseif slot.item then
+			return self:clickCookable(player, ts, slot.item)
+		end
+		return
+	end
+	local k = held.kind
+	if k == "Butter" then
+		IS:release(player)
+		IS:destroy(held)
+		slot.butter = Cooking.ButterUses
+		self:updateSlot(slot)
+		return Feedback.fx(player, "Butter", slot.part.Position)
+	elseif k == "EggPitcher" then
+		if slot.mold and not slot.item then
+			return self:pour(player, ts, slot)
+		elseif slot.mold then
+			return Feedback.notify(player, "notify.moldFull", nil, "bad")
+		end
+		return Feedback.notify(player, "notify.needMold", nil, "bad")
+	elseif k == "EggMold" then
+		if slot.item or slot.mold then
+			return Feedback.notify(player, "notify.slotBusy", nil, "bad")
+		end
+		IS:release(player)
+		return self:placeMold(ts, slot, held, player)
+	elseif COOKABLE[k] then
+		if slot.item or slot.mold then
+			return Feedback.notify(player, "notify.slotBusy", nil, "bad")
+		end
+		IS:release(player)
+		return self:placeCookable(ts, slot, held, player)
+	end
+	return Feedback.notify(player, "notify.cantPlaceHere", nil, "bad")
+end
+
+H.Item = function(self, player, ts, target)
+	local item = IS:fromModel(target)
+	if not item or item.location ~= "Griddle" or item.truckId ~= ts.id then
+		return
+	end
+	if item.kind == "EggMold" then
+		return self:clickMold(player, ts, item)
+	elseif COOKABLE[item.kind] then
+		-- 틀 안의 계란을 누르면 틀을 들어 올린다
+		if item.inMold and item.slot and item.slot.mold then
+			return self:clickMold(player, ts, item.slot.mold)
+		end
+		return self:clickCookable(player, ts, item)
+	end
+end
+
+function CookingService:clickMold(player, ts, mold)
+	local slot = mold.slot
+	if not slot then
+		return
+	end
+	local held = IS:getHeld(player)
+	if held and held.kind == "EggPitcher" then
+		if slot.item then
+			return Feedback.notify(player, "notify.moldFull", nil, "bad")
+		end
+		return self:pour(player, ts, slot)
+	end
+	if held then
+		return Feedback.notify(player, "notify.handsFull", nil, "bad")
+	end
+	-- 틀 들어 올리기
+	local egg = slot.item
+	if egg and egg.kind == "Egg" and egg.inMold then
+		egg.inMold = false
+		if egg.cook.a < Cooking.EggSetTime then
+			egg.shape = Cooking.EggRunnyShapeQuality
+			ItemVisuals.addSpill(egg.model)
+			self:applyVisual(egg)
+			Feedback.notify(player, "notify.eggRunny", nil, "bad")
+		else
+			egg.shape = 1
+			Feedback.notify(player, "notify.eggNice", nil, "good")
+		end
+	end
+	slot.mold = nil
+	self:updateSlot(slot)
+	if egg then
+		self:applyVisual(egg)
+	end
+	IS:hold(player, mold)
+	Feedback.fx(player, "Lift", slot.part.Position)
+end
+
+function CookingService:clickCookable(player, ts, item)
+	if item.inMold then
+		return Feedback.notify(player, "notify.liftMoldFirst", nil, "bad")
+	end
+	if item.animating then
+		return
+	end
+	if item.cook.flips == 0 then
+		return self:flip(player, item)
+	end
+	if IS:getHeld(player) then
+		return Feedback.notify(player, "notify.handsFull", nil, "bad")
+	end
+	local slot = item.slot
+	if slot then
+		slot.item = nil
+		self:updateSlot(slot)
+	end
+	self:attachSteam(item, false)
+	IS:hold(player, item)
+	Feedback.fx(player, "Pick")
+end
+
+-- 뒤집기: 살짝 튀어 오르며 180도 회전 → 착지 순간 Down/Up 색을 교환
+function CookingService:flip(player, item)
+	item.animating = true
+	item.cook.flips += 1
+	local model = item.model
+	local base = model:GetPivot()
+	Feedback.fx(player, "Flip", base.Position)
+	task.spawn(function()
+		local lift = base * CFrame.new(0, 0.9, 0)
+		Anim.pivot(model, lift * CFrame.Angles(0, 0, math.pi / 2), 0.11, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		Anim.pivot(model, lift * CFrame.Angles(0, 0, math.pi), 0.09, Enum.EasingStyle.Linear)
+		if model.Parent then
+			model:PivotTo(lift)
+		end
+		item.cook.down = item.cook.down == "a" and "b" or "a"
+		self:applyVisual(item)
+		Anim.pivot(model, base, 0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		item.animating = false
+	end)
+end
+
+H.Board = function(self, player, ts)
+	local held = IS:getHeld(player)
+	local layers = ts.board.layers
+	if held then
+		if not STACKABLE[held.kind] then
+			return Feedback.notify(player, "notify.cantStack", nil, "bad")
+		end
+		if #layers == 0 and held.kind ~= "Bread" then
+			return Feedback.notify(player, "notify.breadFirst", nil, "bad")
+		end
+		if self:boardComplete(ts) then
+			return Feedback.notify(player, "notify.toastDone", nil, "bad")
+		end
+		IS:release(player)
+		return self:pushLayer(ts, held, player)
+	end
+	if #layers == 0 then
+		return
+	end
+	if self:boardComplete(ts) then
+		return self:takeToast(player, ts)
+	end
+	-- 미완성: 맨 위 재료를 다시 손으로
+	local top = table.remove(layers)
+	self:updateBoard(ts)
+	if top.kind == "Sauce" then
+		IS:destroy(top)
+		return Feedback.fx(player, "Trash")
+	end
+	top.model:SetAttribute("Interact", "Item")
+	IS:hold(player, top)
+	Feedback.fx(player, "Pick")
+end
+
+H.SauceBottle = function(self, player, ts)
+	local layers = ts.board.layers
+	if #layers == 0 then
+		return Feedback.notify(player, "notify.sauceNeedsBase", nil, "bad")
+	end
+	if self:boardComplete(ts) then
+		return Feedback.notify(player, "notify.toastDone", nil, "bad")
+	end
+	if layers[#layers].kind == "Sauce" then
+		return Feedback.notify(player, "notify.sauceTwice", nil, "bad")
+	end
+	local sauce = IS:create("Sauce", player, ts.id)
+	self:pushLayer(ts, sauce, player)
+end
+
+function CookingService:takeToast(player, ts)
+	local layers = ts.board.layers
+	ts.board.layers = {}
+	local toast = IS:createToast(player, ts.id, layers, ts.refs.boardTop)
+	self:updateBoard(ts)
+	IS:hold(player, toast)
+	Feedback.fx(player, "Pick")
+end
+
+H.WrapStation = function(self, player, ts)
+	local held = IS:getHeld(player)
+	if not held or held.kind ~= "Toast" then
+		return Feedback.notify(player, "notify.needToast", nil, "bad")
+	end
+	if ts.wrapBusy then
+		return
+	end
+	ts.wrapBusy = true
+	IS:setBusy(player, true)
+	IS:release(player)
+	local model = held.model
+	model:SetAttribute("Interact", nil)
+	model.Parent = ts.refs.itemsFolder
+	model:PivotTo(ts.refs.wrapPoint)
+	local wrap = ItemVisuals.buildWrap(held.height or 1)
+	wrap:PivotTo(ts.refs.wrapPoint)
+	Shapes.forEachPart(wrap, function(p)
+		p.Transparency = 1
+	end)
+	wrap.Parent = model
+	Feedback.fx(player, "Wrap", ts.refs.wrapPoint.Position)
+	Shapes.forEachPart(wrap, function(p)
+		Anim.tween(p, 0.45, { Transparency = 0 })
+	end)
+	task.delay(0.6, function()
+		ts.wrapBusy = false
+		IS:setBusy(player, false)
+		if not player.Parent or not model.Parent then
+			IS:destroy(held)
+			return
+		end
+		held.kind = "WrappedToast"
+		model:SetAttribute("Kind", "WrappedToast")
+		model:SetAttribute("Interact", "Item")
+		self.S.OrderService:markReady(player)
+		if IS:getHeld(player) then
+			-- 그 사이 손이 찼다면 포장대 위에 둔다 (빈손으로 포장대 클릭 시 집기)
+			held.location = "Station"
+			ts.wrapWaiting = held
+			return
+		end
+		IS:hold(player, held)
+	end)
+end
+
+-- 포장대에 남겨진 포장 토스트 집기 (WrapStation 클릭 시 위 로직보다 먼저 확인)
+local wrapHandler = H.WrapStation
+H.WrapStation = function(self, player, ts, target)
+	local waiting = ts.wrapWaiting
+	if waiting and not IS:getHeld(player) then
+		ts.wrapWaiting = nil
+		IS:hold(player, waiting)
+		return Feedback.fx(player, "Pick")
+	end
+	return wrapHandler(self, player, ts, target)
+end
+
+H.Trash = function(self, player, ts)
+	local held = IS:getHeld(player)
+	if not held then
+		return
+	end
+	IS:release(player)
+	IS:destroy(held)
+	if held.kind == "EggMold" then
+		ts.molds += 1
+		self:updateRack(ts)
+		return Feedback.notify(player, "notify.toolReturned")
+	elseif held.kind == "EggPitcher" then
+		ts.pitcherOut = false
+		self:updateRack(ts)
+		return Feedback.notify(player, "notify.toolReturned")
+	end
+	self.S.EconomyService:recordWaste(player)
+	Feedback.fx(player, "Trash")
+	Feedback.notify(player, "notify.trashed")
+end
+
+return CookingService

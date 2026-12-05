@@ -1,0 +1,11 @@
+{
+  "name": "basak-toast-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node compile.mjs ../src && node run_tests.mjs .."
+  },
+  "devDependencies": {
+    "luau-web": "1.5.1"
+  }
+}

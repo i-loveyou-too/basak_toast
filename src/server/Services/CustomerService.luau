@@ -1,0 +1,369 @@
+--!nonstrict
+-- 손님 NPC (GDD 12장): 영업 장소 탐색 → 이동 → 줄 서기 → 주문 → 대기 → 수령/결제 → 퇴장
+-- Phase 1: 길찾기 대신 정해진 동선(산책로 → 줄 위치)을 따라 걷는다.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Cooking = require(Shared.Config.Cooking)
+local Palette = require(Shared.Config.Palette)
+local Menu = require(Shared.Recipes.Menu)
+local Shapes = require(Shared.Visuals.Shapes)
+local Localize = require(Shared.Localization.Localize)
+local Feedback = require(script.Parent.Parent.Util.Feedback)
+local Anim = require(script.Parent.Parent.Util.Anim)
+
+local CustomerService = {}
+
+CustomerService.stores = {} -- [truckId] = { open, spots = {}, nextSpawn }
+CustomerService.byId = {}
+CustomerService.nextId = 0
+
+local rng = Random.new()
+local CFG = Cooking.Customer
+
+local function now()
+	return workspace:GetServerTimeNow()
+end
+
+function CustomerService:Init(S)
+	self.S = S
+end
+
+function CustomerService:Start()
+	for id in self.S.PlotService.trucks do
+		self.stores[id] = { open = false, spots = {}, nextSpawn = 0 }
+	end
+	local acc = 0
+	RunService.Heartbeat:Connect(function(dt)
+		acc += dt
+		if acc < 0.25 then
+			return
+		end
+		acc = 0
+		self:tick()
+	end)
+end
+
+----------------------------------------------------------------------------- 외형
+
+local function buildCustomer(): Model
+	local m = Instance.new("Model")
+	m.Name = "Customer"
+	local root = Shapes.part({ name = "Root", size = Vector3.new(0.4, 0.4, 0.4), cf = CFrame.identity, color = Palette.MilkCream, alpha = 1, collide = false, query = false, shadow = false, parent = m })
+	m.PrimaryPart = root
+	local skin = Palette.Skin[rng:NextInteger(1, #Palette.Skin)]
+	local outfit = Palette.Outfit[rng:NextInteger(1, #Palette.Outfit)]
+	local pants = Palette.Pants[rng:NextInteger(1, #Palette.Pants)]
+	local function part(t)
+		t.parent = m
+		t.collide = false
+		return t
+	end
+	for _, x in { -0.32, 0.32 } do
+		Shapes.cylinderY(part({ name = "Leg", height = 0.95, diameter = 0.5, cf = CFrame.new(x, 0.47, 0), color = pants }))
+		Shapes.ball(part({ name = "Foot", size = Vector3.one * 0.55, cf = CFrame.new(x, 0.2, -0.1), color = Palette.BrownDeep }))
+	end
+	Shapes.cylinderY(part({ name = "Body", height = 1.5, diameter = 1.8, cf = CFrame.new(0, 1.65, 0), color = outfit }))
+	Shapes.ball(part({ name = "Shoulders", size = Vector3.one * 1.8, cf = CFrame.new(0, 2.4, 0), color = outfit }))
+	for _, x in { -1.0, 1.0 } do
+		Shapes.ball(part({ name = "Hand", size = Vector3.one * 0.55, cf = CFrame.new(x, 1.75, -0.05), color = skin }))
+	end
+	local head = Shapes.ball(part({ name = "Head", size = Vector3.one * 2.6, cf = CFrame.new(0, 4.15, 0), color = skin }))
+	for _, x in { -0.45, 0.45 } do
+		Shapes.ball(part({ name = "Eye", size = Vector3.one * 0.3, cf = CFrame.new(x, 4.25, -1.2), color = Palette.Eye }))
+		Shapes.ball(part({ name = "Cheek", size = Vector3.one * 0.38, cf = CFrame.new(x * 1.65, 3.9, -1.05), color = Palette.Cheek }))
+	end
+	-- 머리 장식: 모자 / 머리카락 / 없음
+	local style = rng:NextInteger(1, 3)
+	if style == 1 then
+		local hat = Palette.Outfit[rng:NextInteger(1, #Palette.Outfit)]
+		Shapes.cylinderY(part({ name = "Hat", height = 0.5, diameter = 2.2, cf = CFrame.new(0, 5.35, 0.05), color = hat }))
+		Shapes.cylinderY(part({ name = "Brim", height = 0.12, diameter = 2.8, cf = CFrame.new(0, 5.1, -0.25), color = hat }))
+	elseif style == 2 then
+		local hair = ({ Palette.BrownDeep, Palette.ToastBrown, Color3.fromHex("3E322C") })[rng:NextInteger(1, 3)]
+		Shapes.ball(part({ name = "Hair", size = Vector3.one * 2.7, cf = CFrame.new(0, 4.45, 0.22), color = hair }))
+		Shapes.ball(part({ name = "Bun", size = Vector3.one * 0.9, cf = CFrame.new(0, 5.6, 0.35), color = hair }))
+	end
+
+	-- 말풍선
+	local bubble = Instance.new("BillboardGui")
+	bubble.Name = "Bubble"
+	bubble.Adornee = head
+	bubble.Size = UDim2.fromOffset(170, 62)
+	bubble.StudsOffset = Vector3.new(0, 2.7, 0)
+	bubble.MaxDistance = 70
+	bubble.LightInfluence = 0
+	bubble.Enabled = false
+	bubble.Parent = head
+	local frame = Instance.new("Frame")
+	frame.Name = "Frame"
+	frame.Size = UDim2.fromScale(1, 1)
+	frame.BackgroundColor3 = Palette.CreamLight
+	frame.Parent = bubble
+	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 16)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Palette.ToastBrown
+	stroke.Thickness = 2
+	stroke.Transparency = 0.4
+	stroke.Parent = frame
+	local text = Instance.new("TextLabel")
+	text.Name = "Text"
+	text.BackgroundTransparency = 1
+	text.Position = UDim2.new(0, 10, 0, 6)
+	text.Size = UDim2.new(1, -20, 0, 34)
+	text.Font = Enum.Font.FredokaOne
+	text.TextColor3 = Palette.ToastBrown
+	text.TextScaled = true
+	text.Text = ""
+	text.Parent = frame
+	local barBack = Instance.new("Frame")
+	barBack.Name = "BarBack"
+	barBack.BackgroundColor3 = Palette.CreamShade
+	barBack.Position = UDim2.new(0, 14, 1, -16)
+	barBack.Size = UDim2.new(1, -28, 0, 7)
+	barBack.Parent = frame
+	Instance.new("UICorner", barBack).CornerRadius = UDim.new(1, 0)
+	local bar = Instance.new("Frame")
+	bar.Name = "Bar"
+	bar.BackgroundColor3 = Palette.SageGreen
+	bar.Size = UDim2.fromScale(1, 1)
+	bar.Parent = barBack
+	Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+
+	m.WorldPivot = CFrame.identity
+	return m
+end
+
+----------------------------------------------------------------------------- 영업창
+
+function CustomerService:isOpen(truckId: string): boolean
+	local store = self.stores[truckId]
+	return store ~= nil and store.open
+end
+
+function CustomerService:setOpen(truckId: string, open: boolean)
+	local store = self.stores[truckId]
+	local refs = self.S.PlotService.trucks[truckId]
+	if not store or not refs then
+		return
+	end
+	store.open = open
+	if open then
+		store.nextSpawn = now() + CFG.FirstSpawnDelay
+	end
+	local target = open and refs.shutterOpen or refs.shutterClosed
+	Anim.tween(refs.shutter, 0.6, { Size = target.size, CFrame = target.cf }, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+	refs.shutterGui.Enabled = not open
+	refs.shutter:SetAttribute("Open", open)
+	local owner = refs.owner
+	if owner then
+		owner:SetAttribute("StoreOpen", open)
+	end
+end
+
+function CustomerService:toggleOpen(player: Player, ts)
+	local open = not self:isOpen(ts.id)
+	self:setOpen(ts.id, open)
+	Feedback.notify(player, open and "notify.storeOpened" or "notify.storeClosed", nil, open and "good" or "info")
+	Feedback.fx(player, "UIClick")
+end
+
+----------------------------------------------------------------------------- 수명 주기
+
+function CustomerService:setBubble(c, text: string?, fill: number?)
+	local head = c.model:FindFirstChild("Head")
+	local bubble = head and head:FindFirstChild("Bubble")
+	if not bubble then
+		return
+	end
+	if text then
+		bubble.Frame.Text.Text = text
+	end
+	bubble.Enabled = text ~= ""
+	if fill then
+		local bar = bubble.Frame.BarBack.Bar
+		bar.Size = UDim2.fromScale(math.clamp(fill, 0, 1), 1)
+		bar.BackgroundColor3 = fill > 0.35 and Palette.SageGreen or Palette.TomatoRed
+	end
+end
+
+local function freeSpot(store): number?
+	for i = 1, CFG.MaxQueue do
+		if store.spots[i] == nil then
+			return i
+		end
+	end
+	return nil
+end
+
+function CustomerService:spawn(truckId: string)
+	local store = self.stores[truckId]
+	local refs = self.S.PlotService.trucks[truckId]
+	local owner = refs.owner
+	local spot = freeSpot(store)
+	if not spot or not owner then
+		return
+	end
+	self.nextId += 1
+	local model = buildCustomer()
+	local c = {
+		id = self.nextId,
+		truckId = truckId,
+		owner = owner,
+		model = model,
+		state = "Walking",
+		spot = spot,
+		menuId = Menu.pickRandom(rng),
+	}
+	store.spots[spot] = c
+	self.byId[c.id] = c
+	model:SetAttribute("Interact", "Customer")
+	model:SetAttribute("CustomerId", c.id)
+	model:SetAttribute("TruckId", truckId)
+	model:SetAttribute("State", c.state)
+	model:SetAttribute("MenuId", c.menuId)
+	model:PivotTo(refs.walkIn)
+	model.Parent = refs.itemsFolder.Parent -- 트럭 모델 아래
+
+	task.spawn(function()
+		local spotCF = refs.queue[spot]
+		local lane = Vector3.new(spotCF.Position.X, refs.walkIn.Position.Y, refs.walkIn.Position.Z)
+		Anim.walk(model, lane, CFG.WalkSpeed)
+		Anim.walk(model, spotCF.Position, CFG.WalkSpeed)
+		if not model.Parent or c.state ~= "Walking" then
+			return
+		end
+		-- 트럭(영업창)을 바라본다
+		model:PivotTo(spotCF)
+		c.state = "Ordering"
+		model:SetAttribute("State", c.state)
+		c.deadline = now() + CFG.OrderingPatience
+		c.ticket = self.S.OrderService:create(owner.UserId, c.id, c.menuId, c.deadline, CFG.OrderingPatience)
+		self:setBubble(c, Localize.get(owner.LocaleId, "bubble.ordering"), 1)
+		Feedback.fx(owner, "Order", model:GetPivot().Position)
+	end)
+end
+
+function CustomerService:leave(c, mood: string)
+	if c.state == "Leaving" then
+		return
+	end
+	c.state = "Leaving"
+	c.model:SetAttribute("State", c.state)
+	c.model:SetAttribute("Interact", nil)
+	local store = self.stores[c.truckId]
+	if store and store.spots[c.spot] == c then
+		store.spots[c.spot] = nil
+	end
+	local refs = self.S.PlotService.trucks[c.truckId]
+	local locale = c.owner and c.owner.LocaleId
+	if mood == "happy" then
+		self:setBubble(c, Localize.get(locale, "bubble.happy"), nil)
+	elseif mood == "meh" then
+		self:setBubble(c, Localize.get(locale, "bubble.meh"), nil)
+	elseif mood == "angry" then
+		self:setBubble(c, Localize.get(locale, "bubble.angry"), 0)
+	else
+		self:setBubble(c, "", nil)
+	end
+	task.spawn(function()
+		task.wait(1.2)
+		local pos = c.model:GetPivot().Position
+		Anim.walk(c.model, Vector3.new(pos.X, pos.Y, refs.walkOut.Position.Z), CFG.WalkSpeed)
+		self:setBubble(c, "", nil)
+		Anim.walk(c.model, refs.walkOut.Position, CFG.WalkSpeed)
+		c.model:Destroy()
+		self.byId[c.id] = nil
+	end)
+end
+
+function CustomerService:clearTruck(truckId: string)
+	local store = self.stores[truckId]
+	if store then
+		store.spots = {}
+	end
+	for id, c in self.byId do
+		if c.truckId == truckId then
+			c.model:Destroy()
+			self.byId[id] = nil
+		end
+	end
+	self:setOpen(truckId, false)
+end
+
+function CustomerService:tick()
+	local t = now()
+	for truckId, store in self.stores do
+		local refs = self.S.PlotService.trucks[truckId]
+		if store.open and refs.owner and t >= store.nextSpawn then
+			store.nextSpawn = t + rng:NextNumber(CFG.SpawnMin, CFG.SpawnMax)
+			self:spawn(truckId)
+		end
+	end
+	for _, c in self.byId do
+		if (c.state == "Ordering" or c.state == "Waiting") and c.deadline then
+			local total = c.state == "Ordering" and CFG.OrderingPatience or CFG.WaitingPatience
+			local left = c.deadline - t
+			self:setBubble(c, nil, left / total)
+			if left <= 0 then
+				if c.ticket then
+					self.S.OrderService:cancel(c.ticket)
+				end
+				if c.owner then
+					Feedback.notify(c.owner, "notify.customerLeft", nil, "bad")
+				end
+				self:leave(c, "angry")
+			end
+		end
+	end
+end
+
+----------------------------------------------------------------------------- 상호작용
+
+function CustomerService:onInteract(player: Player, ts, model: Instance)
+	local c = self.byId[model:GetAttribute("CustomerId")]
+	if not c or c.owner ~= player then
+		return
+	end
+	local IS = self.S.ItemService
+	local locale = player.LocaleId
+	local menuName = Localize.get(locale, Menu.Items[c.menuId].nameKey)
+
+	if c.state == "Ordering" then
+		c.state = "Waiting"
+		model:SetAttribute("State", c.state)
+		c.deadline = now() + CFG.WaitingPatience
+		self.S.OrderService:accept(c.ticket, c.deadline, CFG.WaitingPatience)
+		self:setBubble(c, menuName, 1)
+		Feedback.notify(player, "notify.orderTaken", { menu = menuName }, "good")
+		Feedback.fx(player, "Order")
+		return
+	end
+
+	if c.state == "Waiting" then
+		local held = IS:getHeld(player)
+		if not held or held.kind ~= "WrappedToast" then
+			return Feedback.notify(player, "notify.customerWaiting", { menu = menuName })
+		end
+		IS:release(player)
+		local result = self.S.OrderService:serve(player, c.ticket, held)
+		IS:destroy(held)
+		if not result then
+			return
+		end
+		Feedback.fx(player, "Cash", model:GetPivot().Position)
+		if result.correct then
+			Feedback.notify(player, "notify.served", {
+				pay = Localize.money(result.pay),
+				tip = Localize.money(result.tip),
+				stars = Localize.stars(result.stars),
+			}, "good")
+		else
+			Feedback.notify(player, "notify.wrongOrder", { pay = Localize.money(result.pay) }, "bad")
+		end
+		self:leave(c, (result.correct and result.stars >= 3) and "happy" or "meh")
+	end
+end
+
+return CustomerService

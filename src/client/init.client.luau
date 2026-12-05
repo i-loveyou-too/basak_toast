@@ -1,0 +1,22 @@
+--!nonstrict
+-- BASAK TOAST 클라이언트 진입점: UI, 입력, 카메라, 시각/청각 효과만 담당한다.
+
+local Controllers = script.Controllers
+
+local HUD = require(script.UI.HUD)
+local CameraController = require(Controllers.CameraController)
+local ViewModelController = require(Controllers.ViewModelController)
+local InteractionController = require(Controllers.InteractionController)
+local AudioController = require(Controllers.AudioController)
+local EffectsController = require(Controllers.EffectsController)
+
+HUD.init()
+CameraController.init()
+ViewModelController.init()
+AudioController.init()
+EffectsController.init()
+InteractionController.init({
+	HUD = HUD,
+	ViewModel = ViewModelController,
+	Audio = AudioController,
+})

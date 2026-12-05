@@ -1,0 +1,6 @@
+# Rokit 툴체인 (https://github.com/rojo-rbx/rokit)
+# 설치 후 프로젝트 폴더에서 `rokit install`
+[tools]
+rojo = "rojo-rbx/rojo@7.4.4"
+selene = "Kampfkarren/selene@0.27.1"
+stylua = "JohnnyMorganz/StyLua@0.20.0"

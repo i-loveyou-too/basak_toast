@@ -1,0 +1,21 @@
+# Roblox 빌드 산출물
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+*.rbxm
+*.rbxmx
+sourcemap.json
+
+# OS / 에디터
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/settings.json
+
+# Blender 백업
+*.blend1
+*.blend2
+
+# 테스트 도구
+tests/node_modules/

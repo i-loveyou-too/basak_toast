@@ -1,0 +1,193 @@
+--!nonstrict
+-- 플레이어 데이터 로드/저장 (버전 관리, 저장 실패 대응). GDD 20장 기술 원칙.
+-- Studio에서는 "Game Settings > Security > Enable Studio Access to API Services"가 꺼져 있으면
+-- 저장소 접근이 실패하므로, 이번 세션은 저장하지 않는 모드로 계속 진행한다.
+
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local Feedback = require(script.Parent.Parent.Util.Feedback)
+
+local PlayerDataService = {}
+
+local STORE_NAME = "BasakToast_PlayerData"
+local SCHEMA_VERSION = 1
+local AUTOSAVE_INTERVAL = 120
+local RETRIES = 3
+
+-- 기본 데이터: 중고 푸드트럭 150,000 = 시작 자금 30,000 + 대출 120,000 (GDD 14장)
+local DEFAULT_DATA = {
+	schema = SCHEMA_VERSION,
+	cash = 30000,
+	loan = {
+		principal = 120000,
+		repaid = 0,
+		asset = "UsedSmallTruck",
+	},
+	stats = {
+		served = 0,
+		perfectToasts = 0,
+		revenue = 0,
+	},
+	unlocks = {
+		menus = { BasakEgg = true, BasakHamCheese = true },
+		eggMoldSlots = 1,
+	},
+}
+
+local function deepCopy(t)
+	local out = {}
+	for k, v in t do
+		out[k] = type(v) == "table" and deepCopy(v) or v
+	end
+	return out
+end
+
+-- 저장된 데이터에 빠진 키를 기본값으로 채운다
+local function fillDefaults(data, defaults)
+	for k, v in defaults do
+		if data[k] == nil then
+			data[k] = type(v) == "table" and deepCopy(v) or v
+		elseif type(v) == "table" and type(data[k]) == "table" then
+			fillDefaults(data[k], v)
+		end
+	end
+	return data
+end
+
+-- 스키마 마이그레이션. 버전이 오를 때마다 단계를 추가한다.
+local function migrate(data)
+	data.schema = data.schema or 1
+	-- if data.schema < 2 then ... data.schema = 2 end
+	return fillDefaults(data, DEFAULT_DATA)
+end
+
+local function withRetry(fn)
+	local lastErr
+	for attempt = 1, RETRIES do
+		local ok, result = pcall(fn)
+		if ok then
+			return true, result
+		end
+		lastErr = result
+		task.wait(attempt * 1.5)
+	end
+	return false, lastErr
+end
+
+PlayerDataService.profiles = {}
+
+function PlayerDataService:Init(S)
+	self.S = S
+	local ok, store = pcall(function()
+		return DataStoreService:GetDataStore(STORE_NAME)
+	end)
+	self.store = ok and store or nil
+	if not ok then
+		warn("[PlayerData] DataStore를 열 수 없습니다:", store)
+	end
+end
+
+function PlayerDataService:Start()
+	Players.PlayerRemoving:Connect(function(player)
+		self:save(player)
+		self.profiles[player] = nil
+	end)
+	game:BindToClose(function()
+		local threads = {}
+		for player in self.profiles do
+			table.insert(threads, task.spawn(function()
+				self:save(player)
+			end))
+		end
+		-- 저장이 끝날 시간을 준다 (Studio에서는 짧게)
+		task.wait(RunService:IsStudio() and 1 or 5)
+	end)
+	task.spawn(function()
+		while true do
+			task.wait(AUTOSAVE_INTERVAL)
+			for player in self.profiles do
+				task.spawn(function()
+					self:save(player)
+				end)
+			end
+		end
+	end)
+end
+
+function PlayerDataService:load(player: Player)
+	local key = "player_" .. player.UserId
+	local data, canSave = nil, false
+	if self.store then
+		local ok, result = withRetry(function()
+			return self.store:GetAsync(key)
+		end)
+		if ok then
+			data = result or deepCopy(DEFAULT_DATA)
+			canSave = true
+		else
+			warn("[PlayerData] 로드 실패:", player.Name, result)
+		end
+	end
+	if not data then
+		data = deepCopy(DEFAULT_DATA)
+		Feedback.notify(player, "notify.dataOffline", nil, "bad")
+	end
+	data = migrate(data)
+	local profile = { data = data, canSave = canSave, key = key, dirty = false }
+	self.profiles[player] = profile
+	self:publish(player)
+	return profile
+end
+
+function PlayerDataService:get(player: Player)
+	local profile = self.profiles[player]
+	return profile and profile.data
+end
+
+function PlayerDataService:markDirty(player: Player)
+	local profile = self.profiles[player]
+	if profile then
+		profile.dirty = true
+	end
+	self:publish(player)
+end
+
+-- 클라이언트 표시용 속성 (읽기 전용 미러)
+function PlayerDataService:publish(player: Player)
+	local data = self:get(player)
+	if not data then
+		return
+	end
+	player:SetAttribute("Cash", data.cash)
+	player:SetAttribute("LoanRemaining", math.max(0, data.loan.principal - data.loan.repaid))
+end
+
+function PlayerDataService:save(player: Player)
+	local profile = self.profiles[player]
+	if not profile or not profile.canSave or not self.store then
+		return false
+	end
+	if profile.saving then
+		return false
+	end
+	profile.saving = true
+	local snapshot = deepCopy(profile.data)
+	snapshot.schema = SCHEMA_VERSION
+	snapshot.savedAt = os.time()
+	local ok, err = withRetry(function()
+		self.store:UpdateAsync(profile.key, function()
+			return snapshot
+		end)
+	end)
+	profile.saving = false
+	if ok then
+		profile.dirty = false
+	else
+		warn("[PlayerData] 저장 실패:", player.Name, err)
+	end
+	return ok
+end
+
+return PlayerDataService
