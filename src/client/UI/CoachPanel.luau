@@ -17,7 +17,7 @@ local Localize = require(Shared.Localization.Localize)
 local Net = require(Shared.Constants.Net)
 
 local player = Players.LocalPlayer
-local locale = LocalizationService.RobloxLocaleId
+local function locale() return player:GetAttribute("Language") or "ko" end
 
 local CoachPanel = {}
 
@@ -32,7 +32,7 @@ local arrow: BillboardGui
 local arrowAnchor: Instance? = nil
 
 local function T(key, args)
-	return Localize.get(locale, key, args)
+	return Localize.get(locale(), key, args)
 end
 
 local function localizeArgs(args)

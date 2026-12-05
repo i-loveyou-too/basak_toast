@@ -222,7 +222,7 @@ function OrderService:serve(player: Player, ticket, toast)
 	if unlockedMenus then
 		for _, menuId in Menu.applyServedUnlocks(served, unlockedMenus) do
 			self.S.PlayerDataService:markDirty(player)
-			Net.get("Notify"):FireClient(player, "notify.menuUnlocked", { menu = Localize.get(player.LocaleId, Menu.Items[menuId].nameKey) }, "good")
+			Net.get("Notify"):FireClient(player, "notify.menuUnlocked", { menu = Localize.get((player:GetAttribute("Language") or "ko"), Menu.Items[menuId].nameKey) }, "good")
 		end
 	end
 	if data and quality >= 0.95 then

@@ -18,7 +18,7 @@ local CoachPanel = require(script.Parent.CoachPanel)
 local CameraController = require(script.Parent.Parent.Controllers.CameraController)
 
 local player = Players.LocalPlayer
-local locale = LocalizationService.RobloxLocaleId
+local function locale() return player:GetAttribute("Language") or "ko" end
 
 local HUD = {}
 
@@ -27,7 +27,7 @@ local refs = {}
 local orders = {}
 
 local function T(key, args)
-	return Localize.get(locale, key, args)
+	return Localize.get(locale(), key, args)
 end
 
 local function corner(parent, radius)

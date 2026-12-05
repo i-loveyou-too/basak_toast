@@ -9,11 +9,11 @@ local Cooking = {}
 --   rawUntil 전: Raw / perfectStart 전: Undercooked / perfectEnd 까지: Perfect
 --   burntAt 전: Overcooked / 이후: Burnt
 Cooking.Profiles = {
-	Bread = { rawUntil = 1.5, perfectStart = 4.0, perfectEnd = 6.5, burntAt = 10.0 }, -- 한 면 약 5초 (GDD 10.3)
-	EggA = { rawUntil = 2.0, perfectStart = 5.0, perfectEnd = 9.0, burntAt = 14.0 }, -- 계란 첫 면 (틀 안에서 굳는 면)
-	EggB = { rawUntil = 1.0, perfectStart = 2.5, perfectEnd = 6.0, burntAt = 10.0 }, -- 계란 뒤집은 면
-	Ham = { rawUntil = 1.0, perfectStart = 2.5, perfectEnd = 5.5, burntAt = 9.0 },
-	Bacon = { rawUntil = 1.5, perfectStart = 3.5, perfectEnd = 6.5, burntAt = 10.0 },
+	Bread = { rawUntil = 2.5, perfectStart = 6.0, perfectEnd = 14.0, burntAt = 23.0 },
+	EggA = { rawUntil = 2.0, perfectStart = 5.0, perfectEnd = 12.0, burntAt = 20.0 }, -- 계란 첫 면
+	EggB = { rawUntil = 1.0, perfectStart = 3.0, perfectEnd = 9.0, burntAt = 16.0 }, -- 계란 뒤집은 면
+	Ham = { rawUntil = 1.0, perfectStart = 3.0, perfectEnd = 9.0, burntAt = 16.0 },
+	Bacon = { rawUntil = 1.5, perfectStart = 4.0, perfectEnd = 10.0, burntAt = 18.0 },
 }
 
 -- 계란물이 틀 안에서 굳는 시간. 이 시간 전에 틀을 빼면 모양 품질이 떨어진다. (GDD 10.4)

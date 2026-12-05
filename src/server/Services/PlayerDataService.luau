@@ -20,6 +20,7 @@ local RETRIES = 3
 local DEFAULT_DATA = {
 	schema = SCHEMA_VERSION,
 	cash = 30000,
+	language = "ko",
 	loan = {
 		principal = 120000,
 		repaid = 0,
@@ -119,6 +120,14 @@ function PlayerDataService:Init(S)
 end
 
 function PlayerDataService:Start()
+	local Net = require(ReplicatedStorage:WaitForChild("Shared").Constants.Net)
+	Net.get("Language").OnServerEvent:Connect(function(player, language)
+		if language ~= "ko" and language ~= "en" then return end
+		local data = self:get(player)
+		if not data then return end
+		data.language = language
+		self:markDirty(player)
+	end)
 	Players.PlayerRemoving:Connect(function(player)
 		self:save(player)
 		self.profiles[player] = nil
@@ -190,6 +199,7 @@ function PlayerDataService:publish(player: Player)
 		return
 	end
 	player:SetAttribute("Cash", data.cash)
+	player:SetAttribute("Language", data.language or "ko")
 	player:SetAttribute("LoanRemaining", math.max(0, data.loan.principal - data.loan.repaid))
 	local unlocked = {}
 	for menuId, isUnlocked in data.unlocks.menus do

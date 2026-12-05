@@ -121,13 +121,13 @@ function PlotService:onPlayerAdded(player: Player)
 		if refs.owner == nil then
 			refs.owner = player
 			player:SetAttribute("TruckId", id)
-			refs.ownerTag.Text.Text = Localize.get(player.LocaleId, "ui.truck", { name = player.DisplayName })
+			refs.ownerTag.Text.Text = Localize.get((player:GetAttribute("Language") or "ko"), "ui.truck", { name = player.DisplayName })
 			refs.ownerTag.Enabled = true
 			if player.Character then
 				self:placeAtTruck(player, player.Character)
 			end
 			task.delay(2, function()
-				Feedback.notify(player, "notify.truckAssigned", { zone = Localize.get(player.LocaleId, refs.zone.nameKey) }, "good")
+				Feedback.notify(player, "notify.truckAssigned", { zone = Localize.get((player:GetAttribute("Language") or "ko"), refs.zone.nameKey) }, "good")
 			end)
 			return
 		end

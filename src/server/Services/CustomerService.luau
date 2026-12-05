@@ -284,7 +284,7 @@ function CustomerService:spawn(truckId: string)
 			c.deadline = now() + CFG.OrderingPatience
 			c.ticket = self.S.OrderService:create(owner.UserId, c.id, c.menuId, c.deadline, CFG.OrderingPatience)
 		end
-		self:setBubble(c, Localize.get(owner.LocaleId, "bubble.ordering"), 1)
+		self:setBubble(c, Localize.get((owner:GetAttribute("Language") or "ko"), "bubble.ordering"), 1)
 		Feedback.fx(owner, "Order", model:GetPivot().Position)
 	end)
 end
@@ -301,7 +301,7 @@ function CustomerService:leave(c, mood: string)
 		store.spots[c.spot] = nil
 	end
 	local refs = self.S.PlotService.trucks[c.truckId]
-	local locale = c.owner and c.owner.LocaleId
+	local locale = c.owner and (c.owner:GetAttribute("Language") or "ko") or "ko"
 	if mood == "happy" then
 		self:setBubble(c, Localize.get(locale, "bubble.happy"), nil)
 	elseif mood == "meh" then
@@ -382,7 +382,7 @@ function CustomerService:onInteract(player: Player, ts, model: Instance)
 		return
 	end
 	local IS = self.S.ItemService
-	local locale = player.LocaleId
+	local locale = (player:GetAttribute("Language") or "ko")
 	local menuName = Localize.get(locale, Menu.Items[c.menuId].nameKey)
 
 	if c.state == "Ordering" then

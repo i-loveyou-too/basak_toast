@@ -349,9 +349,9 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 	-- 쓰레기통 (조리대 위 작은 통)
 	do
 		local m = station("Trash")
-		Shapes.cylinderY({ name = "Bin", height = 0.9, diameter = 1.1, cf = L(6.75, COUNTER_TOP + 0.45, 3.55), color = Palette.SageGreen, parent = m })
-		Shapes.cylinderY({ name = "Lid", height = 0.12, diameter = 1.2, cf = L(6.75, COUNTER_TOP + 0.95, 3.55), color = Palette.ToastBrown, parent = m })
-		Shapes.ball({ name = "Knob", size = Vector3.new(0.25, 0.25, 0.25), cf = L(6.75, COUNTER_TOP + 1.08, 3.55), color = Palette.CreamLight, parent = m })
+		Shapes.cylinderY({ name = "Bin", height = 1.15, diameter = 1.35, cf = L(-7.45, COUNTER_TOP + 0.58, 2.1), color = Palette.SageGreen, parent = m })
+		Shapes.cylinderY({ name = "Lid", height = 0.16, diameter = 1.5, cf = L(-7.45, COUNTER_TOP + 1.23, 2.1), color = Palette.ToastBrown, parent = m })
+		Shapes.ball({ name = "Knob", size = Vector3.new(0.3, 0.3, 0.3), cf = L(-7.45, COUNTER_TOP + 1.38, 2.1), color = Palette.CreamLight, parent = m })
 	end
 
 	-- 조리 카메라 기준점: 뒤쪽 위에서 조리대 전체와 영업창 밖 손님까지 한 화면에 담는다

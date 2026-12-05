@@ -10,7 +10,7 @@ local Palette = require(Shared.Config.Palette)
 local Localize = require(Shared.Localization.Localize)
 local Net = require(Shared.Constants.Net)
 
-local locale = LocalizationService.RobloxLocaleId
+local function locale() return player:GetAttribute("Language") or "ko" end
 
 local EffectsController = {}
 
@@ -65,7 +65,7 @@ function EffectsController.init()
 	Net.get("Fx").OnClientEvent:Connect(function(name, position)
 		local def = POPUPS[name]
 		if def and typeof(position) == "Vector3" then
-			popup(Localize.get(locale, def.key), def.color, position)
+			popup(Localize.get(locale(), def.key), def.color, position)
 		end
 	end)
 end

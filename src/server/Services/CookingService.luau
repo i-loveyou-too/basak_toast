@@ -270,6 +270,9 @@ function CookingService:refresh()
 						local pos = item.model:GetPivot().Position
 						if state == "Perfect" then
 							Feedback.fx(owner, "Ding", pos)
+						elseif state == "Overcooked" then
+							Feedback.notify(owner, "notify.aboutToBurn", { item = item.kind }, "bad")
+							Feedback.fx(owner, "Burnt", pos)
 						elseif state == "Burnt" then
 							Feedback.fx(owner, "Burnt", pos)
 						end
@@ -576,7 +579,7 @@ function CookingService:clickCookable(player, ts, item)
 	if item.animating then
 		return
 	end
-	if item.cook.flips == 0 then
+	if item.cook.flips == 0 and item.model:GetAttribute("DownState") ~= "Burnt" then
 		return self:flip(player, item)
 	end
 	if IS:getHeld(player) then
@@ -648,6 +651,9 @@ H.Board = function(self, player, ts)
 end
 
 H.SauceBottle = function(self, player, ts)
+	if IS:getHeld(player) then
+		return Feedback.notify(player, "notify.clearHandForSauce", nil, "bad")
+	end
 	local layers = ts.board.layers
 	if #layers == 0 then
 		return Feedback.notify(player, "notify.sauceNeedsBase", nil, "bad")
@@ -732,7 +738,7 @@ end
 H.Trash = function(self, player, ts)
 	local held = IS:getHeld(player)
 	if not held then
-		return
+		return Feedback.notify(player, "notify.nothingToTrash", nil, "info")
 	end
 	IS:release(player)
 	IS:destroy(held)

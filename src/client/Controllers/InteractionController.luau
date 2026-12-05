@@ -17,7 +17,7 @@ local Localize = require(Shared.Localization.Localize)
 local Net = require(Shared.Constants.Net)
 
 local player = Players.LocalPlayer
-local locale = LocalizationService.RobloxLocaleId
+local function locale() return player:GetAttribute("Language") or "ko" end
 
 local InteractionController = {}
 
@@ -27,7 +27,7 @@ local current: Instance? = nil
 local lastSend = 0
 
 local function T(key, args)
-	return Localize.get(locale, key, args)
+	return Localize.get(locale(), key, args)
 end
 
 local function findInteractable(inst: Instance?): Instance?
@@ -137,7 +137,7 @@ local function hintFor(target: Instance): string?
 		end
 		return nil
 	elseif kind == "SauceBottle" then
-		return T("hint.sauce")
+		return empty and T("hint.sauce") or T("notify.clearHandForSauce")
 	elseif kind == "WrapStation" then
 		return held == "Toast" and T("hint.wrap") or T("hint.needToastFirst")
 	elseif kind == "Trash" then
