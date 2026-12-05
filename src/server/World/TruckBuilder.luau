@@ -233,6 +233,16 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 			slots[index] = slot
 		end
 	end
+	-- 철판 바로 앞: 완성된 재료를 식히며 보관하는 세 칸짜리 트레이.
+	local holdingSlots = {}
+	P({ name = "HoldingTrayBase", size = Vector3.new(6.3, 0.12, 1.05), cf = L(0, COUNTER_TOP + 0.06, -0.65), color = Palette.SteelDark, parent = interior })
+	for i, x in { -2.0, 0, 2.0 } do
+		local pad = P({ name = "HoldingSlot" .. i, size = Vector3.new(1.85, 0.05, 0.86), cf = L(x, COUNTER_TOP + 0.15, -0.65), color = Palette.CreamLight, parent = interior })
+		pad:SetAttribute("Interact", "HoldingSlot")
+		pad:SetAttribute("HoldingIndex", i)
+		pad:SetAttribute("TruckId", id)
+		holdingSlots[i] = pad
+	end
 
 	---------------------------------------------------------------- 스테이션
 	local stations = {}
@@ -389,6 +399,7 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 		origin = origin,
 		itemsFolder = items,
 		slots = slots,
+		holdingSlots = holdingSlots,
 		stations = stations,
 		board = board,
 		boardTop = L(4.75, COUNTER_TOP + 0.15, 1.4),

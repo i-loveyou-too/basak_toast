@@ -82,8 +82,8 @@ local bread = Doneness.profile("Bread", "a")
 check("bread raw", Doneness.state(0, bread) == "Raw")
 check("bread under", Doneness.state(4, bread) == "Undercooked")
 check("bread perfect @10s", Doneness.state(10, bread) == "Perfect")
-check("bread over", Doneness.state(18, bread) == "Overcooked")
-check("bread burnt", Doneness.state(24, bread) == "Burnt")
+check("bread over", Doneness.state(22, bread) == "Overcooked")
+check("bread burnt", Doneness.state(33, bread) == "Burnt")
 check("egg side b profile", Doneness.profile("Egg", "b").perfectStart == 3)
 local c0, c5, c12 = Doneness.color("Bread", 0, bread), Doneness.color("Bread", 5, bread), Doneness.color("Bread", 12, bread)
 check("bread darkens", c0.R > c5.R and c5.R > c12.R, string.format("%.2f %.2f %.2f", c0.R, c5.R, c12.R))
@@ -375,6 +375,18 @@ do
 	b4.held = { kind = "Bread", fresh = false, burnt = true }
 	b4.orders = b3.orders
 	check("coach trash burnt", Coach.next(b4, Menu).key == "coach.trash")
+	local b5 = table.clone(base)
+	b5.orders = b3.orders
+	b5.tray = { { index = 1 }, { index = 2 }, { index = 3 } }
+	b5.held = { kind = "Egg", fresh = false, burnt = false }
+	local park = Coach.next(b5, Menu)
+	check("coach parks cooked ingredient off heat", park.key == "coach.parkOnTray" and park.targets[1].index == 1)
+	local b6 = table.clone(base)
+	b6.orders = b3.orders
+	b6.board = { "Bread", "Sauce" }
+	b6.tray = { { index = 1, item = { id = 77, kind = "Egg", burnt = false } } }
+	local take = Coach.next(b6, Menu)
+	check("coach retrieves stored ingredient", take.key == "coach.takeFromTray" and take.targets[1].id == 77)
 end
 
 print(string.format("logic tests: %d passed, %d failed", passed, failed))

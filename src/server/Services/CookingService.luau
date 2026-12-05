@@ -90,6 +90,7 @@ function CookingService:setupTruck(refs)
 		id = refs.id,
 		slots = {},
 		board = { layers = {} },
+		holdingSlots = {},
 		molds = Cooking.StartEggMolds,
 		pitcherOut = false,
 		butter = 0, -- 철판 전체 버터 잔량 (식빵 몇 장 분량)
@@ -97,6 +98,10 @@ function CookingService:setupTruck(refs)
 	}
 	for i, part in refs.slots do
 		ts.slots[i] = { index = i, part = part, item = nil, mold = nil, ts = ts, sheen = makeSheen(part) }
+	end
+	for i, part in refs.holdingSlots do
+		ts.holdingSlots[i] = { index = i, part = part, item = nil }
+		part:SetAttribute("Occupied", false)
 	end
 	self.trucks[refs.id] = ts
 	self:updateRack(ts)
@@ -121,6 +126,11 @@ function CookingService:resetTruck(truckId: string)
 	end
 	for _, layer in ts.board.layers do
 		IS:destroy(layer)
+	end
+	for _, tray in ts.holdingSlots do
+		if tray.item then IS:destroy(tray.item) end
+		tray.item = nil
+		tray.part:SetAttribute("Occupied", false)
 	end
 	ts.board.layers = {}
 	self:updateBoard(ts)
@@ -326,6 +336,7 @@ end
 function CookingService:placeCookable(ts, slot, item, player)
 	slot.item = item
 	item.slot = slot
+	item.holdingSlot = nil
 	item.location = "Griddle"
 	if item.kind == "Bread" and not item.buttered and ts.butter > 0 then
 		item.buttered = true
@@ -333,12 +344,40 @@ function CookingService:placeCookable(ts, slot, item, player)
 		self:updateButter(ts)
 	end
 	item.model:SetAttribute("Interact", "Item")
+	item.model:SetAttribute("OnHoldingTray", false)
 	item.model.Parent = ts.refs.itemsFolder
 	item.model:PivotTo(slotTop(slot) * CFrame.Angles(0, math.rad(math.random(-4, 4)), 0))
 	self:attachSteam(item, true)
 	self:applyVisual(item)
 	self:updateSlot(slot)
 	Feedback.fx(player, "Sizzle", item.model:GetPivot().Position)
+end
+
+function CookingService:placeOnHoldingTray(ts, tray, item, player)
+	tray.item = item
+	item.slot = nil
+	item.holdingSlot = tray
+	item.location = "HoldingTray"
+	item.model:SetAttribute("Interact", "Item")
+	item.model:SetAttribute("OnHoldingTray", true)
+	item.model.Parent = ts.refs.itemsFolder
+	item.model:PivotTo(tray.part.CFrame * CFrame.new(0, tray.part.Size.Y / 2, 0))
+	self:attachSteam(item, false)
+	tray.part:SetAttribute("Occupied", true)
+	Feedback.fx(player, "Place", tray.part.Position)
+end
+
+function CookingService:takeFromHoldingTray(player, tray)
+	if IS:getHeld(player) then
+		return Feedback.notify(player, "notify.handsFull", nil, "bad")
+	end
+	local item = tray.item
+	if not item then return Feedback.notify(player, "notify.trayEmpty", nil, "info") end
+	tray.item = nil
+	tray.part:SetAttribute("Occupied", false)
+	item.holdingSlot = nil
+	IS:hold(player, item)
+	Feedback.fx(player, "Pick")
 end
 
 function CookingService:placeMold(ts, slot, mold, player)
@@ -378,6 +417,7 @@ function CookingService:pushLayer(ts, item, player)
 	local jitter = (item.kind == "Bread" or item.kind == "Sauce") and 0 or math.rad(math.random(-5, 5))
 	item.location = "Board"
 	item.model:SetAttribute("Interact", "Board")
+	item.model:SetAttribute("OnHoldingTray", false)
 	item.model.Parent = ts.refs.itemsFolder
 	item.model:PivotTo(base * CFrame.Angles(0, jitter, 0))
 	self:attachSteam(item, false)
@@ -478,6 +518,19 @@ H.GriddleSlot = function(self, player, ts, target)
 	end
 end
 
+H.HoldingSlot = function(self, player, ts, target)
+	local tray = ts.holdingSlots[target:GetAttribute("HoldingIndex")]
+	if not tray then return end
+	local held = IS:getHeld(player)
+	if not held then return self:takeFromHoldingTray(player, tray) end
+	if tray.item then return Feedback.notify(player, "notify.trayFull", nil, "bad") end
+	if not (COOKABLE[held.kind] or held.kind == "Cheese") then
+		return Feedback.notify(player, "notify.trayCookableOnly", nil, "bad")
+	end
+	IS:release(player)
+	self:placeOnHoldingTray(ts, tray, held, player)
+end
+
 function CookingService:useSlot(player, ts, slot)
 	local held = IS:getHeld(player)
 	if not held then
@@ -520,9 +573,13 @@ end
 
 H.Item = function(self, player, ts, target)
 	local item = IS:fromModel(target)
-	if not item or item.location ~= "Griddle" or item.truckId ~= ts.id then
+	if not item or item.truckId ~= ts.id then
 		return
 	end
+	if item.location == "HoldingTray" and item.holdingSlot then
+		return self:takeFromHoldingTray(player, item.holdingSlot)
+	end
+	if item.location ~= "Griddle" then return end
 	if item.kind == "EggMold" then
 		return self:clickMold(player, ts, item)
 	elseif COOKABLE[item.kind] then

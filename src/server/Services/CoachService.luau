@@ -117,6 +117,7 @@ function CoachService:snapshot(player: Player, refs)
 		inKitchen = player:GetAttribute("InKitchen") == true,
 		windowOpen = S.CustomerService:isOpen(refs.id),
 		board = {},
+		tray = {},
 		slots = {},
 		orders = {},
 		customers = {},
@@ -126,6 +127,10 @@ function CoachService:snapshot(player: Player, refs)
 	}
 	for _, layer in ts.board.layers do
 		table.insert(snap.board, layer.kind)
+	end
+	for i, tray in ts.holdingSlots do
+		local it = tray.item
+		snap.tray[i] = { index = i, item = it and { id = it.id, kind = it.kind, burnt = burnt(it) } or nil }
 	end
 	for i, slot in ts.slots do
 		local entry = { index = i, butter = ts.butter, moldId = slot.mold and slot.mold.id or nil }
@@ -189,6 +194,8 @@ function CoachService:resolve(target, refs, ts): Instance?
 		return refs.shutter
 	elseif kind == "station" then
 		return refs.stations[target.name]
+	elseif kind == "tray" then
+		return refs.holdingSlots[target.index]
 	elseif kind == "slot" then
 		return refs.slots[target.index]
 	elseif kind == "board" then

@@ -104,7 +104,15 @@ local function hintFor(target: Instance): string?
 			return T("hint.placeOnGriddle")
 		end
 		return nil
+	elseif kind == "HoldingSlot" then
+		if empty then
+			return target:GetAttribute("Occupied") and T("hint.trayTake") or T("hint.trayEmpty")
+		end
+		return target:GetAttribute("Occupied") and T("notify.trayFull") or T("hint.trayPlace")
 	elseif kind == "Item" then
+		if target:GetAttribute("OnHoldingTray") then
+			return empty and T("hint.trayTake") or T("hint.handsFull")
+		end
 		local itemKind = target:GetAttribute("Kind")
 		if itemKind == "EggMold" then
 			if held == "EggPitcher" then

@@ -47,6 +47,13 @@ local function emptyMoldSlot(s)
 	return nil
 end
 
+local function freeTray(s)
+	for _, tray in s.tray or {} do
+		if not tray.item then return tray.index end
+	end
+	return nil
+end
+
 local function sameLayers(a, b)
 	if not a or not b or #a ~= #b then
 		return false
@@ -64,6 +71,8 @@ local function putAway(s, held)
 	local k = held.kind
 	if held.burnt then
 		return result("coach.trash", { station("Trash") })
+	elseif COOKABLE[k] and not held.fresh and freeTray(s) then
+		return result("coach.parkExtraOnTray", { { kind = "tray", index = freeTray(s) } }, { item = k })
 	elseif k == "EggPitcher" then
 		return result("coach.returnTool", { station("PitcherHome") }, { item = k })
 	elseif k == "EggMold" then
@@ -176,6 +185,10 @@ function Coach.next(s, Menu)
 			have[it.kind] = (have[it.kind] or 0) + 1
 		end
 	end
+	for _, tray in s.tray or {} do
+		local it = tray.item
+		if it and not it.burnt then have[it.kind] = (have[it.kind] or 0) + 1 end
+	end
 	if held and not held.burnt then
 		have[held.kind] = (have[held.kind] or 0) + 1
 	end
@@ -215,6 +228,10 @@ function Coach.next(s, Menu)
 				return result("coach.stack", { { kind = "board" } }, { item = k })
 			end
 			if (need[k] or 0) > 0 then
+				local tray = freeTray(s)
+				if tray then
+					return result("coach.parkOnTray", { { kind = "tray", index = tray } }, { item = k, next = nextKind })
+				end
 				local f = freeSlot(s)
 				if f then
 					return result("coach.parkOnGriddle", { { kind = "slot", index = f } }, { item = k, next = nextKind })
@@ -240,6 +257,12 @@ function Coach.next(s, Menu)
 		local it = slot.item
 		if it and it.kind == nextKind and it.flips > 0 and READY[it.downState] and not it.burnt then
 			return result("coach.pickUp", { { kind = "item", id = it.id } }, { item = it.kind }, true)
+		end
+	end
+	for _, tray in s.tray or {} do
+		local it = tray.item
+		if it and it.kind == nextKind and not it.burnt then
+			return result("coach.takeFromTray", { { kind = "item", id = it.id } }, { item = it.kind })
 		end
 	end
 	for _, slot in s.slots do

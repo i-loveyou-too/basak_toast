@@ -34,6 +34,7 @@ local rightDragging = false
 local active = false
 local saved = {}
 local hiddenParts = {}
+local hiddenDecals = {}
 local avatarAddedConnection = nil
 local lastTouchPan = Vector2.zero
 
@@ -73,11 +74,16 @@ local function setLocalAvatarHidden(hidden: boolean)
 	local character = player.Character
 	if hidden and character then
 		local function hide(part)
-			if part:IsA("BasePart") or part:IsA("Decal") then
+			if part:IsA("BasePart") then
 				if hiddenParts[part] == nil then
 					hiddenParts[part] = part.LocalTransparencyModifier
 				end
 				part.LocalTransparencyModifier = 1
+			elseif part:IsA("Decal") or part:IsA("Texture") then
+				if hiddenDecals[part] == nil then
+					hiddenDecals[part] = part.Transparency
+				end
+				part.Transparency = 1
 			end
 		end
 		for _, part in character:GetDescendants() do
@@ -97,7 +103,11 @@ local function setLocalAvatarHidden(hidden: boolean)
 				part.LocalTransparencyModifier = old
 			end
 		end
+		for part, old in hiddenDecals do
+			if part.Parent then part.Transparency = old end
+		end
 		table.clear(hiddenParts)
+		table.clear(hiddenDecals)
 	end
 end
 
@@ -199,6 +209,10 @@ local function beginKitchenCamera()
 		end
 		if UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default then
 			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		end
+		-- 기본 카메라의 투명도 처리보다 뒤에서 매 프레임 본인 아바타만 숨긴다.
+		for part in hiddenParts do
+			if part.Parent then part.LocalTransparencyModifier = 1 end
 		end
 		local base = anchor.CFrame
 		cam.CFrame = CFrame.new(base.Position) * CFrame.Angles(0, curYaw, 0) * base.Rotation * CFrame.Angles(curPitch, 0, 0)

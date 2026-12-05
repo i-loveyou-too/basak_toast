@@ -9,7 +9,7 @@ local Cooking = {}
 --   rawUntil 전: Raw / perfectStart 전: Undercooked / perfectEnd 까지: Perfect
 --   burntAt 전: Overcooked / 이후: Burnt
 Cooking.Profiles = {
-	Bread = { rawUntil = 2.5, perfectStart = 6.0, perfectEnd = 14.0, burntAt = 23.0 },
+	Bread = { rawUntil = 2.5, perfectStart = 6.0, perfectEnd = 18.0, burntAt = 32.0 },
 	EggA = { rawUntil = 2.0, perfectStart = 5.0, perfectEnd = 12.0, burntAt = 20.0 }, -- 계란 첫 면
 	EggB = { rawUntil = 1.0, perfectStart = 3.0, perfectEnd = 9.0, burntAt = 16.0 }, -- 계란 뒤집은 면
 	Ham = { rawUntil = 1.0, perfectStart = 3.0, perfectEnd = 9.0, burntAt = 16.0 },
