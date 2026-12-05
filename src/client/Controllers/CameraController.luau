@@ -62,7 +62,8 @@ local function updatePrompts(inKitchen: boolean)
 	for _, d in trucks:GetDescendants() do
 		if d:IsA("ProximityPrompt") then
 			if d.Name == "EnterPrompt" then
-				d.Enabled = not inKitchen
+				local truckId = player:GetAttribute("TruckId")
+				d.Enabled = not inKitchen and truckId ~= nil and d:FindFirstAncestor("FoodTruck_" .. truckId) ~= nil
 			elseif d.Name == "ExitPrompt" then
 				d.Enabled = inKitchen
 			end
@@ -272,6 +273,9 @@ function CameraController.init()
 	end
 	player.CameraMaxZoomDistance = 40
 	player:GetAttributeChangedSignal("InKitchen"):Connect(apply)
+	player:GetAttributeChangedSignal("TruckId"):Connect(function()
+		updatePrompts(player:GetAttribute("InKitchen") == true)
+	end)
 	player.CharacterAdded:Connect(function()
 		task.defer(apply)
 	end)

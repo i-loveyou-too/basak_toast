@@ -47,6 +47,7 @@ return {
 		["hint.liftMold"] = "계란 틀 들어 올리기",
 		["hint.takeMold"] = "계란 틀 집기",
 		["hint.flip"] = "뒤집기",
+		["hint.flipAgain"] = "F/Shift+클릭: 다시 뒤집기",
 		["hint.pickUp"] = "집기",
 		["hint.stack"] = "조리대에 쌓기",
 		["hint.takeToast"] = "토스트 집기",
@@ -192,8 +193,8 @@ return {
 		["ui.goKitchen"] = "주방 들어가기",
 		["ui.help"] = "도움말 [H]",
 		["ui.restartTutorial"] = "튜토리얼 다시 하기",
-		["ui.controls"] = "클릭: 집기·놓기 · A/D: 둘러보기 · B: 레시피 · Q: 나가기",
-		["ui.controlsTouch"] = "탭: 집기·놓기 · ◀ ▶: 둘러보기",
+		["ui.controls"] = "클릭: 집기·놓기 · F/Shift+클릭: 뒤집기 · A/D: 둘러보기 · B: 레시피",
+		["ui.controlsTouch"] = "탭: 집기·놓기 · 길게 누르기: 다시 뒤집기 · ◀ ▶: 둘러보기",
 		["ui.nextStep"] = "지금 할 일",
 
 		-- 손님 말풍선
@@ -247,6 +248,7 @@ return {
 		["hint.liftMold"] = "Lift egg mold",
 		["hint.takeMold"] = "Take egg mold",
 		["hint.flip"] = "Flip",
+		["hint.flipAgain"] = "F/Shift+click: flip again",
 		["hint.pickUp"] = "Pick up",
 		["hint.stack"] = "Stack on board",
 		["hint.takeToast"] = "Take toast",
@@ -388,8 +390,8 @@ return {
 		["ui.goKitchen"] = "Enter kitchen",
 		["ui.help"] = "Tips [H]",
 		["ui.restartTutorial"] = "Replay tutorial",
-		["ui.controls"] = "Click: pick/place · A/D: look around · B: recipes · Q: leave",
-		["ui.controlsTouch"] = "Tap: pick/place · ◀ ▶: look around",
+		["ui.controls"] = "Click: pick/place · F/Shift+click: flip · A/D: look · B: recipes",
+		["ui.controlsTouch"] = "Tap: pick/place · long press: flip again · ◀ ▶: look",
 		["ui.nextStep"] = "Next step",
 
 		["bubble.ordering"] = "I'd like to order!",

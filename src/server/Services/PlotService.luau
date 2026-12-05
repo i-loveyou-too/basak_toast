@@ -174,7 +174,7 @@ end
 
 function PlotService:onEnterPrompt(player: Player, refs)
 	if refs.owner ~= player then
-		return Feedback.notify(player, "notify.notYourTruck", nil, "bad")
+		return -- 다른 트럭의 프롬프트가 동기화 지연으로 잠깐 보이더라도 내 트럭 입장을 방해하지 않는다.
 	end
 	self:enterKitchen(player)
 end

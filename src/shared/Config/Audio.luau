@@ -12,29 +12,29 @@ local Audio = {
 	},
 
 	Sfx = {
-		Pick = "", -- 재료 집기
-		Place = "", -- 내려놓기
-		Butter = "", -- 버터 녹는 소리
-		Sizzle = "", -- 철판에 올릴 때
-		Flip = "", -- 뒤집개 + 철판
-		Pour = "", -- 계란물 붓기
-		Lift = "", -- 계란 틀 들어 올리기
-		Ding = "", -- 완벽한 굽기 알림
-		Warning = "", -- 타기 전 두 번 울리는 경고
-		Burnt = "", -- 탐
-		Stack = "", -- 조리대에 쌓기
-		Sauce = "", -- 소스
-		Wrap = "", -- 포장지
-		Trash = "",
-		Order = "", -- 주문 알림
-		Cash = "", -- 결제
-		UIClick = "",
+		Pick = "rbxassetid://133240825703908", -- 재료 집기
+		Place = "rbxassetid://122186242051782", -- 내려놓기
+		Butter = "rbxassetid://133431813882174", -- 버터 녹는 소리
+		Sizzle = "rbxassetid://77469781138837", -- 철판에 올릴 때
+		Flip = "rbxassetid://104352303909718", -- 뒤집개 + 철판
+		Pour = "rbxassetid://136317476936715", -- 계란물 붓기
+		Lift = "rbxassetid://78355607353750", -- 계란 틀 들어 올리기
+		Ding = "rbxassetid://115557980882681", -- 완벽한 굽기 알림
+		Warning = "rbxassetid://114352263937529", -- 타기 전 두 번 울리는 경고
+		Burnt = "rbxassetid://93591863430163", -- 탐
+		Stack = "rbxassetid://137506242760818", -- 조리대에 쌓기
+		Sauce = "rbxassetid://80777850969874", -- 소스
+		Wrap = "rbxassetid://107758208193408", -- 포장지
+		Trash = "rbxassetid://75372346700385",
+		Order = "rbxassetid://94050818786116", -- 주문 알림
+		Cash = "rbxassetid://78363975694513", -- 결제
+		UIClick = "rbxassetid://135206599664370",
 	},
 
 	Ambient = {
 		Birds = "",
 		Wind = "",
-		Music = "", -- assets/Audio/BasakKitchenLoop.wav 업로드 후 ID 입력
+		Music = "rbxassetid://113766801455382", -- 자체 제작 8마디 루프
 	},
 }
 

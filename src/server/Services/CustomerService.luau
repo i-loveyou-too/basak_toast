@@ -234,6 +234,30 @@ local function freeSpot(store): number?
 	return nil
 end
 
+-- 앞손님이 떠나면 기존 줄을 앞으로 당긴다. 새 손님은 항상 마지막 칸에 선다.
+function CustomerService:advanceLine(truckId: string)
+	local store = self.stores[truckId]
+	local refs = self.S.PlotService.trucks[truckId]
+	if not store or not refs then return end
+	local line = {}
+	for _, c in store.spots do
+		if c and c.state ~= "Leaving" then table.insert(line, c) end
+	end
+	table.sort(line, function(a, b) return a.spot < b.spot end)
+	store.spots = {}
+	for index, c in line do
+		local moved = c.spot ~= index
+		c.spot = index
+		store.spots[index] = c
+		if moved and c.state ~= "Walking" then
+			task.spawn(function()
+				Anim.walk(c.model, refs.queue[index].Position, CFG.WalkSpeed)
+				if c.model.Parent and c.state ~= "Leaving" then c.model:PivotTo(refs.queue[c.spot]) end
+			end)
+		end
+	end
+end
+
 function CustomerService:spawn(truckId: string)
 	local store = self.stores[truckId]
 	local refs = self.S.PlotService.trucks[truckId]
@@ -266,15 +290,18 @@ function CustomerService:spawn(truckId: string)
 	model.Parent = refs.itemsFolder.Parent -- 트럭 모델 아래
 
 	task.spawn(function()
-		local spotCF = refs.queue[spot]
+		local spotCF = refs.queue[c.spot]
 		local lane = Vector3.new(spotCF.Position.X, refs.walkIn.Position.Y, refs.walkIn.Position.Z)
 		Anim.walk(model, lane, CFG.WalkSpeed)
-		Anim.walk(model, spotCF.Position, CFG.WalkSpeed)
+		Anim.walk(model, refs.queue[c.spot].Position, CFG.WalkSpeed)
 		if not model.Parent or c.state ~= "Walking" then
 			return
 		end
+		if (model:GetPivot().Position - refs.queue[c.spot].Position).Magnitude > 0.1 then
+			Anim.walk(model, refs.queue[c.spot].Position, CFG.WalkSpeed)
+		end
 		-- 트럭(영업창)을 바라본다
-		model:PivotTo(spotCF)
+		model:PivotTo(refs.queue[c.spot])
 		c.state = "Ordering"
 		model:SetAttribute("State", c.state)
 		if c.tutorial then
@@ -299,6 +326,7 @@ function CustomerService:leave(c, mood: string)
 	local store = self.stores[c.truckId]
 	if store and store.spots[c.spot] == c then
 		store.spots[c.spot] = nil
+		self:advanceLine(c.truckId)
 	end
 	local refs = self.S.PlotService.trucks[c.truckId]
 	local locale = c.owner and (c.owner:GetAttribute("Language") or "ko") or "ko"

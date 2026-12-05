@@ -64,8 +64,8 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 	-- 앞벽 (z+, 영업창)
 	P({ name = "WallFrontLow", size = Vector3.new(17.6, 3.0, 0.4), cf = L(0, 2.7, 4.3), color = wallColor })
 	P({ name = "WallFrontTop", size = Vector3.new(17.6, 1.2, 0.4), cf = L(0, 8.0, 4.3), color = wallColor })
-	P({ name = "PillarL", size = Vector3.new(3.3, 3.2, 0.4), cf = L(-7.15, 5.8, 4.3), color = wallColor })
-	P({ name = "PillarR", size = Vector3.new(3.3, 3.2, 0.4), cf = L(7.15, 5.8, 4.3), color = wallColor })
+	P({ name = "PillarL", size = Vector3.new(2.5, 3.2, 0.4), cf = L(-7.55, 5.8, 4.3), color = wallColor })
+	P({ name = "PillarR", size = Vector3.new(2.5, 3.2, 0.4), cf = L(7.55, 5.8, 4.3), color = wallColor })
 	-- 옆벽
 	P({ name = "WallEndRear", size = Vector3.new(0.4, 7.4, 8.2), cf = L(-8.8, 4.9, 0), color = wallColor })
 	P({ name = "WallEndFront", size = Vector3.new(0.4, 7.4, 8.2), cf = L(8.8, 4.9, 0), color = wallColor })
@@ -157,8 +157,8 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 	Shapes.label(menuBoard, Enum.NormalId.Back, "메뉴\n" .. table.concat(lines, "\n"), Palette.ToastBrown, { ppu = 50, padding = 0.08, font = Enum.Font.GothamBold })
 
 	---------------------------------------------------------------- 롤업 셔터 (영업창 개폐, GDD 6.1)
-	local shutterClosedSize = Vector3.new(11.0, 3.2, 0.12)
-	local shutterOpenSize = Vector3.new(11.0, 0.22, 0.12)
+	local shutterClosedSize = Vector3.new(12.6, 3.2, 0.12)
+	local shutterOpenSize = Vector3.new(12.6, 0.22, 0.12)
 	local shutter = P({ name = "Shutter", size = shutterClosedSize, cf = L(0, 5.8, 4.6), color = Palette.ButterYellow })
 	shutter:SetAttribute("Interact", "Window")
 	shutter:SetAttribute("TruckId", id)
@@ -235,14 +235,15 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 	end
 	-- 철판 바로 앞: 완성된 재료를 식히며 보관하는 세 칸짜리 트레이.
 	local holdingSlots = {}
-	P({ name = "HoldingTrayBase", size = Vector3.new(6.3, 0.12, 1.05), cf = L(0, COUNTER_TOP + 0.06, -0.65), color = Palette.SteelDark, parent = interior })
+	P({ name = "HoldingTrayBase", size = Vector3.new(6.3, 0.12, 1.65), cf = L(0, COUNTER_TOP + 0.06, -0.85), color = Palette.SteelDark, parent = interior })
 	for i, x in { -2.0, 0, 2.0 } do
-		local pad = P({ name = "HoldingSlot" .. i, size = Vector3.new(1.85, 0.05, 0.86), cf = L(x, COUNTER_TOP + 0.15, -0.65), color = Palette.CreamLight, parent = interior })
+		local pad = P({ name = "HoldingSlot" .. i, size = Vector3.new(1.85, 0.05, 1.48), cf = L(x, COUNTER_TOP + 0.15, -0.85), color = Palette.CreamLight, parent = interior })
 		pad:SetAttribute("Interact", "HoldingSlot")
 		pad:SetAttribute("HoldingIndex", i)
 		pad:SetAttribute("TruckId", id)
+		pad:SetAttribute("BoardIndex", i)
 		-- 재료가 패드를 가려도 같은 칸을 안정적으로 집도록 위쪽 클릭 영역을 둔다.
-		P({ name = "ClickZone", size = Vector3.new(1.85, 0.42, 0.86), cf = L(x, COUNTER_TOP + 0.38, -0.65), color = Palette.CreamLight, alpha = 1, collide = false, parent = pad })
+		P({ name = "ClickZone", size = Vector3.new(1.85, 0.75, 1.48), cf = L(x, COUNTER_TOP + 0.53, -0.85), color = Palette.CreamLight, alpha = 1, collide = false, parent = pad })
 		holdingSlots[i] = pad
 	end
 
@@ -326,6 +327,7 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 	-- 조립용 도마
 	local board = P({ name = "Board", size = Vector3.new(2.4, 0.15, 2.0), cf = L(4.75, COUNTER_TOP + 0.075, 1.4), color = Palette.Wood, parent = stationsFolder })
 	board:SetAttribute("Interact", "Board")
+	board:SetAttribute("BoardIndex", 0)
 	board:SetAttribute("TruckId", id)
 	stations.Board = board
 	P({ name = "BoardEdge", size = Vector3.new(2.46, 0.1, 2.06), cf = L(4.75, COUNTER_TOP + 0.03, 1.4), color = Palette.WoodDark, collide = false, parent = interior })
@@ -370,7 +372,7 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 	local cameraPoint = P({
 		name = "KitchenCamera",
 		size = Vector3.new(0.2, 0.2, 0.2),
-		cf = CFrame.lookAt(L(0, 7.7, -3.85).Position, L(0, 4.4, 2.6).Position),
+		cf = CFrame.lookAt(L(0, 7.5, -3.3).Position, L(0, 4.45, 2.4).Position),
 		color = Palette.MilkCream,
 		alpha = 1,
 		collide = false,

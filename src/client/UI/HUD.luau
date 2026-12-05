@@ -99,6 +99,32 @@ function HUD.init()
 	safe.Size = UDim2.new(1, -32, 1, -32)
 	safe.Position = UDim2.fromOffset(16, 16)
 	safe.Parent = gui
+	local unlockBanner = Instance.new("Frame")
+	unlockBanner.Name = "UnlockBanner"
+	unlockBanner.AnchorPoint = Vector2.new(0.5, 0)
+	unlockBanner.Position = UDim2.new(0.5, 0, 0, 94)
+	unlockBanner.Size = UDim2.new(0.9, 0, 0, 82)
+	local unlockSize = Instance.new("UISizeConstraint")
+	unlockSize.MaxSize = Vector2.new(430, 82)
+	unlockSize.Parent = unlockBanner
+	unlockBanner.BackgroundColor3 = Palette.ButterYellow
+	unlockBanner.Visible = false
+	unlockBanner.ZIndex = 20
+	unlockBanner.Parent = safe
+	corner(unlockBanner, UDim.new(0, 20))
+	stroke(unlockBanner, 0.15)
+	local unlockText = Instance.new("TextLabel")
+	unlockText.Name = "Text"
+	unlockText.BackgroundTransparency = 1
+	unlockText.Size = UDim2.new(1, -24, 1, 0)
+	unlockText.Position = UDim2.fromOffset(12, 0)
+	unlockText.Font = FONT
+	unlockText.TextSize = 24
+	unlockText.TextWrapped = true
+	unlockText.TextColor3 = Palette.ToastBrown
+	unlockText.ZIndex = 21
+	unlockText.Parent = unlockBanner
+	refs.unlockBanner, refs.unlockText = unlockBanner, unlockText
 
 	-- 현금 (좌상단, 로블록스 메뉴 버튼 아래)
 	local cash = pill("Cash", safe)
@@ -136,8 +162,8 @@ function HUD.init()
 	local recipeStrip = Instance.new("Frame")
 	recipeStrip.Name = "RecipeStrip"
 	recipeStrip.AnchorPoint = Vector2.new(0.5, 0)
-	recipeStrip.Position = UDim2.new(0.5, 0, 0, 122)
-	recipeStrip.Size = UDim2.new(0.7, 0, 0, 36)
+	recipeStrip.Position = UDim2.new(0.55, 0, 0, 40)
+	recipeStrip.Size = UDim2.new(0.58, 0, 0, 36)
 	recipeStrip.BackgroundColor3 = Palette.CreamLight
 	recipeStrip.Visible = false
 	recipeStrip.Parent = safe
@@ -157,6 +183,7 @@ function HUD.init()
 	refs.recipeStrip, refs.recipeSummary = recipeStrip, recipeSummary
 	if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
 		recipeStrip.Size = UDim2.new(1, -12, 0, 36)
+		recipeStrip.Position = UDim2.new(0.5, 0, 0, 84)
 		recipeSummary.TextSize = 13
 	end
 
@@ -749,6 +776,7 @@ function HUD.init()
 	Net.get("Orders").OnClientEvent:Connect(HUD.setOrders)
 	Net.get("Notify").OnClientEvent:Connect(function(key, args, tone)
 		HUD.notify(T(key, args), tone)
+		if key == "notify.menuUnlocked" then HUD.showUnlock(T(key, args)) end
 	end)
 
 	local acc = 0
@@ -844,6 +872,24 @@ function HUD.setHint(text: string?)
 end
 
 local toastCounter = 0
+local unlockCounter = 0
+function HUD.showUnlock(text: string)
+	unlockCounter += 1
+	local token = unlockCounter
+	refs.unlockText.Text = "★  " .. text
+	refs.unlockBanner.Visible = true
+	local scale = refs.unlockBanner:FindFirstChildOfClass("UIScale")
+	if not scale then
+		scale = Instance.new("UIScale")
+		scale.Parent = refs.unlockBanner
+	end
+	scale.Scale = 0.7
+	TweenService:Create(scale, TweenInfo.new(0.28, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	task.delay(4, function()
+		if token == unlockCounter then refs.unlockBanner.Visible = false end
+	end)
+end
+
 function HUD.notify(text: string, tone: string?)
 	local f = pill("Toast", refs.toasts)
 	f.Size = UDim2.fromOffset(0, 36)
@@ -980,7 +1026,8 @@ function HUD.refreshRecipeSummary()
 		end
 	end
 	refs.recipeStrip.Visible = active ~= nil and player:GetAttribute("InKitchen") == true
-	refs.recipeStrip.Position = UDim2.new(0.5, 0, 0, player:GetAttribute("TutorialDone") == true and 56 or 160)
+	refs.recipeStrip.Position = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+		and UDim2.new(0.5, 0, 0, 84) or UDim2.new(0.55, 0, 0, 40)
 	if not active then return end
 	local menu = Menu.Items[active.menuId]
 	if not menu then return end

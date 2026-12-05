@@ -19,8 +19,8 @@ function InteractionService:Init(S)
 end
 
 function InteractionService:Start()
-	Net.get("Interact").OnServerEvent:Connect(function(player, target)
-		local ok, err = pcall(self.onInteract, self, player, target)
+	Net.get("Interact").OnServerEvent:Connect(function(player, target, mode)
+		local ok, err = pcall(self.onInteract, self, player, target, mode)
 		if not ok then
 			warn("[Interaction] 처리 중 오류:", err)
 		end
@@ -41,10 +41,11 @@ local function targetPosition(target: Instance): Vector3?
 	return nil
 end
 
-function InteractionService:onInteract(player: Player, target)
+function InteractionService:onInteract(player: Player, target, mode)
 	if typeof(target) ~= "Instance" or not target:IsDescendantOf(workspace) then
 		return
 	end
+	if mode ~= nil and mode ~= "flip" then return end
 	local t = os.clock()
 	if lastRequest[player] and t - lastRequest[player] < Cooking.InteractCooldown then
 		return
@@ -76,12 +77,24 @@ function InteractionService:onInteract(player: Player, target)
 	if not ts then
 		return
 	end
+	if mode == "flip" then
+		local item
+		if kind == "Item" then
+			item = self.S.ItemService:fromModel(target)
+		elseif kind == "GriddleSlot" then
+			local slot = ts.slots[target:GetAttribute("SlotIndex")]
+			item = slot and slot.item
+		else
+			return
+		end
+		if not item or item.location ~= "Griddle" then return end
+	end
 	if kind == "Customer" then
 		return self.S.CustomerService:onInteract(player, ts, target)
 	elseif kind == "Window" then
 		return self.S.CustomerService:toggleOpen(player, ts)
 	end
-	return self.S.CookingService:handle(player, ts, target, kind)
+	return self.S.CookingService:handle(player, ts, target, kind, mode)
 end
 
 return InteractionService

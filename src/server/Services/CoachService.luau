@@ -126,12 +126,15 @@ function CoachService:snapshot(player: Player, refs)
 		pitcherOut = ts.pitcherOut,
 		wrapWaiting = ts.wrapWaiting ~= nil,
 	}
-	for _, layer in ts.board.layers do
+	local activeBoard = ts.boards[ts.activeBoard] or ts.board
+	if #activeBoard.layers == 0 then activeBoard = ts.board end
+	for _, layer in activeBoard.layers do
 		table.insert(snap.board, layer.kind)
 	end
 	for i, tray in ts.holdingSlots do
 		local it = tray.item
-		snap.tray[i] = { index = i, item = it and { id = it.id, kind = it.kind, burnt = burnt(it) } or nil }
+		local assembled = tray.board.layers[1]
+		snap.tray[i] = { index = i, item = assembled and { id = assembled.id, kind = assembled.kind, burnt = false } or (it and { id = it.id, kind = it.kind, burnt = burnt(it) } or nil) }
 	end
 	for i, slot in ts.slots do
 		local entry = { index = i, butter = ts.butter, moldId = slot.mold and slot.mold.id or nil }
@@ -200,7 +203,8 @@ function CoachService:resolve(target, refs, ts): Instance?
 	elseif kind == "slot" then
 		return refs.slots[target.index]
 	elseif kind == "board" then
-		return refs.board
+		local board = ts.boards[ts.activeBoard]
+		return board and #board.layers > 0 and board.part or refs.board
 	elseif kind == "item" then
 		local item = S.ItemService.items[target.id]
 		return item and item.model or nil

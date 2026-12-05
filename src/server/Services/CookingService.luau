@@ -89,7 +89,9 @@ function CookingService:setupTruck(refs)
 		refs = refs,
 		id = refs.id,
 		slots = {},
-		board = { layers = {} },
+		board = { layers = {}, part = refs.board, top = refs.boardTop, index = 0 },
+		boards = {},
+		activeBoard = 0,
 		holdingSlots = {},
 		molds = Cooking.StartEggMolds,
 		pitcherOut = false,
@@ -100,9 +102,12 @@ function CookingService:setupTruck(refs)
 		ts.slots[i] = { index = i, part = part, item = nil, mold = nil, ts = ts, sheen = makeSheen(part) }
 	end
 	for i, part in refs.holdingSlots do
-		ts.holdingSlots[i] = { index = i, part = part, item = nil }
+		ts.holdingSlots[i] = { index = i, part = part, item = nil, board = { layers = {}, part = part, top = part.CFrame * CFrame.new(0, part.Size.Y / 2, 0), index = i } }
 		part:SetAttribute("Occupied", false)
+		ts.boards[i] = ts.holdingSlots[i].board
 	end
+	ts.boards[0] = ts.board
+	for _, board in ts.boards do self:updateBoard(board) end
 	self.trucks[refs.id] = ts
 	self:updateRack(ts)
 	self:updateButter(ts)
@@ -124,16 +129,17 @@ function CookingService:resetTruck(truckId: string)
 		slot.item, slot.mold = nil, nil
 		self:updateSlot(slot)
 	end
-	for _, layer in ts.board.layers do
-		IS:destroy(layer)
+	for _, board in ts.boards do
+		for _, layer in board.layers do IS:destroy(layer) end
+		board.layers = {}
+		self:updateBoard(board)
 	end
 	for _, tray in ts.holdingSlots do
 		if tray.item then IS:destroy(tray.item) end
 		tray.item = nil
 		tray.part:SetAttribute("Occupied", false)
 	end
-	ts.board.layers = {}
-	self:updateBoard(ts)
+	ts.activeBoard = 0
 	ts.molds = Cooking.StartEggMolds
 	ts.pitcherOut = false
 	ts.butter = 0
@@ -188,16 +194,16 @@ function CookingService:updateSlot(slot)
 	end
 end
 
-function CookingService:boardHeight(ts): number
+function CookingService:boardHeight(board): number
 	local h = 0
-	for _, layer in ts.board.layers do
+	for _, layer in board.layers do
 		h += layer.layerHeight or 0
 	end
 	return h
 end
 
-function CookingService:boardComplete(ts): boolean
-	local layers = ts.board.layers
+function CookingService:boardComplete(board): boolean
+	local layers = board.layers
 	if #layers < 5 or layers[1].kind ~= "Bread" then return false end
 	local bread = 0
 	for _, layer in layers do
@@ -206,12 +212,12 @@ function CookingService:boardComplete(ts): boolean
 	return bread >= 2
 end
 
-function CookingService:updateBoard(ts)
-	local board = ts.refs.board
-	board:SetAttribute("Count", #ts.board.layers)
-	board:SetAttribute("Complete", self:boardComplete(ts))
-	local top = ts.board.layers[#ts.board.layers]
-	board:SetAttribute("Top", top and top.kind or "")
+function CookingService:updateBoard(board)
+	board.part:SetAttribute("Count", #board.layers)
+	board.part:SetAttribute("Complete", self:boardComplete(board))
+	local top = board.layers[#board.layers]
+	board.part:SetAttribute("Top", top and top.kind or "")
+	board.part:SetAttribute("Occupied", #board.layers > 0)
 end
 
 -- 굽기 색상과 상태 속성 갱신
@@ -414,20 +420,22 @@ function CookingService:pour(player, ts, slot)
 	end
 end
 
-function CookingService:pushLayer(ts, item, player)
-	local layers = ts.board.layers
+function CookingService:pushLayer(ts, board, item, player)
+	local layers = board.layers
 	item.layerQuality = self:componentQuality(item)
 	item.layerHeight = Cooking.LayerHeight[item.kind] or 0.1
-	local base = ts.refs.boardTop * CFrame.new(0, self:boardHeight(ts), 0)
+	local base = board.top * CFrame.new(0, self:boardHeight(board), 0)
 	local jitter = (item.kind == "Bread" or item.kind == "Sauce") and 0 or math.rad(math.random(-5, 5))
 	item.location = "Board"
 	item.model:SetAttribute("Interact", "Board")
+	item.model:SetAttribute("BoardIndex", board.index)
 	item.model:SetAttribute("OnHoldingTray", false)
 	item.model.Parent = ts.refs.itemsFolder
 	item.model:PivotTo(base * CFrame.Angles(0, jitter, 0))
 	self:attachSteam(item, false)
 	table.insert(layers, item)
-	self:updateBoard(ts)
+	self:updateBoard(board)
+	ts.activeBoard = board.index
 	if #layers == 1 then
 		self.S.OrderService:markCooking(player)
 	end
@@ -438,10 +446,10 @@ end
 
 local H = {}
 
-function CookingService:handle(player: Player, ts, target: Instance, kind: string)
+function CookingService:handle(player: Player, ts, target: Instance, kind: string, mode: string?)
 	local fn = H[kind]
 	if fn then
-		fn(self, player, ts, target)
+		fn(self, player, ts, target, mode)
 	end
 end
 
@@ -516,16 +524,19 @@ H.MoldRack = function(self, player, ts)
 	Feedback.fx(player, "Pick")
 end
 
-H.GriddleSlot = function(self, player, ts, target)
+H.GriddleSlot = function(self, player, ts, target, mode)
 	local slot = ts.slots[target:GetAttribute("SlotIndex")]
 	if slot then
-		self:useSlot(player, ts, slot)
+		self:useSlot(player, ts, slot, mode)
 	end
 end
 
 H.HoldingSlot = function(self, player, ts, target)
 	local tray = ts.holdingSlots[target:GetAttribute("HoldingIndex")]
 	if not tray then return end
+	if #tray.board.layers > 0 then
+		return self:useBoard(player, ts, tray.board)
+	end
 	local held = IS:getHeld(player)
 	if not held then return self:takeFromHoldingTray(player, tray) end
 	if tray.item then return Feedback.notify(player, "notify.trayFull", nil, "bad") end
@@ -533,16 +544,19 @@ H.HoldingSlot = function(self, player, ts, target)
 		return Feedback.notify(player, "notify.trayCookableOnly", nil, "bad")
 	end
 	IS:release(player)
+	if held.kind == "Bread" then
+		return self:pushLayer(ts, tray.board, held, player)
+	end
 	self:placeOnHoldingTray(ts, tray, held, player)
 end
 
-function CookingService:useSlot(player, ts, slot)
+function CookingService:useSlot(player, ts, slot, mode)
 	local held = IS:getHeld(player)
 	if not held then
 		if slot.mold then
 			return self:clickMold(player, ts, slot.mold)
 		elseif slot.item then
-			return self:clickCookable(player, ts, slot.item)
+			return self:clickCookable(player, ts, slot.item, mode)
 		end
 		return
 	end
@@ -576,7 +590,7 @@ function CookingService:useSlot(player, ts, slot)
 	return Feedback.notify(player, "notify.cantPlaceHere", nil, "bad")
 end
 
-H.Item = function(self, player, ts, target)
+H.Item = function(self, player, ts, target, mode)
 	local item = IS:fromModel(target)
 	if not item or item.truckId ~= ts.id then
 		return
@@ -592,7 +606,7 @@ H.Item = function(self, player, ts, target)
 		if item.inMold and item.slot and item.slot.mold then
 			return self:clickMold(player, ts, item.slot.mold)
 		end
-		return self:clickCookable(player, ts, item)
+		return self:clickCookable(player, ts, item, mode)
 	end
 end
 
@@ -634,14 +648,14 @@ function CookingService:clickMold(player, ts, mold)
 	Feedback.fx(player, "Lift", slot.part.Position)
 end
 
-function CookingService:clickCookable(player, ts, item)
+function CookingService:clickCookable(player, ts, item, mode)
 	if item.inMold then
 		return Feedback.notify(player, "notify.liftMoldFirst", nil, "bad")
 	end
 	if item.animating then
 		return
 	end
-	if item.cook.flips == 0 and item.model:GetAttribute("DownState") ~= "Burnt" then
+	if mode == "flip" or (item.cook.flips == 0 and item.model:GetAttribute("DownState") ~= "Burnt") then
 		return self:flip(player, item)
 	end
 	if IS:getHeld(player) then
@@ -678,9 +692,10 @@ function CookingService:flip(player, item)
 	end)
 end
 
-H.Board = function(self, player, ts)
+function CookingService:useBoard(player, ts, board)
 	local held = IS:getHeld(player)
-	local layers = ts.board.layers
+	local layers = board.layers
+	ts.activeBoard = board.index
 	if held then
 		if not STACKABLE[held.kind] then
 			return Feedback.notify(player, "notify.cantStack", nil, "bad")
@@ -689,17 +704,17 @@ H.Board = function(self, player, ts)
 			return Feedback.notify(player, "notify.breadFirst", nil, "bad")
 		end
 		IS:release(player)
-		return self:pushLayer(ts, held, player)
+		return self:pushLayer(ts, board, held, player)
 	end
 	if #layers == 0 then
 		return Feedback.notify(player, "notify.boardEmpty", nil, "info")
 	end
-	if self:boardComplete(ts) then
-		return self:takeToast(player, ts)
+	if self:boardComplete(board) then
+		return self:takeToast(player, ts, board)
 	end
 	-- 미완성: 맨 위 재료를 다시 손으로
 	local top = table.remove(layers)
-	self:updateBoard(ts)
+	self:updateBoard(board)
 	if top.kind == "Sauce" then
 		IS:destroy(top)
 		return Feedback.fx(player, "Trash")
@@ -709,8 +724,19 @@ H.Board = function(self, player, ts)
 	Feedback.fx(player, "Pick")
 end
 
+H.Board = function(self, player, ts, target)
+	local board = ts.boards[target:GetAttribute("BoardIndex") or 0]
+	if board then self:useBoard(player, ts, board) end
+end
+
 H.SauceBottle = function(self, player, ts)
-	local layers = ts.board.layers
+	local board = ts.boards[ts.activeBoard] or ts.board
+	local layers = board.layers
+	if #layers == 0 then
+		for _, candidate in ts.boards do
+			if #candidate.layers > 0 then board, layers = candidate, candidate.layers break end
+		end
+	end
 	if #layers == 0 then
 		return Feedback.notify(player, "notify.sauceNeedsBase", nil, "bad")
 	end
@@ -722,15 +748,15 @@ H.SauceBottle = function(self, player, ts)
 		return Feedback.notify(player, "notify.sauceTwice", nil, "bad")
 	end
 	local sauce = IS:create("Sauce", player, ts.id)
-	self:pushLayer(ts, sauce, player)
+	self:pushLayer(ts, board, sauce, player)
 	Feedback.notify(player, "notify.sauceAdded", nil, "good")
 end
 
-function CookingService:takeToast(player, ts)
-	local layers = ts.board.layers
-	ts.board.layers = {}
-	local toast = IS:createToast(player, ts.id, layers, ts.refs.boardTop)
-	self:updateBoard(ts)
+function CookingService:takeToast(player, ts, board)
+	local layers = board.layers
+	board.layers = {}
+	local toast = IS:createToast(player, ts.id, layers, board.top)
+	self:updateBoard(board)
 	IS:hold(player, toast)
 	Feedback.fx(player, "Pick")
 end

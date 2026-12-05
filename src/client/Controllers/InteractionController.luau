@@ -105,6 +105,10 @@ local function hintFor(target: Instance): string?
 		end
 		return nil
 	elseif kind == "HoldingSlot" then
+		if (target:GetAttribute("Count") or 0) > 0 then
+			if STACKABLE[held] then return T("hint.stack") end
+			return target:GetAttribute("Complete") and T("hint.takeToast") or T("hint.undoLayer")
+		end
 		if empty then
 			return target:GetAttribute("Occupied") and T("hint.trayTake") or T("hint.trayEmpty")
 		end
@@ -130,7 +134,7 @@ local function hintFor(target: Instance): string?
 			return T("hint.liftMold") .. "  ·  " .. state
 		end
 		if target:GetAttribute("Flipped") then
-			return (empty and T("hint.pickUp") or T("hint.handsFull")) .. "  ·  " .. state
+			return (empty and T("hint.pickUp") or T("hint.handsFull")) .. "  ·  " .. T("hint.flipAgain") .. "  ·  " .. state
 		end
 		return T("hint.flip") .. "  ·  " .. state
 	elseif kind == "Board" then
@@ -172,7 +176,7 @@ end
 
 ----------------------------------------------------------------------------- 입력
 
-local function send(target: Instance?)
+local function send(target: Instance?, mode: string?)
 	if not target then
 		return
 	end
@@ -181,7 +185,7 @@ local function send(target: Instance?)
 		return
 	end
 	lastSend = t
-	Net.get("Interact"):FireServer(target)
+	Net.get("Interact"):FireServer(target, mode)
 	if deps.ViewModel then
 		deps.ViewModel.poke()
 	end
@@ -231,8 +235,11 @@ function InteractionController.init(dependencies)
 			-- 실제 UI와 텍스트 입력 여부를 직접 검사해 3D 대상 클릭을 놓치지 않는다.
 			if UserInputService:GetFocusedTextBox() or (processed and point.Y < 80) then return end
 			if player:GetAttribute("RecipeBookOpen") ~= true and player:GetAttribute("CameraSettingsOpen") ~= true and not deps.HUD.pointerOverUI(point) then
-				send(raycast(cursorRay()))
+				local flip = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+				send(raycast(cursorRay()), flip and "flip" or nil)
 			end
+		elseif input.KeyCode == Enum.KeyCode.F and not processed and current then
+			send(current, "flip")
 		end
 	end)
 
@@ -245,6 +252,13 @@ function InteractionController.init(dependencies)
 		local p = positions[1]
 		if player:GetAttribute("RecipeBookOpen") ~= true and player:GetAttribute("CameraSettingsOpen") ~= true and not deps.HUD.pointerOverUI(p) then
 			send(raycast(camera:ScreenPointToRay(p.X, p.Y)))
+		end
+	end)
+	UserInputService.TouchLongPress:Connect(function(positions, state, processed)
+		if processed or state ~= Enum.UserInputState.Begin or player:GetAttribute("InKitchen") ~= true or #positions == 0 then return end
+		local p = positions[1]
+		if not deps.HUD.pointerOverUI(p) then
+			send(raycast(workspace.CurrentCamera:ScreenPointToRay(p.X, p.Y)), "flip")
 		end
 	end)
 end

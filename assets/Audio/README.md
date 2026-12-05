@@ -6,4 +6,4 @@
 - `Warning.wav`: 재료가 타기 직전 두 번 울리는 경고
 - 나머지 16개: 집기·놓기·철판·버터·뒤집기·계란물·소스·포장·주문·결제 등의 효과음
 
-Roblox 런타임의 `Sound.SoundId`는 로컬 WAV 경로를 재생하지 못한다. Studio Asset Manager에서 이 파일들을 경험 소유 계정으로 업로드한 후 발급된 ID를 `src/shared/Config/Audio.luau`의 같은 이름 칸에 `rbxassetid://...` 형태로 넣는다. 업로드와 경험 사용 권한이 확인되기 전까지 BGM/효과음은 게임에서 무음이다.
+2026-12-05 Roblox Creator Dashboard에 18개 WAV를 업로드하고, 발급된 ID를 `src/shared/Config/Audio.luau`에 연결했다. 바삭 토스트 체험(10781396785)에 각 오디오의 사용 권한을 추가했다. Studio에서 실제 청음과 볼륨 균형은 아직 확인하지 못했다.
