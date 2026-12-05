@@ -241,6 +241,8 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 		pad:SetAttribute("Interact", "HoldingSlot")
 		pad:SetAttribute("HoldingIndex", i)
 		pad:SetAttribute("TruckId", id)
+		-- 재료가 패드를 가려도 같은 칸을 안정적으로 집도록 위쪽 클릭 영역을 둔다.
+		P({ name = "ClickZone", size = Vector3.new(1.85, 0.42, 0.86), cf = L(x, COUNTER_TOP + 0.38, -0.65), color = Palette.CreamLight, alpha = 1, collide = false, parent = pad })
 		holdingSlots[i] = pad
 	end
 

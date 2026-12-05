@@ -131,7 +131,6 @@ OrderService:Init({
 	PlayerDataService = { get = function() return fakeData end },
 })
 local player = { UserId = 7 }
-check("lcs", OrderService._lcs({ "a", "b", "c", "d" }, { "a", "c", "d" }) == 3)
 
 local function toast(kinds, q)
 	local layers = {}
@@ -151,6 +150,14 @@ check("perfect tip", r1 and r1.tip == 1280, r1 and r1.tip)
 check("perfect stars", r1 and r1.stars == 5)
 check("double serve blocked", OrderService:serve(player, t1, toast(hc, 1)) == nil)
 check("paid once", #earned == 1)
+
+local reordered = { "Bread", "Ham", "Cheese", "Egg", "Sauce", "Sauce", "Bread" }
+check("reordered ingredients count as exact", Menu.accuracy(hc, reordered) == 1)
+check("missing sauce lowers accuracy", Menu.accuracy(hc, { "Bread", "Ham", "Cheese", "Egg", "Sauce", "Bread" }) < 1)
+local tOrder = OrderService:create(7, 20, "BasakHamCheese", serverTime + 60, 60)
+OrderService:accept(tOrder, serverTime + 120, 120)
+local rOrder = OrderService:serve(player, tOrder, toast(reordered, 1))
+check("reordered ingredients receive full pay", rOrder and rOrder.accuracy == 1 and rOrder.pay == 3200)
 
 local t2 = OrderService:create(7, 2, "BasakHamCheese", serverTime + 60, 60)
 OrderService:accept(t2, serverTime + 120, 120)
@@ -313,7 +320,9 @@ do
 					table.insert(st.board, { kind = h.kind, q = q }); st.held = nil
 				elseif not h then
 					local n = #st.board
-					if n >= 2 and st.board[1].kind == "Bread" and st.board[n].kind == "Bread" then
+					local breadCount = 0
+					for _, layer in st.board do if layer.kind == "Bread" then breadCount += 1 end end
+					if n >= 5 and st.board[1].kind == "Bread" and breadCount >= 2 then
 						local layers, q = {}, {}
 						for _, l in st.board do table.insert(layers, l.kind); table.insert(q, l.q) end
 						st.held = { kind = "Toast", layers = layers, q = q }; st.board = {}
@@ -370,7 +379,7 @@ do
 	local b3 = table.clone(base)
 	b3.orders = { { id = 1, menuId = "BasakEgg", status = "Accepted", customerId = 1 } }
 	b3.board = { "Bread", "Egg" }
-	check("coach fix wrong board", Coach.next(b3, Menu).key == "coach.fixBoard")
+	check("coach accepts changed layer order", Coach.next(b3, Menu).key == "coach.sauce")
 	local b4 = table.clone(base)
 	b4.held = { kind = "Bread", fresh = false, burnt = true }
 	b4.orders = b3.orders
@@ -380,7 +389,7 @@ do
 	b5.tray = { { index = 1 }, { index = 2 }, { index = 3 } }
 	b5.held = { kind = "Egg", fresh = false, burnt = false }
 	local park = Coach.next(b5, Menu)
-	check("coach parks cooked ingredient off heat", park.key == "coach.parkOnTray" and park.targets[1].index == 1)
+	check("coach parks cooked ingredient off heat", park.key == "coach.parkExtraOnTray" and park.targets[1].index == 1)
 	local b6 = table.clone(base)
 	b6.orders = b3.orders
 	b6.board = { "Bread", "Sauce" }

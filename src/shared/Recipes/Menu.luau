@@ -37,6 +37,29 @@ Menu.Items = {
 
 Menu.DisplayOrder = { "BasakEgg", "BasakHamCheese", "BasakBacon" }
 
+-- 재료의 종류와 수량으로 주문을 비교한다. 쌓는 순서는 취향에 맡긴다.
+function Menu.counts(layers)
+	local counts = {}
+	for _, layer in layers do
+		local kind = type(layer) == "table" and layer.kind or layer
+		counts[kind] = (counts[kind] or 0) + 1
+	end
+	return counts
+end
+
+function Menu.accuracy(expected, actual): number
+	local need, got = Menu.counts(expected), Menu.counts(actual)
+	local matched = 0
+	for kind, count in need do
+		matched += math.min(count, got[kind] or 0)
+	end
+	return matched / math.max(#expected, #actual, 1)
+end
+
+function Menu.sameIngredients(a, b): boolean
+	return #a == #b and Menu.accuracy(a, b) == 1
+end
+
 function Menu.applyServedUnlocks(servedCount: number, unlocked: { [string]: boolean }): { string }
 	local newlyUnlocked = {}
 	for _, id in Menu.DisplayOrder do

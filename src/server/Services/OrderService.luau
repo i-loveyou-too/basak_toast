@@ -157,25 +157,6 @@ function OrderService:clearOwner(ownerId: number)
 	self:broadcast(ownerId)
 end
 
--- 최장 공통 부분 수열: 재료 순서가 조금 틀려도 부분 점수를 준다
-local function lcs(a, b): number
-	local prev = table.create(#b + 1, 0)
-	for i = 1, #a do
-		local cur = table.create(#b + 1, 0)
-		for j = 1, #b do
-			if a[i] == b[j] then
-				cur[j + 1] = prev[j] + 1
-			else
-				cur[j + 1] = math.max(prev[j + 1], cur[j])
-			end
-		end
-		prev = cur
-	end
-	return prev[#b + 1]
-end
-
-OrderService._lcs = lcs
-
 -- 서빙 검증과 정산. 중복 완료/중복 지급을 막기 위해 상태를 먼저 닫는다.
 function OrderService:serve(player: Player, ticket, toast)
 	if ticket.ownerId ~= player.UserId or CLOSED[ticket.status] or ticket.status == "Waiting" then
@@ -197,7 +178,7 @@ function OrderService:serve(player: Player, ticket, toast)
 		end
 	end
 	local quality = qCount > 0 and qSum / qCount or 0
-	local accuracy = lcs(menu.layers, actual) / math.max(#menu.layers, #actual)
+	local accuracy = Menu.accuracy(menu.layers, actual)
 	local elapsed = now() - (ticket.acceptedAt or now())
 	local timeScore = 1
 	if elapsed > Cooking.TargetServeTime then

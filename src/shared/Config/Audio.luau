@@ -8,6 +8,7 @@ local Audio = {
 	Volume = {
 		Default = 0.6,
 		Ambient = 0.35,
+		Music = 0.22,
 	},
 
 	Sfx = {
@@ -19,6 +20,7 @@ local Audio = {
 		Pour = "", -- 계란물 붓기
 		Lift = "", -- 계란 틀 들어 올리기
 		Ding = "", -- 완벽한 굽기 알림
+		Warning = "", -- 타기 전 두 번 울리는 경고
 		Burnt = "", -- 탐
 		Stack = "", -- 조리대에 쌓기
 		Sauce = "", -- 소스
@@ -32,7 +34,7 @@ local Audio = {
 	Ambient = {
 		Birds = "",
 		Wind = "",
-		Music = "",
+		Music = "", -- assets/Audio/BasakKitchenLoop.wav 업로드 후 ID 입력
 	},
 }
 

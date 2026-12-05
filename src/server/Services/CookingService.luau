@@ -198,7 +198,12 @@ end
 
 function CookingService:boardComplete(ts): boolean
 	local layers = ts.board.layers
-	return #layers >= 2 and layers[1].kind == "Bread" and layers[#layers].kind == "Bread"
+	if #layers < 5 or layers[1].kind ~= "Bread" then return false end
+	local bread = 0
+	for _, layer in layers do
+		if layer.kind == "Bread" then bread += 1 end
+	end
+	return bread >= 2
 end
 
 function CookingService:updateBoard(ts)
@@ -282,7 +287,7 @@ function CookingService:refresh()
 							Feedback.fx(owner, "Ding", pos)
 						elseif state == "Overcooked" then
 							Feedback.notify(owner, "notify.aboutToBurn", { item = item.kind }, "bad")
-							Feedback.fx(owner, "Burnt", pos)
+							Feedback.fx(owner, "Warning", pos)
 						elseif state == "Burnt" then
 							Feedback.fx(owner, "Burnt", pos)
 						end
@@ -683,9 +688,6 @@ H.Board = function(self, player, ts)
 		if #layers == 0 and held.kind ~= "Bread" then
 			return Feedback.notify(player, "notify.breadFirst", nil, "bad")
 		end
-		if self:boardComplete(ts) then
-			return Feedback.notify(player, "notify.toastDone", nil, "bad")
-		end
 		IS:release(player)
 		return self:pushLayer(ts, held, player)
 	end
@@ -708,21 +710,20 @@ H.Board = function(self, player, ts)
 end
 
 H.SauceBottle = function(self, player, ts)
-	if IS:getHeld(player) then
-		return Feedback.notify(player, "notify.clearHandForSauce", nil, "bad")
-	end
 	local layers = ts.board.layers
 	if #layers == 0 then
 		return Feedback.notify(player, "notify.sauceNeedsBase", nil, "bad")
 	end
-	if self:boardComplete(ts) then
-		return Feedback.notify(player, "notify.toastDone", nil, "bad")
+	local sauceCount = 0
+	for _, layer in layers do
+		if layer.kind == "Sauce" then sauceCount += 1 end
 	end
-	if layers[#layers].kind == "Sauce" then
+	if sauceCount >= 2 then
 		return Feedback.notify(player, "notify.sauceTwice", nil, "bad")
 	end
 	local sauce = IS:create("Sauce", player, ts.id)
 	self:pushLayer(ts, sauce, player)
+	Feedback.notify(player, "notify.sauceAdded", nil, "good")
 end
 
 function CookingService:takeToast(player, ts)

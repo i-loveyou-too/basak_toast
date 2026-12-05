@@ -46,7 +46,7 @@ local function startAmbient()
 			s.Name = "Ambient_" .. name
 			s.SoundId = id
 			s.Looped = true
-			s.Volume = Audio.Volume.Ambient
+			s.Volume = name == "Music" and Audio.Volume.Music or Audio.Volume.Ambient
 			s.SoundGroup = group
 			s.Parent = SoundService
 			s:Play()

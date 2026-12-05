@@ -132,6 +132,34 @@ function HUD.init()
 	statusText.AnchorPoint = Vector2.new(0, 0.5)
 	refs.statusText = statusText
 
+	-- 조리 중 언제나 보이는 주문별 한 줄 레시피. 상세 조리법은 B 레시피북에 둔다.
+	local recipeStrip = Instance.new("Frame")
+	recipeStrip.Name = "RecipeStrip"
+	recipeStrip.AnchorPoint = Vector2.new(0.5, 0)
+	recipeStrip.Position = UDim2.new(0.5, 0, 0, 122)
+	recipeStrip.Size = UDim2.new(0.7, 0, 0, 36)
+	recipeStrip.BackgroundColor3 = Palette.CreamLight
+	recipeStrip.Visible = false
+	recipeStrip.Parent = safe
+	corner(recipeStrip, UDim.new(1, 0))
+	stroke(recipeStrip)
+	local recipeSummary = Instance.new("TextLabel")
+	recipeSummary.Name = "Summary"
+	recipeSummary.BackgroundTransparency = 1
+	recipeSummary.Position = UDim2.fromOffset(12, 0)
+	recipeSummary.Size = UDim2.new(1, -24, 1, 0)
+	recipeSummary.Font = FONT
+	recipeSummary.TextSize = 15
+	recipeSummary.TextColor3 = Palette.ToastBrown
+	recipeSummary.TextXAlignment = Enum.TextXAlignment.Center
+	recipeSummary.TextTruncate = Enum.TextTruncate.AtEnd
+	recipeSummary.Parent = recipeStrip
+	refs.recipeStrip, refs.recipeSummary = recipeStrip, recipeSummary
+	if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
+		recipeStrip.Size = UDim2.new(1, -12, 0, 36)
+		recipeSummary.TextSize = 13
+	end
+
 	-- 주문 목록 (좌측)
 	local list = Instance.new("Frame")
 	list.Name = "Orders"
@@ -711,6 +739,7 @@ function HUD.init()
 	player:GetAttributeChangedSignal("Cash"):Connect(HUD.refreshCash)
 	player:GetAttributeChangedSignal("Held"):Connect(HUD.refreshHeld)
 	player:GetAttributeChangedSignal("InKitchen"):Connect(HUD.refreshKitchen)
+	player:GetAttributeChangedSignal("TutorialDone"):Connect(HUD.refreshRecipeSummary)
 	player:GetAttributeChangedSignal("StoreOpen"):Connect(HUD.refreshStatus)
 	HUD.refreshCash()
 	HUD.refreshHeld()
@@ -766,6 +795,7 @@ function HUD.refreshKitchen()
 	end
 	refs.exit.Visible = inKitchen
 	refs.orderList.Visible = inKitchen or #orders > 0
+	HUD.refreshRecipeSummary()
 	refs.enter.Visible = not inKitchen and player:GetAttribute("TruckId") ~= nil
 	refs.controls.Visible = inKitchen
 	refs.panLeft.Visible = inKitchen
@@ -916,6 +946,7 @@ end
 
 function HUD.setOrders(list)
 	orders = list or {}
+	HUD.refreshRecipeSummary()
 	local alive = {}
 	for i, t in orders do
 		local name = "Order" .. t.id
@@ -937,6 +968,29 @@ function HUD.setOrders(list)
 	end
 	refs.orderList.Visible = (player:GetAttribute("InKitchen") == true) or #orders > 0
 	HUD.updateTimers()
+end
+
+function HUD.refreshRecipeSummary()
+	if not refs.recipeStrip then return end
+	local active
+	for _, order in orders do
+		if order.status == "Accepted" or order.status == "Cooking" or order.status == "Ready" then
+			active = order
+			break
+		end
+	end
+	refs.recipeStrip.Visible = active ~= nil and player:GetAttribute("InKitchen") == true
+	refs.recipeStrip.Position = UDim2.new(0.5, 0, 0, player:GetAttribute("TutorialDone") == true and 56 or 160)
+	if not active then return end
+	local menu = Menu.Items[active.menuId]
+	if not menu then return end
+	local counts = Menu.counts(menu.layers)
+	local parts = {}
+	for _, kind in { "Bread", "Egg", "Ham", "Bacon", "Cheese", "Sauce" } do
+		local n = counts[kind]
+		if n then table.insert(parts, T("item." .. kind) .. (n > 1 and " ×" .. n or "")) end
+	end
+	refs.recipeSummary.Text = "#" .. active.number .. "  " .. T(menu.nameKey) .. "  ·  " .. table.concat(parts, " · ")
 end
 
 function HUD.updateTimers()

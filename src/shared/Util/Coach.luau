@@ -54,18 +54,6 @@ local function freeTray(s)
 	return nil
 end
 
-local function sameLayers(a, b)
-	if not a or not b or #a ~= #b then
-		return false
-	end
-	for i = 1, #a do
-		if a[i] ~= b[i] then
-			return false
-		end
-	end
-	return true
-end
-
 -- 주문이 없거나 필요 없는 물건을 들고 있을 때의 정리
 local function putAway(s, held)
 	local k = held.kind
@@ -105,7 +93,7 @@ function Coach.next(s, Menu)
 		local target = nil
 		for _, o in s.orders do
 			local menu = Menu.Items[o.menuId]
-			if menu and sameLayers(menu.layers, held.layers) and o.status ~= "Served" and o.status ~= "Cancelled" then
+			if menu and held.layers and Menu.sameIngredients(menu.layers, held.layers) and o.status ~= "Served" and o.status ~= "Cancelled" then
 				target = o
 				break
 			end
@@ -153,30 +141,38 @@ function Coach.next(s, Menu)
 
 	local recipe = Menu.Items[active.menuId].layers
 	local board = s.board
-	for i, k in board do
-		if recipe[i] ~= k then
-			if held then
-				return putAway(s, held)
-			end
-			return result("coach.fixBoard", { { kind = "board" } }, { menu = active.menuId })
-		end
+	local recipeCounts, boardCounts = Menu.counts(recipe), Menu.counts(board)
+	local extra = #board > 0 and board[1] ~= "Bread"
+	for kind, count in boardCounts do
+		if count > (recipeCounts[kind] or 0) then extra = true end
 	end
-	if #board >= #recipe then
+	if extra then
+		if held then return putAway(s, held) end
+		return result("coach.fixBoard", { { kind = "board" } }, { menu = active.menuId })
+	end
+	if Menu.sameIngredients(recipe, board) then
 		if held then
 			return putAway(s, held)
 		end
 		return result("coach.takeToast", { { kind = "board" } })
 	end
 
-	local nextKind = recipe[#board + 1]
+	local nextKind
+	local seen = {}
+	for _, kind in recipe do
+		seen[kind] = (seen[kind] or 0) + 1
+		if (boardCounts[kind] or 0) < seen[kind] then
+			nextKind = kind
+			break
+		end
+	end
 	local need, have, order = {}, {}, {}
-	for i = #board + 1, #recipe do
-		local k = recipe[i]
-		if k ~= "Sauce" then
+	for _, k in recipe do
+		if k ~= "Sauce" and (recipeCounts[k] or 0) > (boardCounts[k] or 0) then
 			if not need[k] then
 				table.insert(order, k)
 			end
-			need[k] = (need[k] or 0) + 1
+			need[k] = (recipeCounts[k] or 0) - (boardCounts[k] or 0)
 		end
 	end
 	for _, slot in s.slots do
@@ -224,22 +220,12 @@ function Coach.next(s, Menu)
 				end
 				return putAway(s, held)
 			end
-			if k == nextKind then
+			if (need[k] or 0) > 0 and (#board > 0 or k == "Bread") and (k ~= "Bread" or nextKind == "Bread") then
 				return result("coach.stack", { { kind = "board" } }, { item = k })
-			end
-			if (need[k] or 0) > 0 then
-				local tray = freeTray(s)
-				if tray then
-					return result("coach.parkOnTray", { { kind = "tray", index = tray } }, { item = k, next = nextKind })
-				end
-				local f = freeSlot(s)
-				if f then
-					return result("coach.parkOnGriddle", { { kind = "slot", index = f } }, { item = k, next = nextKind })
-				end
 			end
 			return putAway(s, held)
 		elseif k == "Cheese" then
-			if nextKind == "Cheese" then
+			if (need.Cheese or 0) > 0 then
 				return result("coach.stack", { { kind = "board" } }, { item = k })
 			end
 			return putAway(s, held)

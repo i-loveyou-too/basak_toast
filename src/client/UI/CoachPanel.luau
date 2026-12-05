@@ -91,7 +91,7 @@ local function visible(): boolean
 	if refs.welcome and refs.welcome.Visible then
 		return false
 	end
-	return tutorial or player:GetAttribute("CoachEnabled") ~= false
+	return tutorial or player:GetAttribute("CoachEnabled") == true
 end
 
 local function clearHighlights()

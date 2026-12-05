@@ -67,7 +67,7 @@ function CoachService:publish(player: Player)
 	local done = data and data.tutorial and data.tutorial.done == true
 	player:SetAttribute("TutorialDone", done == true)
 	if player:GetAttribute("CoachEnabled") == nil then
-		player:SetAttribute("CoachEnabled", true)
+		player:SetAttribute("CoachEnabled", not done)
 	end
 end
 
@@ -83,6 +83,7 @@ function CoachService:completeTutorial(player: Player, skipped: boolean?)
 	data.tutorial.skipped = skipped == true
 	self.S.PlayerDataService:markDirty(player)
 	player:SetAttribute("TutorialDone", true)
+	player:SetAttribute("CoachEnabled", false)
 	lastSignature[player] = nil
 	Feedback.notify(player, skipped and "notify.tutorialSkipped" or "notify.tutorialDone", nil, "good")
 end

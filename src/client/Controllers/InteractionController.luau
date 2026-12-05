@@ -108,6 +108,7 @@ local function hintFor(target: Instance): string?
 		if empty then
 			return target:GetAttribute("Occupied") and T("hint.trayTake") or T("hint.trayEmpty")
 		end
+		if not STACKABLE[held] then return T("notify.trayCookableOnly") end
 		return target:GetAttribute("Occupied") and T("notify.trayFull") or T("hint.trayPlace")
 	elseif kind == "Item" then
 		if target:GetAttribute("OnHoldingTray") then
@@ -145,7 +146,7 @@ local function hintFor(target: Instance): string?
 		end
 		return nil
 	elseif kind == "SauceBottle" then
-		return empty and T("hint.sauce") or T("notify.clearHandForSauce")
+		return T("hint.sauce")
 	elseif kind == "WrapStation" then
 		return held == "Toast" and T("hint.wrap") or T("hint.needToastFirst")
 	elseif kind == "Trash" then

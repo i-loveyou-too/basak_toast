@@ -210,7 +210,7 @@ function PlayerDataService:publish(player: Player)
 	player:SetAttribute("UnlockedMenus", table.concat(unlocked, ","))
 	player:SetAttribute("TutorialDone", data.tutorial.done == true)
 	if player:GetAttribute("CoachEnabled") == nil then
-		player:SetAttribute("CoachEnabled", true)
+		player:SetAttribute("CoachEnabled", data.tutorial.done ~= true)
 	end
 end
 
