@@ -221,11 +221,14 @@ function InteractionController.init(dependencies)
 	end)
 
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if processed or player:GetAttribute("InKitchen") ~= true then
+		if player:GetAttribute("InKitchen") ~= true then
 			return
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
 			local point = UserInputService:GetMouseLocation()
+			-- Studio/Roblox 기본 입력이 클릭을 processed로 표시할 수 있다.
+			-- 실제 UI와 텍스트 입력 여부를 직접 검사해 3D 대상 클릭을 놓치지 않는다.
+			if UserInputService:GetFocusedTextBox() or (processed and point.Y < 80) then return end
 			if player:GetAttribute("RecipeBookOpen") ~= true and player:GetAttribute("CameraSettingsOpen") ~= true and not deps.HUD.pointerOverUI(point) then
 				send(raycast(cursorRay()))
 			end
