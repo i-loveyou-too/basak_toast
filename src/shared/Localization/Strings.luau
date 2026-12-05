@@ -68,6 +68,8 @@ return {
 		["hint.trayPlace"] = "보관 트레이에 내려놓기 · 굽기 중단",
 		["hint.trayTake"] = "보관한 재료 집기",
 		["hint.trayEmpty"] = "빈 보관 트레이",
+		["hint.trayStoreReady"] = "완성 토스트 미리 보관하기",
+		["hint.trayTakeReady"] = "포장된 토스트 집기",
 
 		-- 알림
 		["notify.handsFull"] = "손이 가득 찼어요",
@@ -130,7 +132,7 @@ return {
 		["notify.aboutToBurn"] = "재료가 곧 타요! 뒤집거나 집어서 버려 주세요",
 		["notify.trayEmpty"] = "트레이가 비어 있어요. 구운 재료를 내려놓을 수 있어요",
 		["notify.trayFull"] = "이 트레이 칸은 차 있어요. 빈 칸을 골라 주세요",
-		["notify.trayCookableOnly"] = "트레이에는 재료만 놓을 수 있어요",
+		["notify.trayCookableOnly"] = "트레이에는 재료나 완성 토스트를 놓을 수 있어요",
 		["ui.cameraSensitivity"] = "회전 감도  {value}×",
 		["ui.cameraInvertX"] = "좌우 반전",
 		["ui.cameraInvertY"] = "상하 반전",
@@ -274,6 +276,8 @@ return {
 		["hint.trayPlace"] = "Place on holding tray · cooking stops",
 		["hint.trayTake"] = "Pick up stored ingredient",
 		["hint.trayEmpty"] = "Empty holding tray",
+		["hint.trayStoreReady"] = "Store finished toast for later",
+		["hint.trayTakeReady"] = "Pick up wrapped toast",
 
 		["notify.handsFull"] = "Your hands are full",
 		["notify.noMoney"] = "Not enough money",
@@ -334,7 +338,7 @@ return {
 		["notify.aboutToBurn"] = "Food is about to burn! Flip it or pick it up to discard",
 		["notify.trayEmpty"] = "The tray is empty. Store cooked ingredients here",
 		["notify.trayFull"] = "That tray spot is occupied. Choose an empty spot",
-		["notify.trayCookableOnly"] = "Only ingredients can go on the tray",
+		["notify.trayCookableOnly"] = "Store ingredients or finished toast on the tray",
 		["ui.cameraSensitivity"] = "Look sensitivity  {value}×",
 		["ui.cameraInvertX"] = "Invert X",
 		["ui.cameraInvertY"] = "Invert Y",

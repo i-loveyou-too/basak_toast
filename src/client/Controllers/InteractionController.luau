@@ -118,13 +118,17 @@ local function hintFor(target: Instance): string?
 			return target:GetAttribute("Complete") and T("hint.takeToast") or T("hint.undoLayer")
 		end
 		if empty then
+			if target:GetAttribute("StoredKind") == "WrappedToast" then return T("hint.trayTakeReady") end
 			return target:GetAttribute("Occupied") and T("hint.trayTake") or T("hint.trayEmpty")
+		end
+		if held == "WrappedToast" or held == "Toast" then
+			return target:GetAttribute("Occupied") and T("notify.trayFull") or T("hint.trayStoreReady")
 		end
 		if not STACKABLE[held] then return T("notify.trayCookableOnly") end
 		return target:GetAttribute("Occupied") and T("notify.trayFull") or T("hint.trayPlace")
 	elseif kind == "Item" then
 		if target:GetAttribute("OnHoldingTray") then
-			return empty and T("hint.trayTake") or T("hint.handsFull")
+			return empty and T(target:GetAttribute("Kind") == "WrappedToast" and "hint.trayTakeReady" or "hint.trayTake") or T("hint.handsFull")
 		end
 		local itemKind = target:GetAttribute("Kind")
 		if itemKind == "EggMold" then

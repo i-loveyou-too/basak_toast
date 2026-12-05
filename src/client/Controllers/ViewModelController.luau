@@ -26,9 +26,10 @@ local pokeT = 0
 local bobT = 0
 local heldFolder
 
-local OFFSET_RIGHT = CFrame.new(1.35, -1.25, -2.3) * CFrame.Angles(math.rad(8), math.rad(-12), math.rad(6))
-local OFFSET_LEFT = CFrame.new(-1.45, -1.35, -2.4) * CFrame.Angles(math.rad(8), math.rad(14), 0)
-local OFFSET_HELD = CFrame.new(0, -1.15, -2.35) * CFrame.Angles(math.rad(22), 0, 0)
+-- 작업대 아랫부분의 트레이 세 칸을 손과 들고 있는 음식이 가리지 않게 한다.
+local OFFSET_RIGHT = CFrame.new(1.75, -1.75, -2.0) * CFrame.Angles(math.rad(8), math.rad(-12), math.rad(6))
+local OFFSET_LEFT = CFrame.new(-1.75, -1.75, -2.0) * CFrame.Angles(math.rad(8), math.rad(14), 0)
+local OFFSET_HELD = CFrame.new(-0.75, -1.75, -1.9) * CFrame.Angles(math.rad(22), 0, 0)
 
 local function vmPart(t)
 	t.collide = false
@@ -91,7 +92,7 @@ local function rebuildHeld()
 		end
 	end
 	pcall(function()
-		clone:ScaleTo(0.85)
+		clone:ScaleTo(0.68)
 	end)
 	clone.Parent = vm
 	heldClone = clone
@@ -157,7 +158,7 @@ function ViewModelController.init()
 		local holding = heldClone ~= nil
 		rightHand:PivotTo(base * OFFSET_RIGHT * poke)
 		-- 무언가를 들고 있으면 왼손이 아래에서 받친다
-		local leftOffset = holding and (CFrame.new(-0.55, -1.45, -2.3) * CFrame.Angles(math.rad(30), math.rad(20), 0)) or OFFSET_LEFT
+		local leftOffset = holding and (CFrame.new(-1.35, -1.8, -1.95) * CFrame.Angles(math.rad(30), math.rad(20), 0)) or OFFSET_LEFT
 		leftHand:PivotTo(base * leftOffset)
 		if heldClone then
 			heldClone:PivotTo(base * OFFSET_HELD * CFrame.new(0, 0, -0.25 * p))

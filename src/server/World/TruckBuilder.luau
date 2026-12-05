@@ -233,17 +233,18 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 			slots[index] = slot
 		end
 	end
-	-- 철판 바로 앞: 완성된 재료를 식히며 보관하는 세 칸짜리 트레이.
+	-- 철판 앞쪽 선반: 카메라 바로 아래에 있던 트레이를 철판 쪽으로 밀어
+	-- 클릭 가능한 윗면 전체가 화면에 들어오게 한다.
 	local holdingSlots = {}
-	P({ name = "HoldingTrayBase", size = Vector3.new(6.3, 0.12, 1.65), cf = L(0, COUNTER_TOP + 0.06, -0.85), color = Palette.SteelDark, parent = interior })
+	P({ name = "HoldingTrayShelf", size = Vector3.new(6.5, 0.16, 1.25), cf = L(0, COUNTER_TOP - 0.11, -0.05), color = Palette.WoodDark, parent = interior })
+	P({ name = "HoldingTrayBase", size = Vector3.new(6.3, 0.12, 1.05), cf = L(0, COUNTER_TOP + 0.06, -0.05), color = Palette.SteelDark, parent = interior })
 	for i, x in { -2.0, 0, 2.0 } do
-		local pad = P({ name = "HoldingSlot" .. i, size = Vector3.new(1.85, 0.05, 1.48), cf = L(x, COUNTER_TOP + 0.15, -0.85), color = Palette.CreamLight, parent = interior })
+		local pad = P({ name = "HoldingSlot" .. i, size = Vector3.new(1.94, 0.05, 0.94), cf = L(x, COUNTER_TOP + 0.15, -0.05), color = Palette.CreamLight, parent = interior })
 		pad:SetAttribute("Interact", "HoldingSlot")
 		pad:SetAttribute("HoldingIndex", i)
 		pad:SetAttribute("TruckId", id)
 		pad:SetAttribute("BoardIndex", i)
-		-- 재료가 패드를 가려도 같은 칸을 안정적으로 집도록 위쪽 클릭 영역을 둔다.
-		P({ name = "ClickZone", size = Vector3.new(1.85, 0.75, 1.48), cf = L(x, COUNTER_TOP + 0.53, -0.85), color = Palette.CreamLight, alpha = 1, collide = false, parent = pad })
+		-- 위쪽 투명 클릭 영역은 뒤쪽 재료까지 가로챘다. 보이는 판과 음식 모델만 클릭한다.
 		holdingSlots[i] = pad
 	end
 

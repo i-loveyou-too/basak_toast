@@ -104,6 +104,7 @@ function CookingService:setupTruck(refs)
 	for i, part in refs.holdingSlots do
 		ts.holdingSlots[i] = { index = i, part = part, item = nil, board = { layers = {}, part = part, top = part.CFrame * CFrame.new(0, part.Size.Y / 2, 0), index = i } }
 		part:SetAttribute("Occupied", false)
+		part:SetAttribute("StoredKind", "")
 		ts.boards[i] = ts.holdingSlots[i].board
 	end
 	ts.boards[0] = ts.board
@@ -138,6 +139,7 @@ function CookingService:resetTruck(truckId: string)
 		if tray.item then IS:destroy(tray.item) end
 		tray.item = nil
 		tray.part:SetAttribute("Occupied", false)
+		tray.part:SetAttribute("StoredKind", "")
 	end
 	ts.activeBoard = 0
 	if ts.refs.owner then ts.refs.owner:SetAttribute("SauceReady", false) end
@@ -376,6 +378,7 @@ function CookingService:placeOnHoldingTray(ts, tray, item, player)
 	item.model:PivotTo(tray.part.CFrame * CFrame.new(0, tray.part.Size.Y / 2, 0))
 	self:attachSteam(item, false)
 	tray.part:SetAttribute("Occupied", true)
+	tray.part:SetAttribute("StoredKind", item.kind)
 	Feedback.fx(player, "Place", tray.part.Position)
 end
 
@@ -387,6 +390,7 @@ function CookingService:takeFromHoldingTray(player, tray)
 	if not item then return Feedback.notify(player, "notify.trayEmpty", nil, "info") end
 	tray.item = nil
 	tray.part:SetAttribute("Occupied", false)
+	tray.part:SetAttribute("StoredKind", "")
 	item.holdingSlot = nil
 	IS:hold(player, item)
 	Feedback.fx(player, "Pick")
@@ -544,7 +548,7 @@ H.HoldingSlot = function(self, player, ts, target)
 	local held = IS:getHeld(player)
 	if not held then return self:takeFromHoldingTray(player, tray) end
 	if tray.item then return Feedback.notify(player, "notify.trayFull", nil, "bad") end
-	if not (COOKABLE[held.kind] or held.kind == "Cheese") then
+	if not (COOKABLE[held.kind] or held.kind == "Cheese" or held.kind == "Toast" or held.kind == "WrappedToast") then
 		return Feedback.notify(player, "notify.trayCookableOnly", nil, "bad")
 	end
 	IS:release(player)

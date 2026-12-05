@@ -9,7 +9,8 @@ local Audio = {
 		Default = 0.6,
 		Ambient = 0.35,
 		Music = 0.22,
-		Sizzle = 0.28,
+		Sizzle = 0.16,
+		Burnt = 0.18,
 	},
 
 	Sfx = {
