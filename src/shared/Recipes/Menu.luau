@@ -30,24 +30,37 @@ Menu.Items = {
 		bread = "Basic",
 		layers = { "Bread", "Sauce", "Egg", "Bacon", "Cheese", "Sauce", "Bread" },
 		enabled = false, -- Phase 2에서 해금
+		unlockServed = 5,
 		weight = 1,
 	},
 }
 
 Menu.DisplayOrder = { "BasakEgg", "BasakHamCheese", "BasakBacon" }
 
-function Menu.pickRandom(rng: Random)
+function Menu.applyServedUnlocks(servedCount: number, unlocked: { [string]: boolean }): { string }
+	local newlyUnlocked = {}
+	for _, id in Menu.DisplayOrder do
+		local item = Menu.Items[id]
+		if item.unlockServed and servedCount >= item.unlockServed and not unlocked[id] then
+			unlocked[id] = true
+			table.insert(newlyUnlocked, id)
+		end
+	end
+	return newlyUnlocked
+end
+
+function Menu.pickRandom(rng: Random, unlocked: { [string]: boolean }?)
 	local total = 0
 	for _, id in Menu.DisplayOrder do
 		local item = Menu.Items[id]
-		if item.enabled then
+		if item.enabled or (unlocked and unlocked[id]) then
 			total += item.weight
 		end
 	end
 	local roll = rng:NextNumber() * total
 	for _, id in Menu.DisplayOrder do
 		local item = Menu.Items[id]
-		if item.enabled then
+		if item.enabled or (unlocked and unlocked[id]) then
 			roll -= item.weight
 			if roll <= 0 then
 				return id

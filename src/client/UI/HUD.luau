@@ -23,6 +23,8 @@ local HUD = {}
 local FONT = Enum.Font.FredokaOne
 local refs = {}
 local orders = {}
+local tutorialStep = 1
+local practiceMode = false
 
 local function T(key, args)
 	return Localize.get(locale, key, args)
@@ -206,6 +208,307 @@ function HUD.init()
 	tl.Parent = toasts
 	refs.toasts = toasts
 
+	local tutorial = Instance.new("TextLabel")
+	tutorial.Name = "FirstOrderTutorial"
+	tutorial.AnchorPoint = Vector2.new(0.5, 0)
+	tutorial.Position = UDim2.new(0.5, 0, 0, 110)
+	tutorial.Size = UDim2.new(0, 540, 0, 44)
+	tutorial.BackgroundColor3 = Palette.CreamLight
+	tutorial.BackgroundTransparency = 0.06
+	tutorial.Font = FONT
+	tutorial.TextSize = 18
+	tutorial.TextWrapped = true
+	tutorial.TextColor3 = Palette.ToastBrown
+	tutorial.Visible = false
+	tutorial.Parent = gui
+	corner(tutorial, UDim.new(0, 16))
+	stroke(tutorial)
+	pad(tutorial, 12, 4)
+	refs.tutorial = tutorial
+
+	-- 레시피는 계산대 수첩처럼 언제든 꺼내 보는 보조 화면이다.
+	local recipeButton = Instance.new("TextButton")
+	recipeButton.Name = "RecipeBookButton"
+	recipeButton.AnchorPoint = Vector2.new(1, 0)
+	recipeButton.Position = UDim2.new(1, 0, 0, 48)
+	recipeButton.Size = UDim2.fromOffset(150, 38)
+	recipeButton.BackgroundColor3 = Palette.CreamLight
+	recipeButton.Font = FONT
+	recipeButton.TextSize = 16
+	recipeButton.TextColor3 = Palette.ToastBrown
+	recipeButton.Text = T("ui.recipeBook") .. "  [B]"
+	recipeButton.Parent = safe
+	corner(recipeButton, UDim.new(1, 0))
+	stroke(recipeButton)
+	pad(recipeButton, 12, 0)
+	refs.recipeButton = recipeButton
+
+	local book = Instance.new("Frame")
+	book.Name = "RecipeBook"
+	book.AnchorPoint = Vector2.new(0.5, 0.5)
+	book.Position = UDim2.fromScale(0.5, 0.52)
+	book.Size = UDim2.new(0.84, 0, 0.72, 0)
+	book.BackgroundColor3 = Palette.MilkCream
+	book.Visible = false
+	book.Parent = gui
+	corner(book, UDim.new(0, 22))
+	stroke(book, 0.3)
+	local bookSize = Instance.new("UISizeConstraint")
+	bookSize.MinSize = Vector2.new(480, 390)
+	bookSize.MaxSize = Vector2.new(900, 620)
+	bookSize.Parent = book
+	refs.recipeBook = book
+
+	local header = Instance.new("Frame")
+	header.Name = "Header"
+	header.Size = UDim2.new(1, 0, 0, 62)
+	header.BackgroundColor3 = Palette.ButterYellow
+	header.Parent = book
+	corner(header, UDim.new(0, 22))
+	local title = label(header, T("ui.recipeTitle"), 24)
+	title.Position = UDim2.fromOffset(22, 16)
+	local closeBook = Instance.new("TextButton")
+	closeBook.Name = "Close"
+	closeBook.AnchorPoint = Vector2.new(1, 0.5)
+	closeBook.Position = UDim2.new(1, -14, 0.5, 0)
+	closeBook.Size = UDim2.fromOffset(76, 34)
+	closeBook.BackgroundColor3 = Palette.CreamLight
+	closeBook.Text = T("ui.recipeClose")
+	closeBook.Font = FONT
+	closeBook.TextSize = 15
+	closeBook.TextColor3 = Palette.ToastBrown
+	closeBook.Parent = header
+	corner(closeBook, UDim.new(1, 0))
+	refs.closeBook = closeBook
+
+	local tabs = Instance.new("ScrollingFrame")
+	tabs.Name = "MenuTabs"
+	tabs.Position = UDim2.fromOffset(16, 78)
+	tabs.Size = UDim2.new(0, 190, 1, -96)
+	tabs.BackgroundColor3 = Palette.CreamLight
+	tabs.BorderSizePixel = 0
+	tabs.ScrollBarThickness = 5
+	tabs.CanvasSize = UDim2.new()
+	tabs.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	tabs.Parent = book
+	corner(tabs, UDim.new(0, 14))
+	local tabsLayout = Instance.new("UIListLayout")
+	tabsLayout.Padding = UDim.new(0, 8)
+	tabsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	tabsLayout.Parent = tabs
+	local tabsPad = Instance.new("UIPadding")
+	tabsPad.PaddingTop = UDim.new(0, 10)
+	tabsPad.PaddingLeft = UDim.new(0, 10)
+	tabsPad.PaddingRight = UDim.new(0, 10)
+	tabsPad.PaddingBottom = UDim.new(0, 10)
+	tabsPad.Parent = tabs
+	refs.recipeTabs = tabs
+
+	local detail = Instance.new("Frame")
+	detail.Name = "RecipeDetail"
+	detail.Position = UDim2.new(0, 220, 0, 78)
+	detail.Size = UDim2.new(1, -236, 1, -96)
+	detail.BackgroundColor3 = Palette.CreamLight
+	detail.Parent = book
+	corner(detail, UDim.new(0, 16))
+	refs.recipeDetail = detail
+
+	local recipeName = label(detail, "", 24)
+	recipeName.Position = UDim2.fromOffset(18, 14)
+	recipeName.Size = UDim2.new(1, -136, 0, 34)
+	recipeName.AutomaticSize = Enum.AutomaticSize.None
+	recipeName.TextWrapped = true
+	refs.recipeName = recipeName
+	local recipePrice = label(detail, "", 16, Palette.BrownSoft)
+	recipePrice.Position = UDim2.fromOffset(18, 48)
+	recipePrice.Size = UDim2.new(1, -136, 0, 22)
+	recipePrice.AutomaticSize = Enum.AutomaticSize.None
+	refs.recipePrice = recipePrice
+	local recipeUnlock = label(detail, "", 15, Palette.TomatoRed)
+	recipeUnlock.Position = UDim2.fromOffset(18, 72)
+	recipeUnlock.Size = UDim2.new(1, -136, 0, 38)
+	recipeUnlock.AutomaticSize = Enum.AutomaticSize.None
+	recipeUnlock.TextWrapped = true
+	refs.recipeUnlock = recipeUnlock
+
+	local toastIcon = Instance.new("Frame")
+	toastIcon.Name = "ToastIllustration"
+	toastIcon.AnchorPoint = Vector2.new(1, 0)
+	toastIcon.Position = UDim2.new(1, -18, 0, 12)
+	toastIcon.Size = UDim2.fromOffset(104, 94)
+	toastIcon.BackgroundColor3 = Palette.ButterYellow
+	toastIcon.Parent = detail
+	corner(toastIcon, UDim.new(0, 18))
+	local plate = Instance.new("Frame")
+	plate.AnchorPoint = Vector2.new(0.5, 0.5)
+	plate.Position = UDim2.fromScale(0.5, 0.56)
+	plate.Size = UDim2.fromOffset(74, 58)
+	plate.BackgroundColor3 = Palette.CreamLight
+	plate.Parent = toastIcon
+	corner(plate, UDim.new(0, 18))
+	for i, color in { Palette.ToastBrown, Palette.ButterYellow, Palette.TomatoRed, Palette.SageGreen, Palette.ToastBrown } do
+		local layer = Instance.new("Frame")
+		layer.Size = UDim2.new(0, 50 - (i % 2) * 4, 0, 7)
+		layer.Position = UDim2.new(0.5, 0, 0, 8 + (i - 1) * 8)
+		layer.AnchorPoint = Vector2.new(0.5, 0)
+		layer.BackgroundColor3 = color
+		layer.Parent = plate
+		corner(layer, UDim.new(1, 0))
+	end
+
+	local ingredientsTitle = label(detail, T("ui.recipeIngredients"), 17)
+	ingredientsTitle.Position = UDim2.fromOffset(18, 120)
+	local ingredientsText = label(detail, "", 16, Palette.BrownDeep)
+	ingredientsText.Position = UDim2.fromOffset(22, 150)
+	ingredientsText.Size = UDim2.new(1, -38, 0, 72)
+	ingredientsText.AutomaticSize = Enum.AutomaticSize.None
+	ingredientsText.TextXAlignment = Enum.TextXAlignment.Left
+	ingredientsText.TextYAlignment = Enum.TextYAlignment.Top
+	refs.recipeIngredients = ingredientsText
+
+	local stepsTitle = label(detail, T("ui.recipeSteps"), 17)
+	stepsTitle.Position = UDim2.fromOffset(18, 236)
+	local stepsText = label(detail, "", 15, Palette.BrownDeep)
+	stepsText.Position = UDim2.fromOffset(22, 265)
+	stepsText.Size = UDim2.new(1, -38, 0, 86)
+	stepsText.AutomaticSize = Enum.AutomaticSize.None
+	stepsText.TextXAlignment = Enum.TextXAlignment.Left
+	stepsText.TextYAlignment = Enum.TextYAlignment.Top
+	refs.recipeSteps = stepsText
+
+	local practice = Instance.new("TextButton")
+	practice.Name = "Practice"
+	practice.AnchorPoint = Vector2.new(1, 1)
+	practice.Position = UDim2.new(1, -16, 1, -14)
+	practice.Size = UDim2.fromOffset(210, 42)
+	practice.BackgroundColor3 = Palette.ButterYellow
+	practice.Text = T("ui.recipePractice")
+	practice.Font = FONT
+	practice.TextSize = 16
+	practice.TextColor3 = Palette.ToastBrown
+	practice.Parent = detail
+	corner(practice, UDim.new(1, 0))
+	stroke(practice)
+	refs.recipePractice = practice
+	if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
+		book.Size = UDim2.new(1, -20, 1, -90)
+		bookSize.MinSize = Vector2.new(320, 430)
+		bookSize.MaxSize = Vector2.new(900, 900)
+		recipeButton.Size = UDim2.fromOffset(132, 44)
+		recipeButton.TextSize = 14
+		tabs.Size = UDim2.new(0, 108, 1, -96)
+		detail.Position = UDim2.new(0, 126, 0, 78)
+		detail.Size = UDim2.new(1, -140, 1, -96)
+		toastIcon.Size = UDim2.fromOffset(76, 72)
+		recipeName.Size = UDim2.new(1, -100, 0, 34)
+		recipeName.AutomaticSize = Enum.AutomaticSize.None
+		recipeName.TextSize = 19
+		recipeName.TextWrapped = true
+		recipePrice.Size = UDim2.new(1, -100, 0, 22)
+	recipePrice.AutomaticSize = Enum.AutomaticSize.None
+		recipeUnlock.Size = UDim2.new(1, -100, 0, 38)
+		recipeUnlock.AutomaticSize = Enum.AutomaticSize.None
+		recipeUnlock.TextWrapped = true
+		ingredientsText.TextSize = 13
+		stepsText.TextSize = 13
+		practice.Size = UDim2.fromOffset(176, 42)
+		practice.TextSize = 14
+	end
+
+	local selectedRecipe = "BasakEgg"
+	local function unlockedMenuIds()
+		local result = {}
+		for id in string.gmatch(player:GetAttribute("UnlockedMenus") or "BasakEgg,BasakHamCheese", "[^,]+") do
+			result[id] = true
+		end
+		return result
+	end
+	local function renderRecipe(menuId: string)
+		selectedRecipe = menuId
+		local recipe = Menu.Items[menuId]
+		if not recipe then return end
+		refs.recipeName.Text = T(recipe.nameKey)
+		refs.recipePrice.Text = Localize.money(recipe.price)
+		local unlocked = unlockedMenuIds()[menuId] == true
+		if unlocked then
+			refs.recipeUnlock.Text = T("ui.recipeUnlocked")
+			refs.recipeUnlock.TextColor3 = Palette.SageGreen
+		else
+			refs.recipeUnlock.Text = T("ui.recipeLocked") .. "  ·  " .. T("ui.recipeUnlockAt", { count = recipe.unlockServed or 0 })
+			refs.recipeUnlock.TextColor3 = Palette.TomatoRed
+		end
+		local counts = {}
+		for _, layer in recipe.layers do counts[layer] = (counts[layer] or 0) + 1 end
+		local ingredientLines = {}
+		for _, ingredient in { "Bread", "Egg", "Ham", "Bacon", "Cheese", "Sauce" } do
+			if counts[ingredient] then
+				table.insert(ingredientLines, "• " .. T("item." .. ingredient) .. "  × " .. tostring(counts[ingredient]))
+			end
+		end
+		refs.recipeIngredients.Text = table.concat(ingredientLines, "     ")
+		local lines = {}
+		for i = 1, 6 do table.insert(lines, tostring(i) .. ". " .. T("ui.recipeStep" .. i)) end
+		refs.recipeSteps.Text = table.concat(lines, "\n")
+		refs.recipePractice.Visible = unlocked
+		refs.recipePractice.Active = unlocked and player:GetAttribute("InKitchen") == true
+		for _, tab in tabs:GetChildren() do
+			if tab:IsA("TextButton") then
+				tab.BackgroundColor3 = tab:GetAttribute("MenuId") == menuId and Palette.ButterYellow or Palette.CreamLight
+			end
+		end
+	end
+	for order, menuId in Menu.DisplayOrder do
+		local recipe = Menu.Items[menuId]
+		local tab = Instance.new("TextButton")
+		tab.Name = menuId
+		tab.LayoutOrder = order
+		tab.Size = UDim2.new(1, 0, 0, 52)
+		tab.BackgroundColor3 = Palette.CreamLight
+		tab.Text = T(recipe.nameKey)
+		tab.Font = FONT
+		tab.TextSize = 15
+		tab.TextColor3 = Palette.ToastBrown
+		tab.TextWrapped = true
+		tab.Parent = tabs
+		tab:SetAttribute("MenuId", menuId)
+		corner(tab, UDim.new(0, 12))
+		tab.Activated:Connect(function() renderRecipe(menuId) end)
+	end
+	refs.recipeButton.Activated:Connect(function()
+		book.Visible = not book.Visible
+		player:SetAttribute("RecipeBookOpen", book.Visible)
+	end)
+	closeBook.Activated:Connect(function()
+		book.Visible = false
+		player:SetAttribute("RecipeBookOpen", false)
+	end)
+	practice.Activated:Connect(function()
+		if player:GetAttribute("InKitchen") ~= true then
+			HUD.notify(T("ui.recipePracticeNeedsKitchen"), "bad")
+			return
+		end
+		practiceMode = true
+		tutorialStep = 3
+		book.Visible = false
+		player:SetAttribute("RecipeBookOpen", false)
+		HUD.refreshKitchen()
+		HUD.notify(T("ui.recipePracticeStarted"), "good")
+	end)
+	player:GetAttributeChangedSignal("UnlockedMenus"):Connect(function()
+		renderRecipe(selectedRecipe)
+	end)
+	renderRecipe(selectedRecipe)
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if processed then return end
+		if input.KeyCode == Enum.KeyCode.B then
+			book.Visible = not book.Visible
+			player:SetAttribute("RecipeBookOpen", book.Visible)
+		elseif input.KeyCode == Enum.KeyCode.Escape and book.Visible then
+			book.Visible = false
+			player:SetAttribute("RecipeBookOpen", false)
+		end
+	end)
+
 	-- 주방 나가기 버튼 (모바일에서도 누를 수 있게)
 	local exit = Instance.new("TextButton")
 	exit.Name = "Exit"
@@ -282,10 +585,34 @@ function HUD.refreshKitchen()
 	refs.crosshair.Visible = inKitchen
 	refs.exit.Visible = inKitchen
 	refs.orderList.Visible = inKitchen or #orders > 0
+	refs.tutorial.Visible = inKitchen and tutorialStep <= 6
+	refs.tutorial.Text = T("tutorial." .. tostring(math.clamp(tutorialStep, 1, 6)))
 	if not inKitchen then
 		HUD.setHint(nil)
 	end
 	HUD.refreshHeld()
+end
+
+function HUD.tutorialAction(kind: string, held: string, target: Instance?)
+	if tutorialStep == 1 and kind == "Window" and target and target:GetAttribute("Open") == false then
+		tutorialStep = 2
+	elseif tutorialStep == 2 and kind == "Customer" and target and target:GetAttribute("State") == "Ordering" then
+		tutorialStep = 3
+	elseif tutorialStep == 3 and kind == "Item" and target and target:GetAttribute("Flipped") == true then
+		tutorialStep = 4
+	elseif tutorialStep == 4 and kind == "Board" and held == "Bread" then
+		tutorialStep = 5
+	elseif tutorialStep == 5 and kind == "WrapStation" and held == "Toast" then
+		tutorialStep = practiceMode and 7 or 6
+	elseif tutorialStep == 6 and kind == "Customer" and held == "WrappedToast" and target and target:GetAttribute("State") == "Waiting" then
+		tutorialStep = 7
+	end
+	refs.tutorial.Visible = player:GetAttribute("InKitchen") == true and tutorialStep <= 6
+	if tutorialStep <= 6 then refs.tutorial.Text = T("tutorial." .. tostring(tutorialStep)) end
+	if tutorialStep == 7 and practiceMode then
+		practiceMode = false
+		HUD.notify(T("ui.recipePracticeDone"), "good")
+	end
 end
 
 function HUD.refreshStatus()

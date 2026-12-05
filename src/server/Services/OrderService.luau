@@ -8,6 +8,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Menu = require(Shared.Recipes.Menu)
 local Cooking = require(Shared.Config.Cooking)
 local Net = require(Shared.Constants.Net)
+local Localize = require(Shared.Localization.Localize)
 
 local OrderService = {}
 
@@ -216,6 +217,14 @@ function OrderService:serve(player: Player, ticket, toast)
 
 	self.S.EconomyService:earnSale(player, pay, tip)
 	local data = self.S.PlayerDataService:get(player)
+	local served = data and data.stats and data.stats.served or 0
+	local unlockedMenus = data and data.unlocks and data.unlocks.menus
+	if unlockedMenus then
+		for _, menuId in Menu.applyServedUnlocks(served, unlockedMenus) do
+			self.S.PlayerDataService:markDirty(player)
+			Net.get("Notify"):FireClient(player, "notify.menuUnlocked", { menu = Localize.get(player.LocaleId, Menu.Items[menuId].nameKey) }, "good")
+		end
+	end
 	if data and quality >= 0.95 then
 		data.stats.perfectToasts += 1
 	end

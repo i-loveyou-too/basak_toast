@@ -162,6 +162,12 @@ function PlayerDataService:publish(player: Player)
 	end
 	player:SetAttribute("Cash", data.cash)
 	player:SetAttribute("LoanRemaining", math.max(0, data.loan.principal - data.loan.repaid))
+	local unlocked = {}
+	for menuId, isUnlocked in data.unlocks.menus do
+		if isUnlocked then table.insert(unlocked, menuId) end
+	end
+	table.sort(unlocked)
+	player:SetAttribute("UnlockedMenus", table.concat(unlocked, ","))
 end
 
 function PlayerDataService:save(player: Player)

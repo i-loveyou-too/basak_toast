@@ -207,6 +207,7 @@ function CustomerService:spawn(truckId: string)
 	end
 	self.nextId += 1
 	local model = buildCustomer()
+	local profile = self.S.PlayerDataService:get(owner)
 	local c = {
 		id = self.nextId,
 		truckId = truckId,
@@ -214,7 +215,7 @@ function CustomerService:spawn(truckId: string)
 		model = model,
 		state = "Walking",
 		spot = spot,
-		menuId = Menu.pickRandom(rng),
+		menuId = Menu.pickRandom(rng, profile and profile.unlocks and profile.unlocks.menus or nil),
 	}
 	store.spots[spot] = c
 	self.byId[c.id] = c

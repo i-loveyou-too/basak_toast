@@ -16,6 +16,7 @@ local ViewModelController = {}
 
 local SKIN = Color3.fromHex("F3D3B8")
 local SLEEVE = Palette.ButterYellow
+local GLOVE = Color3.fromHex("DDF4F2")
 
 local vm: Model
 local rightHand: Model
@@ -46,6 +47,10 @@ local function buildHand(name: string, withSpatula: boolean)
 	Shapes.part(vmPart({ shape = "Cylinder", name = "Sleeve", size = Vector3.new(1.5, 0.75, 0.75), cf = CFrame.new(0, 0, 0.85) * Shapes.Z_AXIS, color = SLEEVE, parent = m }))
 	Shapes.part(vmPart({ shape = "Cylinder", name = "Cuff", size = Vector3.new(0.18, 0.8, 0.8), cf = CFrame.new(0, 0, 0.12) * Shapes.Z_AXIS, color = Palette.CreamLight, parent = m }))
 	Shapes.ball(vmPart({ name = "Palm", size = Vector3.one * 0.72, cf = CFrame.new(0, 0, -0.25), color = SKIN, parent = m }))
+	if name == "Left" then
+		-- 왼손에만 반투명 비닐장갑을 씌운다. 오른손은 맨손으로 도구를 잡는다.
+		Shapes.ball(vmPart({ name = "ClearGlove", size = Vector3.one * 0.77, cf = CFrame.new(0, 0, -0.25), color = GLOVE, alpha = 0.48, parent = m }))
+	end
 	Shapes.ball(vmPart({ name = "Thumb", size = Vector3.one * 0.32, cf = CFrame.new(name == "Right" and -0.3 or 0.3, 0.12, -0.38), color = SKIN, parent = m }))
 	if withSpatula then
 		Shapes.part(vmPart({ shape = "Cylinder", name = "SpatulaHandle", size = Vector3.new(0.9, 0.16, 0.16), cf = CFrame.new(0, 0.05, -0.6) * Shapes.Z_AXIS, color = Palette.ToastBrown, parent = m }))
@@ -105,6 +110,9 @@ function ViewModelController.init()
 	rightHand.Parent = vm
 	leftHand = buildHand("Left", false)
 	leftHand.Parent = vm
+	-- 1인칭 화면 아래에 보이는 앞치마 앞판. 의상색은 Palette에서 관리해 추후 선택형으로 확장 가능.
+	local apron = Shapes.roundedSlab(vmPart({ name = "ApronBib", size = Vector3.new(1.65, 0.08, 1.15), radius = 0.18, cf = CFrame.new(0, -1.72, -2.05) * CFrame.Angles(math.rad(8), 0, 0), color = Palette.ButterYellow, parent = vm }))
+	Shapes.roundedSlab(vmPart({ name = "ApronPocket", size = Vector3.new(0.6, 0.04, 0.27), radius = 0.06, cf = CFrame.new(0, -1.78, -2.62), color = Palette.CreamLight, parent = vm }))
 
 	player:GetAttributeChangedSignal("HeldVersion"):Connect(function()
 		task.defer(rebuildHeld)

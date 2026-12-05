@@ -209,8 +209,10 @@ function CookingService:applyVisual(item)
 			local set = math.clamp(cook.a / Cooking.EggSetTime, 0, 1)
 			Shapes.setColor(up, Cooking.Colors.Egg.liquid:Lerp(Cooking.Colors.Egg.raw, set))
 			Shapes.forEachPart(up, function(p)
-				p.Transparency = 0.3 * (1 - set)
-				p.Reflectance = 0.15 * (1 - set)
+				if not p:GetAttribute("KeepColor") then
+					p.Transparency = 0.3 * (1 - set)
+					p.Reflectance = 0.15 * (1 - set)
+				end
 			end)
 		else
 			Shapes.setColor(up, Doneness.color(kind, cook[upSide], pUp))

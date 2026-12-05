@@ -110,6 +110,13 @@ local seen = {}
 for _ = 1, 300 do seen[Menu.pickRandom(rng)] = true end
 check("menu picks enabled only", seen.BasakBacon == nil)
 check("menu picks both enabled", seen.BasakEgg and seen.BasakHamCheese)
+local unlockedMenus = { BasakEgg = true, BasakHamCheese = true }
+local newlyUnlocked = Menu.applyServedUnlocks(5, unlockedMenus)
+check("bacon unlock at five sales", #newlyUnlocked == 1 and newlyUnlocked[1] == "BasakBacon" and unlockedMenus.BasakBacon)
+check("unlock is one time", #Menu.applyServedUnlocks(6, unlockedMenus) == 0)
+local unlockedSeen = {}
+for _ = 1, 300 do unlockedSeen[Menu.pickRandom(rng, unlockedMenus)] = true end
+check("unlocked menu enters orders", unlockedSeen.BasakBacon == true)
 for id, item in Menu.Items do
 	check("menu " .. id .. " bread ends", item.layers[1] == "Bread" and item.layers[#item.layers] == "Bread")
 	check("menu " .. id .. " name key", Strings.ko[item.nameKey] ~= nil)

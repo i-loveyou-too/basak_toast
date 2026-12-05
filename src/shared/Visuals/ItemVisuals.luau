@@ -80,7 +80,29 @@ builders.Bread = function()
 end
 
 builders.Egg = function()
-	return twoSidedSlab("Egg", Vector3.new(1.36, Cooking.LayerHeight.Egg, 1.36), 0.16)
+	local model = twoSidedSlab("Egg", Vector3.new(1.36, Cooking.LayerHeight.Egg, 1.36), 0.16)
+	local top = model:FindFirstChild("Up")
+	if top then
+		-- 옥수수 토핑은 익는 색이 변하는 계란 표면과 분리해 낱알 형태를 유지한다.
+		for _, position in {
+			Vector3.new(-0.38, 0, -0.35), Vector3.new(0.02, 0, -0.39), Vector3.new(0.36, 0, -0.27),
+			Vector3.new(-0.18, 0, -0.03), Vector3.new(0.28, 0, 0.06), Vector3.new(-0.38, 0, 0.28),
+			Vector3.new(0.02, 0, 0.32), Vector3.new(0.37, 0, 0.35), Vector3.new(-0.03, 0, -0.02),
+		} do
+			local kernel = Shapes.ball(spec({
+				name = "CornKernel",
+				size = Vector3.new(0.16, 0.09, 0.13),
+				cf = CFrame.new(position.X, Cooking.LayerHeight.Egg + 0.015, position.Z),
+				color = Palette.ButterDeep,
+				collide = false,
+				query = false,
+				shadow = false,
+				parent = top,
+			}))
+			kernel:SetAttribute("KeepColor", true)
+		end
+	end
+	return model
 end
 
 builders.Ham = function()

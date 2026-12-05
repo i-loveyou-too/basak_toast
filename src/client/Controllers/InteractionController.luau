@@ -172,6 +172,9 @@ local function send(target: Instance?)
 		return
 	end
 	lastSend = t
+	if deps.HUD.tutorialAction then
+		deps.HUD.tutorialAction(target:GetAttribute("Interact") or "", player:GetAttribute("Held") or "", target)
+	end
 	Net.get("Interact"):FireServer(target)
 	if deps.ViewModel then
 		deps.ViewModel.poke()
