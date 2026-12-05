@@ -2,6 +2,7 @@
 -- 가벼운 화면 피드백: 완벽한 굽기/탐 표시를 재료 위에 띄운다. 과한 입자 효과는 쓰지 않는다.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
 local LocalizationService = game:GetService("LocalizationService")
 local TweenService = game:GetService("TweenService")
 
@@ -9,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
 local Localize = require(Shared.Localization.Localize)
 local Net = require(Shared.Constants.Net)
+local player = Players.LocalPlayer
 
 local function locale() return player:GetAttribute("Language") or "ko" end
 

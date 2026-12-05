@@ -154,7 +154,7 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 			table.insert(lines, Localize.get("ko", item.nameKey) .. "  " .. Localize.money(item.price))
 		end
 	end
-	Shapes.label(menuBoard, Enum.NormalId.Back, "MENU\n" .. table.concat(lines, "\n"), Palette.ToastBrown, { ppu = 50, padding = 0.08, font = Enum.Font.GothamBold })
+	Shapes.label(menuBoard, Enum.NormalId.Back, "메뉴\n" .. table.concat(lines, "\n"), Palette.ToastBrown, { ppu = 50, padding = 0.08, font = Enum.Font.GothamBold })
 
 	---------------------------------------------------------------- 롤업 셔터 (영업창 개폐, GDD 6.1)
 	local shutterClosedSize = Vector3.new(11.0, 3.2, 0.12)
@@ -162,7 +162,7 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 	local shutter = P({ name = "Shutter", size = shutterClosedSize, cf = L(0, 5.8, 4.6), color = Palette.ButterYellow })
 	shutter:SetAttribute("Interact", "Window")
 	shutter:SetAttribute("TruckId", id)
-	local shutterGui = Shapes.label(shutter, Enum.NormalId.Back, "준비 중  ·  CLOSED", Palette.ToastBrown, { ppu = 30, padding = 0.25, name = "ClosedLabel" })
+	local shutterGui = Shapes.label(shutter, Enum.NormalId.Back, "준비 중", Palette.ToastBrown, { ppu = 30, padding = 0.25, name = "ClosedLabel" })
 
 	---------------------------------------------------------------- 실내: 조리대
 	-- 앞 조리대 (영업창 아래, 철판 포함)

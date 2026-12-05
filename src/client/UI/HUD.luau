@@ -246,7 +246,7 @@ function HUD.init()
 	settingsPanel.Name = "CameraSettings"
 	settingsPanel.AnchorPoint = Vector2.new(1, 0)
 	settingsPanel.Position = UDim2.new(1, 0, 0, 134)
-	settingsPanel.Size = UDim2.fromOffset(230, 195)
+	settingsPanel.Size = UDim2.fromOffset(230, 242)
 	settingsPanel.BackgroundColor3 = Palette.MilkCream
 	settingsPanel.Visible = false
 	settingsPanel.Parent = safe
@@ -270,6 +270,7 @@ function HUD.init()
 	local invertXButton = settingRow("InvertX", 55)
 	local invertYButton = settingRow("InvertY", 102)
 	local restartButton = settingRow("RestartTutorial", 149)
+	local languageButton = settingRow("Language", 196)
 	restartButton.Text = T("ui.restartTutorial")
 	restartButton.Activated:Connect(function()
 		CoachPanel.restartTutorial()
@@ -278,10 +279,32 @@ function HUD.init()
 	end)
 	local levels = { 0.5, 0.75, 1, 1.25, 1.5, 2 }
 	local function refreshSettings()
+		languageButton.Text = T("ui.language") .. "  " .. (locale() == "ko" and "한국어" or "English")
 		sensitivityButton.Text = T("ui.cameraSensitivity", { value = tostring(player:GetAttribute("CameraSensitivity") or 1) })
 		invertXButton.Text = T("ui.cameraInvertX") .. "  " .. T(player:GetAttribute("CameraInvertX") and "ui.on" or "ui.off")
 		invertYButton.Text = T("ui.cameraInvertY") .. "  " .. T(player:GetAttribute("CameraInvertY") and "ui.on" or "ui.off")
 	end
+	languageButton.Activated:Connect(function()
+		Net.get("Language"):FireServer(locale() == "ko" and "en" or "ko")
+	end)
+	player:GetAttributeChangedSignal("Language"):Connect(function()
+		refreshSettings()
+		refs.recipeButton.Text = T("ui.recipeBook") .. "  [B]"
+		settingsButton.Text = T("ui.cameraSettings")
+		restartButton.Text = T("ui.restartTutorial")
+		if refs.enter then refs.enter.Text = T("ui.goKitchen") end
+		if refs.exit then refs.exit.Text = T("ui.exit") end
+		if refs.help then refs.help.Text = T("ui.help") end
+		if refs.controls then refs.controls.Text = T("ui.controls") end
+		if refs.closeBook then refs.closeBook.Text = T("ui.recipeClose") end
+		if refs.recipeTitle then refs.recipeTitle.Text = T("ui.recipeTitle") end
+		if refs.recipeIngredientsTitle then refs.recipeIngredientsTitle.Text = T("ui.recipeIngredients") end
+		if refs.recipeStepsTitle then refs.recipeStepsTitle.Text = T("ui.recipeSteps") end
+		HUD.refreshHeld()
+		HUD.refreshStatus()
+		HUD.refreshKitchen()
+		HUD.setOrders(orders)
+	end)
 	sensitivityButton.Activated:Connect(function()
 		local current = player:GetAttribute("CameraSensitivity") or 1
 		for i, value in levels do
@@ -327,6 +350,7 @@ function HUD.init()
 	header.Parent = book
 	corner(header, UDim.new(0, 22))
 	local title = label(header, T("ui.recipeTitle"), 24)
+	refs.recipeTitle = title
 	title.Position = UDim2.fromOffset(22, 16)
 	local closeBook = Instance.new("TextButton")
 	closeBook.Name = "Close"
@@ -418,6 +442,7 @@ function HUD.init()
 	end
 
 	local ingredientsTitle = label(detail, T("ui.recipeIngredients"), 17)
+	refs.recipeIngredientsTitle = ingredientsTitle
 	ingredientsTitle.Position = UDim2.fromOffset(18, 120)
 	local ingredientsText = label(detail, "", 16, Palette.BrownDeep)
 	ingredientsText.Position = UDim2.fromOffset(22, 150)
@@ -428,6 +453,7 @@ function HUD.init()
 	refs.recipeIngredients = ingredientsText
 
 	local stepsTitle = label(detail, T("ui.recipeSteps"), 17)
+	refs.recipeStepsTitle = stepsTitle
 	stepsTitle.Position = UDim2.fromOffset(18, 236)
 	local stepsText = label(detail, "", 15, Palette.BrownDeep)
 	stepsText.Position = UDim2.fromOffset(22, 265)
@@ -547,6 +573,13 @@ function HUD.init()
 		renderRecipe(selectedRecipe)
 	end)
 	renderRecipe(selectedRecipe)
+	player:GetAttributeChangedSignal("Language"):Connect(function()
+		for _, tab in tabs:GetChildren() do
+			local item = Menu.Items[tab.Name]
+			if item and tab:IsA("TextButton") then tab.Text = T(item.nameKey) end
+		end
+		renderRecipe(selectedRecipe)
+	end)
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if processed then return end
 		if input.KeyCode == Enum.KeyCode.B then

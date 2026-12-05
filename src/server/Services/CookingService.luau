@@ -442,7 +442,7 @@ H.PitcherHome = function(self, player, ts)
 		return Feedback.notify(player, "notify.handsFull", nil, "bad")
 	end
 	if ts.pitcherOut then
-		return
+		return Feedback.notify(player, "notify.pitcherAlreadyHeld", nil, "info")
 	end
 	ts.pitcherOut = true
 	self:updateRack(ts)
@@ -463,7 +463,7 @@ H.MoldRack = function(self, player, ts)
 		return Feedback.notify(player, "notify.handsFull", nil, "bad")
 	end
 	if ts.molds <= 0 then
-		return
+		return Feedback.notify(player, "notify.noMoldsOnRack", nil, "info")
 	end
 	ts.molds -= 1
 	self:updateRack(ts)
@@ -633,7 +633,7 @@ H.Board = function(self, player, ts)
 		return self:pushLayer(ts, held, player)
 	end
 	if #layers == 0 then
-		return
+		return Feedback.notify(player, "notify.boardEmpty", nil, "info")
 	end
 	if self:boardComplete(ts) then
 		return self:takeToast(player, ts)
@@ -683,7 +683,7 @@ H.WrapStation = function(self, player, ts)
 		return Feedback.notify(player, "notify.needToast", nil, "bad")
 	end
 	if ts.wrapBusy then
-		return
+		return Feedback.notify(player, "notify.wrapBusy", nil, "info")
 	end
 	ts.wrapBusy = true
 	IS:setBusy(player, true)

@@ -411,6 +411,7 @@ function CoachPanel.init(gui: ScreenGui)
 		render()
 	end)
 	player:GetAttributeChangedSignal("CoachEnabled"):Connect(render)
+	player:GetAttributeChangedSignal("Language"):Connect(render)
 	maybeShowWelcome()
 
 	UserInputService.InputBegan:Connect(function(input, processed)
