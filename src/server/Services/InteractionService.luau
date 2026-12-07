@@ -78,7 +78,7 @@ function InteractionService:onInteract(player: Player, target, mode)
 	if not ts then
 		return
 	end
-	if player:GetAttribute("SauceReady") == true and kind ~= "Board" and kind ~= "HoldingSlot" and kind ~= "SauceBottle" then
+	if player:GetAttribute("SauceReady") == true and kind ~= "Board" and kind ~= "HoldingSlot" and kind ~= "SauceBottle" and kind ~= "Window" then
 		return Feedback.notify(player, "notify.sauceChooseBoard", nil, "info")
 	end
 	if mode == "flip" then

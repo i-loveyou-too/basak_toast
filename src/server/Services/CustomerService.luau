@@ -9,6 +9,7 @@ local Cooking = require(Shared.Config.Cooking)
 local Palette = require(Shared.Config.Palette)
 local Menu = require(Shared.Recipes.Menu)
 local Shapes = require(Shared.Visuals.Shapes)
+local Net = require(Shared.Constants.Net)
 local Localize = require(Shared.Localization.Localize)
 local Feedback = require(script.Parent.Parent.Util.Feedback)
 local Anim = require(script.Parent.Parent.Util.Anim)
@@ -180,27 +181,15 @@ end
 
 function CustomerService:toggleOpen(player: Player, ts)
 	local open = not self:isOpen(ts.id)
-	if not open then
-		for _, customer in self.byId do
-			if customer.truckId == ts.id and customer.state ~= "Leaving" then
-				return Feedback.notify(player, "notify.closeAfterCustomers", nil, "info")
-			end
-		end
-	end
-	self:setOpen(ts.id, open)
 	if open then
+		self:setOpen(ts.id, true)
 		self.S.EconomyService:beginShift(player)
 		Feedback.notify(player, "notify.storeOpened", nil, "good")
 	else
-		local summary = self.S.EconomyService:closeShift(player)
-		Feedback.notify(player, "notify.storeClosed", nil, "info")
+		local summary = self:clearTruck(ts.id)
+		self.S.OrderService:clearOwner(player.UserId)
 		if summary then
-			Feedback.notify(player, "notify.shiftSummary", {
-				revenue = Localize.money(summary.revenue),
-				tips = Localize.money(summary.tips),
-				ingredients = Localize.money(summary.ingredients),
-				net = Localize.money(summary.net),
-			}, "good")
+			Net.get("ShiftSummary"):FireClient(player, summary)
 		end
 	end
 	Feedback.fx(player, "UIClick")
@@ -362,10 +351,11 @@ function CustomerService:clearTruck(truckId: string)
 			self.byId[id] = nil
 		end
 	end
-	if store and store.open and refs and refs.owner then
-		self.S.EconomyService:closeShift(refs.owner)
-	end
+	local wasOpen = store and store.open
 	self:setOpen(truckId, false)
+	if wasOpen and refs and refs.owner then
+		return self.S.EconomyService:closeShift(refs.owner)
+	end
 end
 
 function CustomerService:tick()

@@ -52,6 +52,7 @@ end
 
 local function uiBlocked(): boolean
 	return player:GetAttribute("RecipeBookOpen") == true or player:GetAttribute("CameraSettingsOpen") == true
+		or player:GetAttribute("ProgressionOpen") == true
 end
 
 local function updatePrompts(inKitchen: boolean)

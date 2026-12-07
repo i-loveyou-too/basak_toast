@@ -138,6 +138,7 @@ function CoachService:snapshot(player: Player, refs)
 		snap.tray[i] = { index = i, item = assembled and { id = assembled.id, kind = assembled.kind, burnt = false } or (it and { id = it.id, kind = it.kind, burnt = burnt(it) } or nil) }
 	end
 	for i, slot in ts.slots do
+		if not slot.enabled then continue end
 		local entry = { index = i, butter = ts.butter, moldId = slot.mold and slot.mold.id or nil }
 		local it = slot.item
 		if it and it.cook then

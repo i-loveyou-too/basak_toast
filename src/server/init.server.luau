@@ -15,6 +15,7 @@ Net.setup()
 local S = {
 	PlayerDataService = require(Services.PlayerDataService),
 	EconomyService = require(Services.EconomyService),
+	EquipmentService = require(Services.EquipmentService),
 	ItemService = require(Services.ItemService),
 	PlotService = require(Services.PlotService),
 	OrderService = require(Services.OrderService),
@@ -32,6 +33,7 @@ local ORDER = {
 	"OrderService",
 	"CookingService",
 	"CustomerService",
+	"EquipmentService",
 	"InteractionService",
 	"CoachService",
 }

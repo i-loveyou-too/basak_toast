@@ -9,6 +9,7 @@ local Shapes = require(Shared.Visuals.Shapes)
 local ItemVisuals = require(Shared.Visuals.ItemVisuals)
 local Palette = require(Shared.Config.Palette)
 local Cooking = require(Shared.Config.Cooking)
+local Equipment = require(Shared.Config.Equipment)
 local Menu = require(Shared.Recipes.Menu)
 local Localize = require(Shared.Localization.Localize)
 
@@ -207,37 +208,37 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 
 	---------------------------------------------------------------- 철판 (3x2 슬롯)
 	local griddle = folder("Griddle", interior)
-	P({ name = "GriddleBody", size = Vector3.new(6.4, 0.35, 3.4), cf = L(0, COUNTER_TOP + 0.175, 2.3), color = Palette.SteelDark, parent = griddle })
-	P({ name = "GriddlePlate", size = Vector3.new(6.2, 0.04, 3.2), cf = L(0, GRIDDLE_TOP - 0.02, 2.3), color = Palette.GriddleTop, reflect = 0.06, parent = griddle })
-	P({ name = "Backsplash", size = Vector3.new(6.4, 0.35, 0.1), cf = L(0, GRIDDLE_TOP + 0.15, 4.0), color = Palette.Steel, parent = griddle })
+	local griddleBody = P({ name = "GriddleBody", size = Vector3.new(6.4, 0.35, 3.4), cf = L(0, COUNTER_TOP + 0.175, 2.3), color = Palette.SteelDark, parent = griddle })
+	local griddlePlate = P({ name = "GriddlePlate", size = Vector3.new(6.2, 0.04, 3.2), cf = L(0, GRIDDLE_TOP - 0.02, 2.3), color = Palette.GriddleTop, reflect = 0.06, parent = griddle })
+	local backsplash = P({ name = "Backsplash", size = Vector3.new(6.4, 0.35, 0.1), cf = L(0, GRIDDLE_TOP + 0.15, 4.0), color = Palette.Steel, parent = griddle })
 	for i = -1, 1 do
 		Shapes.cylinderZ({ name = "Knob", length = 0.2, diameter = 0.28, cf = L(i * 1.6, COUNTER_TOP + 0.17, 0.55), color = Palette.ButterYellow, parent = griddle })
 	end
 	local slots = {}
-	local index = 0
-	for _, z in { 1.45, 3.15 } do
-		for _, x in { -2.0, 0, 2.0 } do
-			index += 1
-			local slot = P({
-				name = "Slot" .. index,
-				size = Vector3.new(1.85, 0.02, 1.62),
-				cf = L(x, GRIDDLE_TOP + 0.01, z),
-				color = Color3.fromHex("575250"),
-				reflect = 0.05,
-				collide = false,
-				parent = griddle,
-			})
-			slot:SetAttribute("Interact", "GriddleSlot")
-			slot:SetAttribute("SlotIndex", index)
-			slot:SetAttribute("TruckId", id)
-			slots[index] = slot
-		end
+	for i = 1, Equipment.Items.Griddle.capacity do
+		-- 7번은 앞줄, 8번은 뒷줄의 확장 슬롯이다.
+		local backRow = (i >= 4 and i <= 6) or i == 8
+		local slot = P({
+			name = "Slot" .. i,
+			size = Vector3.new(1.85, 0.02, 1.62),
+			cf = L(((i - 1) % 3 - 1) * 2, GRIDDLE_TOP + 0.01, backRow and 3.15 or 1.45),
+			color = Color3.fromHex("575250"),
+			reflect = 0.05,
+			collide = false,
+			alpha = i > Equipment.Items.Griddle.starter and 1 or 0,
+			query = i <= Equipment.Items.Griddle.starter,
+			parent = griddle,
+		})
+		slot:SetAttribute("Interact", "GriddleSlot")
+		slot:SetAttribute("SlotIndex", i)
+		slot:SetAttribute("TruckId", id)
+		slots[i] = slot
 	end
 	-- 철판 앞쪽 선반: 카메라 바로 아래에 있던 트레이를 철판 쪽으로 밀어
 	-- 클릭 가능한 윗면 전체가 화면에 들어오게 한다.
 	local holdingSlots = {}
-	P({ name = "HoldingTrayShelf", size = Vector3.new(6.5, 0.16, 1.25), cf = L(0, COUNTER_TOP - 0.11, -0.05), color = Palette.WoodDark, parent = interior })
-	P({ name = "HoldingTrayBase", size = Vector3.new(6.3, 0.12, 1.05), cf = L(0, COUNTER_TOP + 0.06, -0.05), color = Palette.SteelDark, parent = interior })
+	local trayShelf = P({ name = "HoldingTrayShelf", size = Vector3.new(6.5, 0.16, 1.25), cf = L(0, COUNTER_TOP - 0.11, -0.05), color = Palette.WoodDark, parent = interior })
+	local trayBase = P({ name = "HoldingTrayBase", size = Vector3.new(6.3, 0.12, 1.05), cf = L(0, COUNTER_TOP + 0.06, -0.05), color = Palette.SteelDark, parent = interior })
 	for i, x in { -2.0, 0, 2.0 } do
 		local pad = P({ name = "HoldingSlot" .. i, size = Vector3.new(1.94, 0.05, 0.94), cf = L(x, COUNTER_TOP + 0.15, -0.05), color = Palette.CreamLight, parent = interior })
 		pad:SetAttribute("Interact", "HoldingSlot")
@@ -246,6 +247,17 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 		pad:SetAttribute("BoardIndex", i)
 		-- 위쪽 투명 클릭 영역은 뒤쪽 재료까지 가로챘다. 보이는 판과 음식 모델만 클릭한다.
 		holdingSlots[i] = pad
+	end
+
+	local extraBoards = {}
+	for i, x in { -3.75, 3.75 } do
+		local extra = P({ name = "ExtraBoard" .. i, size = Vector3.new(1.65, 0.08, 1.0),
+			cf = L(x, COUNTER_TOP + 0.16, -0.13), color = Palette.Wood, parent = interior,
+			alpha = 1, query = false, collide = false })
+		extra:SetAttribute("Interact", "Board")
+		extra:SetAttribute("TruckId", id)
+		extra:SetAttribute("BoardIndex", #holdingSlots + i)
+		extraBoards[i] = extra
 	end
 
 	---------------------------------------------------------------- 스테이션
@@ -296,7 +308,7 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 	do
 		local m = station("MoldRack")
 		Shapes.roundedSlab({ name = "Base", size = Vector3.new(1.8, 0.12, 1.8), radius = 0.2, cf = L(-6.7, COUNTER_TOP + 0.06, 3.1), color = Palette.SteelDark, parent = m })
-		for i = 1, Cooking.StartEggMolds do
+		for i = 1, Equipment.Items.EggMolds.capacity do
 			local mold = ItemVisuals.build("EggMold")
 			mold.Name = "Mold" .. i
 			mold:PivotTo(L(-6.95, COUNTER_TOP + 0.12 + (i - 1) * 0.36, 3.1))
@@ -408,6 +420,9 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 		origin = origin,
 		itemsFolder = items,
 		slots = slots,
+		griddleParts = { griddleBody, griddlePlate, backsplash },
+		trayParts = { trayShelf, trayBase },
+		extraBoards = extraBoards,
 		holdingSlots = holdingSlots,
 		stations = stations,
 		board = board,

@@ -1,6 +1,6 @@
 --!nonstrict
 -- 게임 내 가상 화폐 관리. 모든 돈의 증감은 서버의 이 서비스만 거친다. (GDD 13장)
--- 순이익 = 판매 매출 − 재료비 − 운영비
+-- 순이익 = 판매 매출 + 팁 − 순재료비
 
 local EconomyService = {}
 
@@ -30,9 +30,10 @@ function EconomyService:clear(player: Player)
 end
 
 function EconomyService:beginShift(player: Player)
-	self.ledgers[player] = newLedger()
-	self.ledgers[player].openedAt = os.time()
-	self.ledgers[player].active = true
+	local l = self:ledger(player)
+	if l.active then return end
+	l.openedAt = os.time()
+	l.active = true
 end
 
 function EconomyService:closeShift(player: Player)
@@ -60,7 +61,7 @@ function EconomyService:closeShift(player: Player)
 		data.stats.lastShift = summary
 		self.S.PlayerDataService:markDirty(player)
 	end
-	l.active = false
+	self:clear(player)
 	return summary
 end
 

@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Cooking = require(Shared.Config.Cooking)
+local Equipment = require(Shared.Config.Equipment)
 local Palette = require(Shared.Config.Palette)
 local Doneness = require(Shared.Util.Doneness)
 local ItemVisuals = require(Shared.Visuals.ItemVisuals)
@@ -94,18 +95,23 @@ function CookingService:setupTruck(refs)
 		activeBoard = 0,
 		holdingSlots = {},
 		molds = Cooking.StartEggMolds,
+		moldCapacity = Cooking.StartEggMolds,
 		pitcherOut = false,
 		butter = 0, -- 철판 전체 버터 잔량 (식빵 몇 장 분량)
 		wrapBusy = false,
 	}
 	for i, part in refs.slots do
-		ts.slots[i] = { index = i, part = part, item = nil, mold = nil, ts = ts, sheen = makeSheen(part) }
+		ts.slots[i] = { index = i, part = part, item = nil, mold = nil, ts = ts, sheen = makeSheen(part), base = part.CFrame, enabled = i <= Equipment.Items.Griddle.starter }
 	end
 	for i, part in refs.holdingSlots do
 		ts.holdingSlots[i] = { index = i, part = part, item = nil, board = { layers = {}, part = part, top = part.CFrame * CFrame.new(0, part.Size.Y / 2, 0), index = i } }
 		part:SetAttribute("Occupied", false)
 		part:SetAttribute("StoredKind", "")
 		ts.boards[i] = ts.holdingSlots[i].board
+	end
+	for i, part in refs.extraBoards do
+		local index = #refs.holdingSlots + i
+		ts.boards[index] = { layers = {}, part = part, top = part.CFrame * CFrame.new(0, part.Size.Y / 2, 0), index = index }
 	end
 	ts.boards[0] = ts.board
 	for _, board in ts.boards do self:updateBoard(board) end
@@ -143,13 +149,17 @@ function CookingService:resetTruck(truckId: string)
 	end
 	ts.activeBoard = 0
 	if ts.refs.owner then ts.refs.owner:SetAttribute("SauceReady", false) end
-	ts.molds = Cooking.StartEggMolds
+	ts.molds = ts.moldCapacity
 	ts.pitcherOut = false
 	ts.butter = 0
 	for _, slot in ts.slots do
 		self:updateSlot(slot)
 	end
 	ts.wrapBusy = false
+	if ts.wrapWaiting then
+		IS:destroy(ts.wrapWaiting)
+		ts.wrapWaiting = nil
+	end
 	for _, child in ts.refs.itemsFolder:GetChildren() do
 		child:Destroy()
 	end
@@ -172,11 +182,60 @@ end
 
 function CookingService:updateRack(ts)
 	local rack = ts.refs.stations.MoldRack
-	for i = 1, Cooking.StartEggMolds do
+	for i = 1, Equipment.Items.EggMolds.capacity do
 		setVisible(rack:FindFirstChild("Mold" .. i), i <= ts.molds)
 	end
 	local home = ts.refs.stations.PitcherHome
 	setVisible(home:FindFirstChild("Pitcher"), not ts.pitcherOut)
+end
+
+function CookingService:isGriddleEmpty(truckId: string): boolean
+	for _, slot in self.trucks[truckId].slots do
+		if slot.item or slot.mold then return false end
+	end
+	return true
+end
+
+function CookingService:applyEquipment(truckId: string, owned)
+	local ts = self.trucks[truckId]
+	local refs = ts.refs
+	local slots = Equipment.capacity(owned, "Griddle")
+	local expanded = slots > Equipment.Items.Griddle.starter
+	if expanded ~= (ts.expandedGriddle == true) then
+		ts.expandedGriddle = expanded
+		for i, part in refs.griddleParts do
+			local width = expanded and (i == 2 and 6.94 or 7.04) or (i == 2 and 6.2 or 6.4)
+			part.Size = Vector3.new(width, part.Size.Y, part.Size.Z)
+		end
+		for i, slot in ts.slots do
+			local column = i > Equipment.Items.Griddle.starter and 3 or (i - 1) % 3
+			slot.enabled = i <= slots
+			slot.part.Transparency = slot.enabled and 0 or 1
+			slot.part.CanQuery = slot.enabled
+			slot.part.CFrame = slot.base
+			if expanded then
+				slot.part.CFrame = slot.base * CFrame.new((column - 1.5) * 1.7 - ((i - 1) % 3 - 1) * 2, 0, 0)
+			end
+			slot.part.Size = Vector3.new(expanded and 1.65 or 1.85, 0.02, 1.62)
+			slot.sheen.Size = Vector3.new(expanded and 1.55 or 1.7, 0.012, 1.48)
+			slot.sheen.CFrame = slot.part.CFrame * CFrame.new(0, 0.014, 0)
+			self:updateSlot(slot)
+		end
+	end
+
+	local molds = Equipment.capacity(owned, "EggMolds")
+	ts.molds += molds - ts.moldCapacity
+	ts.moldCapacity = molds
+	self:updateRack(ts)
+
+	local assembly = Equipment.capacity(owned, "Assembly") > Equipment.Items.Assembly.starter
+	for _, part in refs.extraBoards do
+		part.Transparency = assembly and 0 or 1
+		part.CanQuery = assembly
+	end
+	for i, part in refs.trayParts do
+		part.Size = Vector3.new(assembly and 9.25 or (i == 1 and 6.5 or 6.3), part.Size.Y, part.Size.Z)
+	end
 end
 
 function CookingService:updateButter(ts)
@@ -187,7 +246,7 @@ end
 
 function CookingService:updateSlot(slot)
 	local butter = slot.ts.butter
-	slot.sheen.Transparency = butter > 0 and math.clamp(0.8 - 0.08 * butter, 0.45, 0.8) or 1
+	slot.sheen.Transparency = slot.enabled and butter > 0 and math.clamp(0.8 - 0.08 * butter, 0.45, 0.8) or 1
 	slot.part:SetAttribute("HasMold", slot.mold ~= nil)
 	slot.part:SetAttribute("HasEgg", slot.item ~= nil and slot.item.kind == "Egg" and slot.item.inMold == true)
 	slot.part:SetAttribute("Busy", slot.item ~= nil or slot.mold ~= nil)
@@ -531,7 +590,7 @@ end
 
 H.GriddleSlot = function(self, player, ts, target, mode)
 	local slot = ts.slots[target:GetAttribute("SlotIndex")]
-	if slot then
+	if slot and slot.enabled then
 		self:useSlot(player, ts, slot, mode)
 	end
 end
@@ -737,7 +796,7 @@ end
 
 H.Board = function(self, player, ts, target)
 	local board = ts.boards[target:GetAttribute("BoardIndex") or 0]
-	if board then self:useBoard(player, ts, board) end
+	if board and board.part.CanQuery then self:useBoard(player, ts, board) end
 end
 
 H.SauceBottle = function(self, player, ts)

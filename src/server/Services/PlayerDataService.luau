@@ -6,14 +6,14 @@
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
+local Equipment = require(ReplicatedStorage:WaitForChild("Shared").Config.Equipment)
 local Feedback = require(script.Parent.Parent.Util.Feedback)
 
 local PlayerDataService = {}
 
 local STORE_NAME = "BasakToast_PlayerData"
-local SCHEMA_VERSION = 3
+local SCHEMA_VERSION = 4
 local AUTOSAVE_INTERVAL = 120
 local RETRIES = 3
 
@@ -50,6 +50,7 @@ local DEFAULT_DATA = {
 	unlocks = {
 		menus = { BasakEgg = true, BasakHamCheese = true },
 		eggMoldSlots = 1,
+		equipment = {},
 	},
 	-- 첫 판매까지 안내하는 튜토리얼 (CoachService)
 	tutorial = {
@@ -91,6 +92,9 @@ local function migrate(data)
 		end
 		data.schema = 3
 	end
+	if data.schema < 4 then
+		data.schema = 4 -- 장비 해금 테이블은 fillDefaults에서 추가한다.
+	end
 	return data
 end
 
@@ -130,18 +134,22 @@ function PlayerDataService:Start()
 		self:markDirty(player)
 	end)
 	Players.PlayerRemoving:Connect(function(player)
-		self:save(player)
+		self.S.PlotService:release(player)
+		self:save(player, true)
 		self.profiles[player] = nil
 	end)
 	game:BindToClose(function()
-		local threads = {}
+		local pending = 0
+		local deadline = os.clock() + 25
 		for player in self.profiles do
-			table.insert(threads, task.spawn(function()
-				self:save(player)
-			end))
+			pending += 1
+			task.spawn(function()
+				self.S.EconomyService:closeShift(player)
+				self:save(player, true)
+				pending -= 1
+			end)
 		end
-		-- 저장이 끝날 시간을 준다 (Studio에서는 짧게)
-		task.wait(RunService:IsStudio() and 1 or 5)
+		while pending > 0 and os.clock() < deadline do task.wait() end
 	end)
 	task.spawn(function()
 		while true do
@@ -208,18 +216,23 @@ function PlayerDataService:publish(player: Player)
 	end
 	table.sort(unlocked)
 	player:SetAttribute("UnlockedMenus", table.concat(unlocked, ","))
+	for _, id in Equipment.Order do
+		player:SetAttribute("Equipment" .. id, data.unlocks.equipment[id] == true)
+	end
 	player:SetAttribute("TutorialDone", data.tutorial.done == true)
 	if player:GetAttribute("CoachEnabled") == nil then
 		player:SetAttribute("CoachEnabled", data.tutorial.done ~= true)
 	end
 end
 
-function PlayerDataService:save(player: Player)
+function PlayerDataService:save(player: Player, final: boolean?)
 	local profile = self.profiles[player]
 	if not profile or not profile.canSave or not self.store then
 		return false
 	end
-	if profile.saving then
+	if final then
+		while profile.saving do task.wait() end
+	elseif profile.saving then
 		return false
 	end
 	profile.saving = true

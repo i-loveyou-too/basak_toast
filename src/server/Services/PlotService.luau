@@ -65,9 +65,6 @@ function PlotService:Start()
 			self:onPlayerAdded(player)
 		end)
 	end
-	Players.PlayerRemoving:Connect(function(player)
-		self:release(player)
-	end)
 end
 
 function PlotService:makeOwnerSign(refs)
@@ -98,7 +95,7 @@ function PlotService:makeOwnerSign(refs)
 end
 
 function PlotService:onPlayerAdded(player: Player)
-	self.S.PlayerDataService:load(player)
+	local profile = self.S.PlayerDataService:load(player)
 	if not player.Parent then
 		-- 로드 중에 나간 경우
 		self.S.PlayerDataService.profiles[player] = nil
@@ -120,6 +117,7 @@ function PlotService:onPlayerAdded(player: Player)
 		local refs = self.trucks[id]
 		if refs.owner == nil then
 			refs.owner = player
+			self.S.CookingService:applyEquipment(id, profile.data.unlocks.equipment)
 			player:SetAttribute("TruckId", id)
 			refs.ownerTag.Text.Text = Localize.get((player:GetAttribute("Language") or "ko"), "ui.truck", { name = player.DisplayName })
 			refs.ownerTag.Enabled = true
@@ -142,6 +140,7 @@ function PlotService:release(player: Player)
 		if refs.owner == player then
 			self.S.CustomerService:clearTruck(id)
 			self.S.CookingService:resetTruck(id)
+			self.S.CookingService:applyEquipment(id, nil)
 			self.S.OrderService:clearOwner(player.UserId)
 			refs.owner = nil
 			refs.ownerTag.Enabled = false

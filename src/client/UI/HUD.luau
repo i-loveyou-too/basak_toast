@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
+local Equipment = require(Shared.Config.Equipment)
 local Menu = require(Shared.Recipes.Menu)
 local ItemVisuals = require(Shared.Visuals.ItemVisuals)
 local Localize = require(Shared.Localization.Localize)
@@ -81,6 +82,200 @@ local function label(parent, text, size, color)
 	l.Size = UDim2.fromOffset(0, 0)
 	l.Parent = parent
 	return l
+end
+
+local function mountProgression(safe, book, settingsPanel)
+	local function button(parent, name, color)
+		local b = Instance.new("TextButton")
+		b.Name = name
+		b.Size = UDim2.fromOffset(132, 44)
+		b.BackgroundColor3 = color
+		b.TextColor3 = Palette.ToastBrown
+		b.TextSize = 15
+		b.Font = FONT
+		b.Parent = parent
+		corner(b)
+		stroke(b, 0.7)
+		return b
+	end
+
+	local shop = button(safe, "EquipmentShop", Palette.CreamLight)
+	shop.AnchorPoint = Vector2.new(1, 0)
+	shop.Visible = false
+
+	local shade = Instance.new("Frame")
+	shade.Name = "Progression"
+	shade.Size = UDim2.fromScale(1, 1)
+	shade.BackgroundColor3 = Palette.ToastBrown
+	shade.BackgroundTransparency = 0.4
+	shade.Active = true
+	shade.Visible = false
+	shade.ZIndex = 25
+	shade.Parent = refs.gui
+	refs.progression = shade
+
+	local panel = Instance.new("Frame")
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, 0.5)
+	panel.Size = UDim2.new(1, -28, 1, -36)
+	panel.BackgroundColor3 = Palette.CreamLight
+	panel.Parent = shade
+	corner(panel)
+	local bounds = Instance.new("UISizeConstraint")
+	bounds.MaxSize = Vector2.new(470, 502)
+	bounds.Parent = panel
+
+	local title = label(panel, "", 24)
+	title.Position = UDim2.fromOffset(18, 16)
+	local balance = label(panel, "", 15, Palette.BrownSoft)
+	balance.Position = UDim2.fromOffset(18, 48)
+
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Size = UDim2.new(1, -36, 1, -150)
+	scroll.Position = UDim2.fromOffset(18, 78)
+	scroll.BackgroundTransparency = 1
+	scroll.BorderSizePixel = 0
+	scroll.ScrollBarThickness = 4
+	scroll.CanvasSize = UDim2.fromOffset(0, 0)
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+	scroll.Parent = panel
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 8)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = scroll
+
+	local footer = Instance.new("Frame")
+	footer.AnchorPoint = Vector2.new(0, 1)
+	footer.Position = UDim2.new(0, 18, 1, -13)
+	footer.Size = UDim2.new(1, -36, 0, 52)
+	footer.BackgroundTransparency = 1
+	footer.Parent = panel
+	local close = button(footer, "Close", Palette.CreamShade)
+	close.AnchorPoint = Vector2.new(1, 1)
+	close.Position = UDim2.fromScale(1, 1)
+	close.Size = UDim2.fromOffset(88, 44)
+	local nextButton = button(footer, "ShopFromReceipt", Palette.ButterYellow)
+	nextButton.AnchorPoint = Vector2.new(0, 1)
+	nextButton.Position = UDim2.fromScale(0, 1)
+	local status = label(footer, "", 13)
+	status.AutomaticSize = Enum.AutomaticSize.None
+	status.Size = UDim2.new(1, -98, 1, 0)
+	status.TextWrapped = true
+	status.TextXAlignment = Enum.TextXAlignment.Left
+
+	local rows = {}
+	local function row(name, height, color)
+		local r = Instance.new("Frame")
+		r.Name = name
+		r.Size = UDim2.new(1, -6, 0, height)
+		r.BackgroundColor3 = color
+		r.LayoutOrder = #rows
+		r.Parent = scroll
+		corner(r)
+		table.insert(rows, r)
+		return r
+	end
+
+	local view, summary, result
+	local function render()
+		shop.Visible = player:GetAttribute("TruckId") ~= nil and player:GetAttribute("StoreOpen") ~= true
+			and not player:GetAttribute("CameraSettingsOpen") and not player:GetAttribute("RecipeBookOpen")
+		shop.Position = UDim2.new(1, 0, 0, player:GetAttribute("InKitchen") and 134 or 92)
+		shop.Text = T("equipment.title")
+		if not view then return end
+		for _, r in rows do r:Destroy() end
+		table.clear(rows)
+
+		local inShop = view == "shop"
+		local cash = player:GetAttribute("Cash") or 0
+		title.Text = T(inShop and "equipment.title" or "ui.shiftTitle")
+		balance.Text = T("equipment.balance", { cash = Localize.money(cash) })
+		close.Text = T("ui.progressionClose")
+		nextButton.Text = T("equipment.title")
+		nextButton.Visible = not inShop
+		status.Visible = inShop
+		status.Text = result and T("equipment." .. result) or ""
+		status.TextColor3 = Palette.BrownDeep
+
+		if inShop then
+			for _, id in Equipment.Order do
+				local item = Equipment.Items[id]
+				local owned = player:GetAttribute("Equipment" .. id)
+				local r = row(id, 84, Palette.CreamShade)
+				label(r, T("equipment." .. id), 17).Position = UDim2.fromOffset(11, 10)
+				local effect = label(r, T("equipment." .. id .. "Effect", { from = item.starter, to = item.capacity }), 13)
+				effect.Position = UDim2.fromOffset(11, 39)
+				effect.AutomaticSize = Enum.AutomaticSize.None
+				effect.Size = UDim2.new(1, -134, 0, 34)
+				effect.TextWrapped = true
+				effect.TextXAlignment = Enum.TextXAlignment.Left
+				local canBuy = not owned and cash >= item.price and player:GetAttribute("StoreOpen") ~= true
+				local buy = button(r, "Buy" .. id, canBuy and Palette.ButterYellow or Palette.CreamLight)
+				buy.AnchorPoint = Vector2.new(1, 0.5)
+				buy.Position = UDim2.new(1, -8, 0, 55)
+				buy.Size = UDim2.fromOffset(106, 44)
+				buy.TextSize = 13
+				buy.Text = T(owned and "equipment.owned" or canBuy and "equipment.buy" or "equipment.needCash", {
+					price = Localize.money(item.price),
+				})
+				buy.Interactable = canBuy
+				if canBuy then
+					buy.Activated:Connect(function() Net.get("BuyEquipment"):FireServer(id) end)
+				end
+			end
+		else
+			for _, metric in { "Net", "Revenue", "Ingredients", "Refunds", "Tips", "Served", "Wasted" } do
+				local value = summary[string.lower(metric)]
+				if metric == "Refunds" and value == 0 then continue end
+				local isCount = metric == "Served" or metric == "Wasted"
+				local isNet = metric == "Net"
+				local r = row(metric, isNet and 50 or 35, isNet and Palette.ButterYellow or Palette.CreamShade)
+				local name = label(r, T("ui.shift" .. metric), isNet and 19 or 15)
+				name.AnchorPoint = Vector2.new(0, 0.5)
+				name.Position = UDim2.new(0, 11, 0.5, 0)
+				local formatted = Localize.money(value)
+				if not isCount then formatted = (value < 0 and "−₩" or "₩") .. Localize.money(math.abs(value)) end
+				local amount = label(r, formatted, isNet and 23 or 16, isNet and Palette.BrownDeep or Palette.ToastBrown)
+				amount.AnchorPoint = Vector2.new(1, 0.5)
+				amount.Position = UDim2.new(1, -11, 0.5, 0)
+			end
+		end
+	end
+
+	local function show(nextView)
+		view, result = nextView, nil
+		shade.Visible = view ~= nil
+		player:SetAttribute("ProgressionOpen", shade.Visible)
+		if view then
+			book.Visible = false
+			settingsPanel.Visible = false
+			player:SetAttribute("RecipeBookOpen", false)
+			player:SetAttribute("CameraSettingsOpen", false)
+			scroll.CanvasPosition = Vector2.zero
+		end
+		render()
+	end
+
+	close.Activated:Connect(function() show(nil) end)
+	nextButton.Activated:Connect(function() show("shop") end)
+	shop.Activated:Connect(function() show("shop") end)
+	Net.get("ShiftSummary").OnClientEvent:Connect(function(receipt)
+		summary = receipt
+		show("receipt")
+	end)
+	Net.get("BuyEquipment").OnClientEvent:Connect(function(message)
+		result = message
+		render()
+	end)
+	for _, attr in { "TruckId", "InKitchen", "StoreOpen", "Cash", "Language", "CameraSettingsOpen", "RecipeBookOpen" } do
+		player:GetAttributeChangedSignal(attr):Connect(render)
+	end
+	for _, id in Equipment.Order do
+		player:GetAttributeChangedSignal("Equipment" .. id):Connect(render)
+	end
+	render()
+	return function() show(nil) end
 end
 
 ----------------------------------------------------------------------------- 생성
@@ -653,7 +848,12 @@ function HUD.init()
 		end
 		renderRecipe(selectedRecipe)
 	end)
+	local closeProgression = mountProgression(safe, book, refs.settingsPanel)
 	UserInputService.InputBegan:Connect(function(input, processed)
+		if refs.progression.Visible then
+			if input.KeyCode == Enum.KeyCode.Escape then closeProgression() end
+			return
+		end
 		if processed then return end
 		if input.KeyCode == Enum.KeyCode.B then
 			book.Visible = not book.Visible
@@ -855,7 +1055,7 @@ local function containsPoint(gui, point)
 end
 
 function HUD.pointerOverUI(point: Vector2): boolean
-	if refs.recipeBook.Visible or refs.settingsPanel.Visible or CoachPanel.welcomeOpen() then return true end
+	if refs.progression.Visible or refs.recipeBook.Visible or refs.settingsPanel.Visible or CoachPanel.welcomeOpen() then return true end
 	for _, gui in refs.gui:GetDescendants() do
 		if gui:IsA("GuiButton") and gui.Visible and containsPoint(gui, point) then
 			local ancestor = gui.Parent

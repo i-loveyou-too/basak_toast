@@ -203,6 +203,154 @@ check("shift cannot settle twice", EconomyService:closeShift(player) == nil)
 EconomyService:beginShift(player)
 check("new shift starts empty", EconomyService:netProfit(player) == 0)
 
+-------------------------------------------------- Equipment purchases and saved unlocks
+do
+	local Equipment = vrequire(shared.Config.Equipment)
+	local EquipmentService = vrequire(serverRoot.Services.EquipmentService)
+	local PlayerDataService = vrequire(serverRoot.Services.PlayerDataService)
+	local attributes = {}
+	local buyer = {
+		UserId = 54,
+		SetAttribute = function(_, k, v) attributes[k] = v end,
+		GetAttribute = function(_, k) return attributes[k] end,
+	}
+	local saved = {
+		schema = 3, cash = 30000, language = "en", stats = { served = 5 },
+		unlocks = { menus = { BasakBacon = true }, eggMoldSlots = 1 },
+		tutorial = { done = true },
+	}
+	PlayerDataService.store = {
+		GetAsync = function() return saved end,
+		UpdateAsync = function(_, _, apply) saved = apply() end,
+	}
+	local profile = PlayerDataService:load(buyer)
+	check("schema 3 keeps progress and starts with stock equipment",
+		profile.data.schema == 4 and profile.data.unlocks.menus.BasakBacon
+		and profile.data.stats.served == 5 and profile.data.tutorial.done
+		and attributes.EquipmentGriddle == false)
+	local truck = { id = "Park" }
+	local open, empty = false, true
+	local applied = {}
+	local S = {
+		PlayerDataService = PlayerDataService,
+		EconomyService = EconomyService,
+		PlotService = { getTruck = function() return truck end },
+		CustomerService = { isOpen = function() return open end },
+		CookingService = {
+			isGriddleEmpty = function() return empty end,
+			applyEquipment = function(_, _, owned)
+				for _, id in Equipment.Order do applied[id] = Equipment.capacity(owned, id) end
+			end,
+		},
+	}
+	EconomyService:Init(S)
+	EquipmentService:Init(S)
+	check("catalog rejects unknown or non-string gear", EquipmentService:buy(buyer, {}) == nil
+		and EquipmentService:buy(buyer, "Fake") == nil)
+	truck = nil
+	check("purchase requires an assigned truck", EquipmentService:buy(buyer, "EggMolds") == nil)
+	truck = { id = "Park" }
+	open = true
+	check("cannot buy during service", EquipmentService:buy(buyer, "EggMolds") == "storeOpen")
+	open = false
+	check("cannot buy with insufficient cash", EquipmentService:buy(buyer, "Griddle") == "noCash"
+		and profile.data.cash == 30000)
+
+	check("prep is charged before opening", EconomyService:spend(buyer, 650, "ingredient"))
+	EconomyService:recordWaste(buyer)
+	EconomyService:beginShift(buyer)
+	EconomyService:earnSale(buyer, 3200, 1000)
+	EconomyService:earnSale(buyer, 3200, 0)
+	EconomyService:refund(buyer, 300)
+	EconomyService:beginShift(buyer)
+	local receipt = EconomyService:closeShift(buyer)
+	check("receipt includes prep, refund, sales, tip and waste", receipt.revenue == 6400 and receipt.tips == 1000
+		and receipt.ingredients == 350 and receipt.refunds == 300 and receipt.served == 2
+		and receipt.wasted == 1 and receipt.net == 7050)
+	check("receipt matches cash movement", profile.data.cash - 30000 == receipt.net)
+
+	empty = false
+	check("plate must be clear before resizing", EquipmentService:buy(buyer, "Griddle") == "emptyGriddle"
+		and profile.data.cash == 37050 and not profile.data.unlocks.equipment.Griddle)
+	empty = true
+	check("trading profit pays for expanded plate", EquipmentService:buy(buyer, "Griddle") == "purchased"
+		and profile.data.cash == 3050 and applied.Griddle == 8 and attributes.EquipmentGriddle)
+	check("duplicate purchase never charges twice", EquipmentService:buy(buyer, "Griddle") == "owned"
+		and profile.data.cash == 3050)
+
+	profile.data.cash = 30000
+	empty = false
+	check("equipment that preserves occupied slots installs independently",
+		EquipmentService:buy(buyer, "EggMolds") == "purchased" and applied.EggMolds == 3
+		and EquipmentService:buy(buyer, "Assembly") == "purchased" and applied.Assembly == 6)
+	EconomyService:beginShift(buyer)
+	check("equipment purchase is not an ingredient charge", EconomyService:closeShift(buyer).ingredients == 0)
+	check("purchased equipment saves through player data", PlayerDataService:save(buyer))
+	PlayerDataService.profiles[buyer] = nil
+	local restored = PlayerDataService:load(buyer).data
+	check("purchased equipment and balance restored", restored.cash == 0
+		and attributes.EquipmentGriddle and attributes.EquipmentEggMolds and attributes.EquipmentAssembly)
+	check("restored capacities", Equipment.capacity(restored.unlocks.equipment, "Griddle") == 8
+		and Equipment.capacity(restored.unlocks.equipment, "EggMolds") == 3
+		and Equipment.capacity(restored.unlocks.equipment, "Assembly") == 6)
+
+	-- 실제 장비 설치·조리 루프에 필요한 파트/좌표만 모킹한다.
+	local transform = { __mul = function(a, b) return { X = a.X + b.X } end }
+	G.CFrame = {
+		new = function(x) return setmetatable({ X = x }, transform) end,
+		Angles = function() return {} end,
+	}
+	G.Vector3 = { new = function(x, y, z) return { X = x, Y = y, Z = z } end }
+	G.Enum = { Material = { SmoothPlastic = 1 } }
+	local CookingService = vrequire(serverRoot.Services.CookingService)
+	local function part(x, enabled)
+		return {
+			CFrame = G.CFrame.new(x or 0), Size = G.Vector3.new(1, 1, 1), CanQuery = enabled == true,
+			SetAttribute = function() end,
+			GetAttribute = function() return 4 end,
+		}
+	end
+	local stand = { FindFirstChild = function() return nil end }
+	local ts = {
+		slots = {}, molds = 1, moldCapacity = 2, butter = 0,
+		refs = {
+			griddleParts = { part(), part(), part() }, trayParts = { part(), part() },
+			stations = { MoldRack = stand, PitcherHome = stand }, extraBoards = { part(), part() },
+		},
+	}
+	CookingService.trucks.Park = ts
+	for i = 1, 8 do
+		local base = part(((i - 1) % 3 - 1) * 2, i <= 6)
+		ts.slots[i] = { part = base, base = base.CFrame, enabled = i <= 6, sheen = part(), ts = ts }
+	end
+	ts.boards = { [4] = { part = ts.refs.extraBoards[1] } }
+	local selectedBoard
+	local useBoard = CookingService.useBoard
+	CookingService.useBoard = function(_, _, _, board) selectedBoard = board end
+	CookingService:handle(buyer, ts, ts.refs.extraBoards[1], "Board")
+	check("locked assembly board refuses input", selectedBoard == nil)
+	CookingService:applyEquipment("Park", restored.unlocks.equipment)
+	check("wide plate grows and exposes cooking slots", ts.refs.griddleParts[2].Size.X > 6.2
+		and ts.slots[7].part.CanQuery and ts.slots[8].part.CanQuery)
+	check("rack adds an available mold while one is in use", ts.molds == 2 and ts.moldCapacity == 3)
+	CookingService:handle(buyer, ts, ts.refs.extraBoards[1], "Board")
+	check("installed assembly board uses existing board interaction", selectedBoard == ts.boards[4]
+		and ts.refs.extraBoards[2].CanQuery)
+	CookingService.useBoard = useBoard
+	for _, slot in ts.slots do slot.item = { cook = { down = "a", a = 0 } } end
+	CookingService:step(2)
+	local cooking = 0
+	for _, slot in ts.slots do
+		if slot.enabled and slot.item.cook.a == 2 then cooking += 1 end
+		slot.item = nil
+	end
+	check("eight installed slots cook independently at the same time", cooking == 8)
+	CookingService:applyEquipment("Park", nil)
+	check("next truck owner can start with stock geometry", not ts.slots[8].part.CanQuery
+		and not ts.refs.extraBoards[1].CanQuery and ts.moldCapacity == 2)
+	CookingService.trucks.Park = nil
+end
+
 -------------------------------------------------- Coach: 코치를 그대로 따라 하면 주문이 끝까지 완료되는지 시뮬레이션
 do
 	local Coach = vrequire(shared.Util.Coach)
