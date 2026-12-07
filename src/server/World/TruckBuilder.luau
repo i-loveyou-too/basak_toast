@@ -361,12 +361,16 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 			})
 		end
 	end
-	-- 쓰레기통 (조리대 위 작은 통)
+	-- 왼쪽 바닥 쓰레기통: 조리대 뒤쪽 통로 가장자리라 손과 재료를 가리지 않는다.
+	-- 보이는 본체와 큰 뚜껑 전체가 클릭 대상이며, 충돌은 꺼서 이동을 막지 않는다.
 	do
 		local m = station("Trash")
-		Shapes.cylinderY({ name = "Bin", height = 1.15, diameter = 1.35, cf = L(-7.45, COUNTER_TOP + 0.58, 2.1), color = Palette.SageGreen, parent = m })
-		Shapes.cylinderY({ name = "Lid", height = 0.16, diameter = 1.5, cf = L(-7.45, COUNTER_TOP + 1.23, 2.1), color = Palette.ToastBrown, parent = m })
-		Shapes.ball({ name = "Knob", size = Vector3.new(0.3, 0.3, 0.3), cf = L(-7.45, COUNTER_TOP + 1.38, 2.1), color = Palette.CreamLight, parent = m })
+		local x, z = 4.6, -1.0
+		Shapes.cylinderY({ name = "Bin", height = 3.0, diameter = 2.0, cf = L(x, FLOOR_TOP + 1.5, z), color = Palette.SageGreen, collide = false, parent = m })
+		Shapes.cylinderY({ name = "Rim", height = 0.18, diameter = 2.25, cf = L(x, FLOOR_TOP + 3.07, z), color = Palette.CreamLight, collide = false, parent = m })
+		Shapes.cylinderY({ name = "Opening", height = 0.04, diameter = 1.75, cf = L(x, FLOOR_TOP + 3.18, z), color = Palette.BrownDeep, collide = false, parent = m })
+		local sign = P({ name = "TrashSign", size = Vector3.new(1.3, 0.48, 0.08), cf = L(x, FLOOR_TOP + 2.1, z - 1.02), color = Palette.CreamLight, collide = false, parent = m })
+		Shapes.label(sign, Enum.NormalId.Front, Localize.get("ko", "ui.trashBin"), Palette.ToastBrown, { ppu = 32, padding = 0.05 })
 	end
 
 	-- 조리 카메라 기준점: 뒤쪽 위에서 조리대 전체와 영업창 밖 손님까지 한 화면에 담는다

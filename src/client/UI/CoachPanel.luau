@@ -27,6 +27,14 @@ local URGENT = Palette.TomatoRed
 
 local refs = {}
 local current = { key = nil, args = {}, targets = {}, flags = {} }
+local tourPage = 0
+local tourFinished = false
+local tour = {
+	{ key = "tutorial.tour1", kinds = { "GriddleSlot", "BreadBin", "ButterDish" } },
+	{ key = "tutorial.tour2", kinds = { "MoldRack", "PitcherHome", "HamTray" } },
+	{ key = "tutorial.tour3", kinds = { "CheeseTray", "SauceBottle", "HoldingSlot" } },
+	{ key = "tutorial.tour4", kinds = { "Board", "WrapStation", "Trash" } },
+}
 local highlights = {}
 local arrow: BillboardGui
 local arrowAnchor: Instance? = nil
@@ -85,6 +93,7 @@ end
 
 local function visible(): boolean
 	local tutorial = player:GetAttribute("TutorialDone") ~= true
+	if tourPage > 0 then return true end
 	if current.key == nil then
 		return false
 	end
@@ -92,6 +101,24 @@ local function visible(): boolean
 		return false
 	end
 	return tutorial or player:GetAttribute("CoachEnabled") == true
+end
+
+local function tourTargets()
+	local page = tour[tourPage]
+	if not page then return {} end
+	local targets = {}
+	local truckId = player:GetAttribute("TruckId")
+	for _, kind in page.kinds do
+		for _, inst in workspace:GetDescendants() do
+			if inst:GetAttribute("TruckId") == truckId and inst:GetAttribute("Interact") == kind then
+				if kind ~= "GriddleSlot" or inst:GetAttribute("SlotIndex") == 2 then
+					table.insert(targets, inst)
+					break
+				end
+			end
+		end
+	end
+	return targets
 end
 
 local function clearHighlights()
@@ -108,9 +135,10 @@ local function applyTargets()
 	if not visible() then
 		return
 	end
-	local passive = current.flags.passive == true
-	local color = current.flags.urgent and URGENT or GUIDE
-	for i, inst in current.targets do
+	local passive = tourPage == 0 and current.flags.passive == true
+	local color = tourPage == 0 and current.flags.urgent and URGENT or GUIDE
+	local targets = tourPage > 0 and tourTargets() or current.targets
+	for i, inst in targets do
 		local h = highlights[i]
 		if h and typeof(inst) == "Instance" and inst.Parent then
 			h.Adornee = inst
@@ -120,7 +148,7 @@ local function applyTargets()
 			h.OutlineTransparency = passive and 0.45 or 0
 		end
 	end
-	local first = current.targets[1]
+	local first = targets[1]
 	if not passive and typeof(first) == "Instance" and first.Parent then
 		arrowAnchor = first
 		local anchorPart = first
@@ -137,14 +165,25 @@ local function render()
 	local show = visible()
 	refs.panel.Visible = show
 	if show then
-		refs.text.Text = T(current.key, localizeArgs(current.args))
+		refs.text.Text = tourPage > 0 and T(tour[tourPage].key) or T(current.key, localizeArgs(current.args))
 		local tutorial = player:GetAttribute("TutorialDone") ~= true
 		refs.badge.Visible = tutorial
-		refs.badge.Text = tutorial and T("tutorial.badge") or T("ui.nextStep")
-		refs.panelStroke.Color = current.flags.urgent and URGENT or GUIDE
-		refs.panelStroke.Thickness = current.flags.urgent and 3 or 2
+		refs.badge.Text = tourPage > 0 and T("tutorial.tourProgress", { current = tourPage, total = #tour }) or (tutorial and T("tutorial.badge") or T("ui.nextStep"))
+		refs.panelStroke.Color = tourPage == 0 and current.flags.urgent and URGENT or GUIDE
+		refs.panelStroke.Thickness = tourPage == 0 and current.flags.urgent and 3 or 2
 	end
+	refs.tourNext.Visible = tourPage > 0
+	refs.tourSkip.Visible = tourPage > 0
+	refs.tourNext.Text = T(tourPage == #tour and "tutorial.tourDone" or "tutorial.tourNext")
+	refs.tourSkip.Text = T("tutorial.tourSkip")
 	applyTargets()
+end
+
+local function maybeStartTour()
+	if tourFinished or tourPage > 0 or player:GetAttribute("TutorialDone") ~= false then return end
+	if player:GetAttribute("InKitchen") ~= true or (refs.welcome and refs.welcome.Visible) then return end
+	tourPage = 1
+	render()
 end
 
 local function onCoach(key, args, targets, flags)
@@ -175,6 +214,7 @@ end
 local function closeWelcome()
 	refs.welcome.Visible = false
 	render()
+	maybeStartTour()
 end
 
 ----------------------------------------------------------------------------- 생성
@@ -247,6 +287,30 @@ function CoachPanel.init(gui: ScreenGui)
 	textLimit.Parent = text
 	refs.text = text
 	refs.panel = panel
+	local tourNext = button(panel, "", Palette.ButterYellow)
+	tourNext.Name = "TourNext"
+	tourNext.LayoutOrder = 3
+	tourNext.Size = UDim2.fromOffset(160, 34)
+	tourNext.TextSize = 16
+	tourNext.Visible = false
+	refs.tourNext = tourNext
+	local tourSkip = button(panel, "", Palette.CreamShade)
+	tourSkip.Name = "TourSkip"
+	tourSkip.LayoutOrder = 4
+	tourSkip.Size = UDim2.fromOffset(160, 30)
+	tourSkip.TextSize = 14
+	tourSkip.Visible = false
+	refs.tourSkip = tourSkip
+	tourNext.Activated:Connect(function()
+		if tourPage == 0 then return end
+		if tourPage < #tour then tourPage += 1 else tourPage = 0; tourFinished = true end
+		render()
+	end)
+	tourSkip.Activated:Connect(function()
+		tourPage = 0
+		tourFinished = true
+		render()
+	end)
 
 	-- 강조 (대상 최대 3개)
 	for i = 1, 3 do
@@ -401,15 +465,20 @@ function CoachPanel.init(gui: ScreenGui)
 	skip.Parent = card
 	start.Activated:Connect(closeWelcome)
 	skip.Activated:Connect(function()
+		tourFinished = true
+		tourPage = 0
 		Net.get("Tutorial"):FireServer("skip")
 		closeWelcome()
 	end)
 
 	Net.get("Coach").OnClientEvent:Connect(onCoach)
 	player:GetAttributeChangedSignal("TutorialDone"):Connect(function()
+		if player:GetAttribute("TutorialDone") == true then tourPage = 0 end
 		maybeShowWelcome()
 		render()
+		maybeStartTour()
 	end)
+	player:GetAttributeChangedSignal("InKitchen"):Connect(maybeStartTour)
 	player:GetAttributeChangedSignal("CoachEnabled"):Connect(render)
 	player:GetAttributeChangedSignal("Language"):Connect(render)
 	maybeShowWelcome()
@@ -430,6 +499,8 @@ end
 
 function CoachPanel.restartTutorial()
 	welcomeShown = false
+	tourFinished = false
+	tourPage = 0
 	Net.get("Tutorial"):FireServer("restart")
 end
 

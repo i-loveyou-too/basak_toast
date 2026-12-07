@@ -12,6 +12,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
 local Menu = require(Shared.Recipes.Menu)
+local ItemVisuals = require(Shared.Visuals.ItemVisuals)
 local Localize = require(Shared.Localization.Localize)
 local Net = require(Shared.Constants.Net)
 local CoachPanel = require(script.Parent.CoachPanel)
@@ -188,11 +189,18 @@ function HUD.init()
 	end
 
 	-- 주문 목록 (좌측)
-	local list = Instance.new("Frame")
+	local list = Instance.new("ScrollingFrame")
 	list.Name = "Orders"
 	list.BackgroundTransparency = 1
 	list.Position = UDim2.fromOffset(0, 100)
-	list.Size = UDim2.new(0, 230, 1, -260)
+	list.Size = UDim2.new(0, UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled and 190 or 250, 1, -260)
+	list.CanvasSize = UDim2.fromScale(0, 0)
+	list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	list.ScrollBarThickness = 4
+	list.ScrollingDirection = Enum.ScrollingDirection.Y
+	list.ScrollBarImageColor3 = Palette.ToastBrown
+	list.ClipsDescendants = true
+	list.BackgroundTransparency = 1
 	list.Parent = safe
 	local layout = Instance.new("UIListLayout")
 	layout.Padding = UDim.new(0, 8)
@@ -943,12 +951,38 @@ local STATUS_COLOR = {
 	Cancelled = Color3.fromHex("E8B8AC"),
 }
 
+local function layerPreview(parent: Instance, kind: string, x: number, width: number)
+	local view = Instance.new("ViewportFrame")
+	view.Name = "LayerPreview_" .. kind
+	view.Position = UDim2.fromOffset(x, 64)
+	view.Size = UDim2.fromOffset(width - 2, 27)
+	view.BackgroundColor3 = Palette.CreamShade
+	view.BackgroundTransparency = 0.35
+	view.Ambient = Color3.fromRGB(255, 245, 224)
+	view.LightColor = Color3.fromRGB(255, 250, 236)
+	view.LightDirection = Vector3.new(-1, -2, -1)
+	view.Parent = parent
+	corner(view, UDim.new(0, 6))
+	local world = Instance.new("WorldModel")
+	world.Parent = view
+	local food = ItemVisuals.build(kind)
+	food.Parent = world
+	food:PivotTo(CFrame.identity)
+	local camera = Instance.new("Camera")
+	camera.CFrame = CFrame.lookAt(Vector3.new(2.5, 2.6, 3.4), Vector3.new(0, 0.09, 0))
+	camera.FieldOfView = 42
+	camera.Parent = view
+	view.CurrentCamera = camera
+end
+
 local function makeCard(t)
 	local card = Instance.new("Frame")
 	card.Name = "Order" .. t.id
 	card.BackgroundColor3 = Palette.CreamLight
 	card.BackgroundTransparency = 0.05
-	card.Size = UDim2.new(1, 0, 0, 64)
+	local menu = Menu.Items[t.menuId]
+	card.Size = UDim2.new(1, -6, 0, 145)
+	card:SetAttribute("Language", locale())
 	card.Parent = refs.orderList
 	corner(card, UDim.new(0, 14))
 	stroke(card)
@@ -968,6 +1002,53 @@ local function makeCard(t)
 	chip.Parent = card
 	corner(chip, UDim.new(1, 0))
 	pad(chip, 8, 0)
+	if menu then
+		local counts = Menu.counts(menu.layers)
+		local pieces = {}
+		for _, kind in { "Bread", "Egg", "Ham", "Bacon", "Cheese", "Sauce" } do
+			if counts[kind] then table.insert(pieces, T("item." .. kind) .. "×" .. counts[kind]) end
+		end
+		local summary = Instance.new("TextLabel")
+		summary.Name = "Ingredients"
+		summary.BackgroundTransparency = 1
+		summary.Position = UDim2.fromOffset(12, 35)
+		summary.Size = UDim2.new(1, -24, 0, 28)
+		summary.Font = Enum.Font.GothamMedium
+		summary.TextSize = 12
+		summary.TextWrapped = true
+		summary.TextXAlignment = Enum.TextXAlignment.Left
+		summary.TextColor3 = Palette.BrownDeep
+		summary.Text = table.concat(pieces, " · ")
+		summary.Parent = card
+		local cellWidth = (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) and 23 or 32
+		for i, kind in menu.layers do
+			local x = 12 + (i - 1) * cellWidth
+			layerPreview(card, kind, x, cellWidth)
+			local row = Instance.new("TextLabel")
+			row.Name = "Layer" .. i
+			row.BackgroundTransparency = 1
+			row.Position = UDim2.fromOffset(x, 92)
+			row.Size = UDim2.fromOffset(cellWidth - 2, 16)
+			row.Font = Enum.Font.GothamMedium
+			row.TextSize = cellWidth == 23 and 9 or 10
+			row.TextXAlignment = Enum.TextXAlignment.Center
+			row.TextTruncate = Enum.TextTruncate.AtEnd
+			row.TextColor3 = Palette.ToastBrown
+			row.Text = T("item." .. kind)
+			row.Parent = card
+		end
+		local note = Instance.new("TextLabel")
+		note.Name = "OrderNote"
+		note.BackgroundTransparency = 1
+		note.Position = UDim2.fromOffset(12, 108)
+		note.Size = UDim2.new(1, -24, 0, 16)
+		note.Font = Enum.Font.GothamMedium
+		note.TextSize = 11
+		note.TextXAlignment = Enum.TextXAlignment.Left
+		note.TextColor3 = Palette.BrownSoft
+		note.Text = T("ui.orderLayersReference")
+		note.Parent = card
+	end
 
 	local barBack = Instance.new("Frame")
 	barBack.Name = "BarBack"
@@ -997,7 +1078,13 @@ function HUD.setOrders(list)
 	for i, t in orders do
 		local name = "Order" .. t.id
 		alive[name] = true
-		local card = refs.orderList:FindFirstChild(name) or makeCard(t)
+		local card = refs.orderList:FindFirstChild(name)
+		if card and (card:GetAttribute("Language") ~= locale() or card:GetAttribute("MenuId") ~= t.menuId) then
+			card:Destroy()
+			card = nil
+		end
+		card = card or makeCard(t)
+		card:SetAttribute("MenuId", t.menuId)
 		card.LayoutOrder = i
 		local menu = Menu.Items[t.menuId]
 		card.Title.Text = string.format("#%d  %s", t.number, menu and T(menu.nameKey) or t.menuId)
