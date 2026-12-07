@@ -56,6 +56,7 @@ function OrderService:broadcast(ownerId: number)
 			quantity = t.quantity,
 			status = t.status,
 			channel = t.channel,
+			fulfilment = t.fulfilment,
 			createdAt = t.createdAt,
 			acceptedAt = t.acceptedAt,
 			deadline = t.deadline,
@@ -66,7 +67,7 @@ function OrderService:broadcast(ownerId: number)
 end
 
 -- 손님이 줄에 도착하면 생성 (Waiting)
-function OrderService:create(ownerId: number, customerId: number, menuId: string, deadline: number, patienceTotal: number)
+function OrderService:create(ownerId: number, customerId: number, menuId: string, deadline: number, patienceTotal: number, fulfilment: string?)
 	self.nextId += 1
 	self.counters[ownerId] = (self.counters[ownerId] or 0) + 1
 	local ticket = {
@@ -84,6 +85,7 @@ function OrderService:create(ownerId: number, customerId: number, menuId: string
 		patienceTotal = patienceTotal,
 		status = "Waiting",
 		channel = "Verbal",
+		fulfilment = fulfilment or "Takeout",
 	}
 	table.insert(self:list(ownerId), ticket)
 	self:broadcast(ownerId)
@@ -102,10 +104,10 @@ function OrderService:accept(ticket, deadline: number, patienceTotal: number)
 	return true
 end
 
-local function oldest(list, statuses)
+local function oldest(list, statuses, fulfilment)
 	local best
 	for _, t in list do
-		if statuses[t.status] and (not best or t.acceptedAt < best.acceptedAt) then
+		if statuses[t.status] and (not fulfilment or t.fulfilment == fulfilment) and (not best or t.acceptedAt < best.acceptedAt) then
 			best = t
 		end
 	end
@@ -122,7 +124,7 @@ end
 
 function OrderService:markReady(player: Player)
 	local list = self:list(player.UserId)
-	local t = oldest(list, { Cooking = true }) or oldest(list, { Accepted = true })
+	local t = oldest(list, { Cooking = true }, "Takeout") or oldest(list, { Accepted = true }, "Takeout")
 	if t then
 		t.status = "Ready"
 		self:broadcast(player.UserId)
@@ -158,11 +160,15 @@ function OrderService:clearOwner(ownerId: number)
 end
 
 -- 서빙 검증과 정산. 중복 완료/중복 지급을 막기 위해 상태를 먼저 닫는다.
+function OrderService.foodKind(fulfilment)
+	return fulfilment == "DineIn" and "Toast" or "WrappedToast"
+end
+
 function OrderService:serve(player: Player, ticket, toast)
 	if ticket.ownerId ~= player.UserId or CLOSED[ticket.status] or ticket.status == "Waiting" then
 		return nil
 	end
-	if not toast or toast.kind ~= "WrappedToast" or not toast.layers then
+	if not toast or toast.kind ~= OrderService.foodKind(ticket.fulfilment) or not toast.layers then
 		return nil
 	end
 	ticket.status = "Served"

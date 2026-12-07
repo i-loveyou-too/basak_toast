@@ -103,11 +103,15 @@ function Coach.next(s, Menu)
 		end
 		target = target or active
 		if target then
+			if s.isShop then return result("shop.coachPickup", { station("ShopPickup") }) end
 			return result("coach.serve", { { kind = "customer", id = target.customerId } }, { menu = target.menuId })
 		end
 		return result("coach.waitCustomers")
 	end
 	if held and held.kind == "Toast" then
+		if s.isShop and active and active.fulfilment == "DineIn" then
+			return result("shop.coachDine", { station("ShopPickup") })
+		end
 		return result("coach.wrap", { station("WrapStation") })
 	end
 	if s.wrapWaiting and not held then

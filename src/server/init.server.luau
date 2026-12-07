@@ -18,6 +18,7 @@ local S = {
 	EquipmentService = require(Services.EquipmentService),
 	ItemService = require(Services.ItemService),
 	PlotService = require(Services.PlotService),
+	ShopService = require(Services.ShopService),
 	OrderService = require(Services.OrderService),
 	CookingService = require(Services.CookingService),
 	CustomerService = require(Services.CustomerService),
@@ -30,6 +31,7 @@ local ORDER = {
 	"EconomyService",
 	"ItemService",
 	"PlotService", -- 트럭 생성 (CookingService/CustomerService가 Start에서 사용)
+	"ShopService",
 	"OrderService",
 	"CookingService",
 	"CustomerService",

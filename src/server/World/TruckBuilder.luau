@@ -19,9 +19,9 @@ local FLOOR_TOP = 1.4
 local COUNTER_TOP = 4.2
 local GRIDDLE_TOP = 4.57
 
-function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
+function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storefront: boolean?)
 	local model = Instance.new("Model")
-	model.Name = "FoodTruck_" .. id
+	model.Name = (storefront and "Shop_" or "FoodTruck_") .. id
 	model:SetAttribute("TruckId", id)
 
 	local function L(x, y, z)
@@ -47,69 +47,75 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 		return Shapes.part(t)
 	end
 
-	---------------------------------------------------------------- 차대와 바퀴
-	Shapes.roundedBoxX({ name = "Chassis", size = Vector3.new(22.6, 0.5, 8.4), radius = 0.2, cf = L(2, 1.0, 0), color = Palette.BrownDeep, parent = body })
-	for _, x in { -5.4, 10.6 } do
-		for _, z in { -4.05, 4.05 } do
-			Shapes.cylinderZ({ name = "Tire", length = 0.95, diameter = 1.95, cf = L(x, 0.975, z), color = Palette.Tire, parent = body })
-			Shapes.cylinderZ({ name = "Hub", length = 1.0, diameter = 1.0, cf = L(x, 0.975, z), color = Palette.CreamLight, parent = body })
-			-- 바퀴 덮개 (둥근 펜더)
-			Shapes.cylinderZ({ name = "Fender", length = 0.5, diameter = 2.5, cf = L(x, 1.35, z + (z > 0 and 0.1 or -0.1)), color = Palette.ToastBrown, parent = body })
+	local door
+	if storefront then
+		door = P({ name = "StaffDoor", size = Vector3.new(0.25, 6, 2.9), cf = L(-10.75, 4.4, 0), color = Palette.SageGreen })
+	else
+		---------------------------------------------------------------- 차대와 바퀴
+		Shapes.roundedBoxX({ name = "Chassis", size = Vector3.new(22.6, 0.5, 8.4), radius = 0.2, cf = L(2, 1.0, 0), color = Palette.BrownDeep, parent = body })
+		for _, x in { -5.4, 10.6 } do
+			for _, z in { -4.05, 4.05 } do
+				Shapes.cylinderZ({ name = "Tire", length = 0.95, diameter = 1.95, cf = L(x, 0.975, z), color = Palette.Tire, parent = body })
+				Shapes.cylinderZ({ name = "Hub", length = 1.0, diameter = 1.0, cf = L(x, 0.975, z), color = Palette.CreamLight, parent = body })
+				-- 바퀴 덮개 (둥근 펜더)
+				Shapes.cylinderZ({ name = "Fender", length = 0.5, diameter = 2.5, cf = L(x, 1.35, z + (z > 0 and 0.1 or -0.1)), color = Palette.ToastBrown, parent = body })
+			end
 		end
-	end
 
-	---------------------------------------------------------------- 적재함(주방) 외벽
-	local wallColor = Palette.MilkCream
-	-- 뒷벽 (z-)
-	P({ name = "WallBack", size = Vector3.new(17.6, 7.4, 0.4), cf = L(0, 4.9, -4.3), color = wallColor })
-	-- 앞벽 (z+, 영업창)
-	P({ name = "WallFrontLow", size = Vector3.new(17.6, 3.0, 0.4), cf = L(0, 2.7, 4.3), color = wallColor })
-	P({ name = "WallFrontTop", size = Vector3.new(17.6, 1.2, 0.4), cf = L(0, 8.0, 4.3), color = wallColor })
-	P({ name = "PillarL", size = Vector3.new(2.5, 3.2, 0.4), cf = L(-7.55, 5.8, 4.3), color = wallColor })
-	P({ name = "PillarR", size = Vector3.new(2.5, 3.2, 0.4), cf = L(7.55, 5.8, 4.3), color = wallColor })
-	-- 옆벽
-	P({ name = "WallEndRear", size = Vector3.new(0.4, 7.4, 8.2), cf = L(-8.8, 4.9, 0), color = wallColor })
-	P({ name = "WallEndFront", size = Vector3.new(0.4, 7.4, 8.2), cf = L(8.8, 4.9, 0), color = wallColor })
-	-- 둥근 세로 모서리
-	for _, x in { -8.8, 8.8 } do
-		for _, z in { -4.3, 4.3 } do
-			Shapes.cylinderY({ name = "Corner", height = 7.4, diameter = 0.9, cf = L(x, 4.9, z), color = wallColor, parent = body })
+		---------------------------------------------------------------- 적재함(주방) 외벽
+		local wallColor = Palette.MilkCream
+		-- 뒷벽 (z-)
+		P({ name = "WallBack", size = Vector3.new(17.6, 7.4, 0.4), cf = L(0, 4.9, -4.3), color = wallColor })
+		-- 앞벽 (z+, 영업창)
+		P({ name = "WallFrontLow", size = Vector3.new(17.6, 3.0, 0.4), cf = L(0, 2.7, 4.3), color = wallColor })
+		P({ name = "WallFrontTop", size = Vector3.new(17.6, 1.2, 0.4), cf = L(0, 8.0, 4.3), color = wallColor })
+		P({ name = "PillarL", size = Vector3.new(2.5, 3.2, 0.4), cf = L(-7.55, 5.8, 4.3), color = wallColor })
+		P({ name = "PillarR", size = Vector3.new(2.5, 3.2, 0.4), cf = L(7.55, 5.8, 4.3), color = wallColor })
+		-- 옆벽
+		P({ name = "WallEndRear", size = Vector3.new(0.4, 7.4, 8.2), cf = L(-8.8, 4.9, 0), color = wallColor })
+		P({ name = "WallEndFront", size = Vector3.new(0.4, 7.4, 8.2), cf = L(8.8, 4.9, 0), color = wallColor })
+		-- 둥근 세로 모서리
+		for _, x in { -8.8, 8.8 } do
+			for _, z in { -4.3, 4.3 } do
+				Shapes.cylinderY({ name = "Corner", height = 7.4, diameter = 0.9, cf = L(x, 4.9, z), color = wallColor, parent = body })
+			end
 		end
-	end
-	-- 버터색 하단 띠 (밖에서 보이는 브랜드 컬러)
-	P({ name = "BandBack", size = Vector3.new(17.6, 2.2, 0.06), cf = L(0, 2.3, -4.53), color = Palette.ButterYellow, collide = false })
-	P({ name = "BandFront", size = Vector3.new(17.6, 2.2, 0.06), cf = L(0, 2.3, 4.53), color = Palette.ButterYellow, collide = false })
-	P({ name = "BandRear", size = Vector3.new(0.06, 2.2, 8.2), cf = L(-9.03, 2.3, 0), color = Palette.ButterYellow, collide = false })
-	P({ name = "TrimFront", size = Vector3.new(17.6, 0.16, 0.08), cf = L(0, 3.45, 4.54), color = Palette.ToastBrown, collide = false })
-	P({ name = "TrimBack", size = Vector3.new(17.6, 0.16, 0.08), cf = L(0, 3.45, -4.54), color = Palette.ToastBrown, collide = false })
-	-- 지붕
-	Shapes.roundedBoxX({ name = "Roof", size = Vector3.new(18.6, 0.8, 9.6), radius = 0.4, cf = L(0, 8.95, 0), color = Palette.ButterYellow, parent = body })
-	-- 바닥
-	P({ name = "Floor", size = Vector3.new(17.2, 0.2, 8.2), cf = L(0, FLOOR_TOP - 0.1, 0), color = Palette.Wood, parent = interior })
+		-- 버터색 하단 띠 (밖에서 보이는 브랜드 컬러)
+		P({ name = "BandBack", size = Vector3.new(17.6, 2.2, 0.06), cf = L(0, 2.3, -4.53), color = Palette.ButterYellow, collide = false })
+		P({ name = "BandFront", size = Vector3.new(17.6, 2.2, 0.06), cf = L(0, 2.3, 4.53), color = Palette.ButterYellow, collide = false })
+		P({ name = "BandRear", size = Vector3.new(0.06, 2.2, 8.2), cf = L(-9.03, 2.3, 0), color = Palette.ButterYellow, collide = false })
+		P({ name = "TrimFront", size = Vector3.new(17.6, 0.16, 0.08), cf = L(0, 3.45, 4.54), color = Palette.ToastBrown, collide = false })
+		P({ name = "TrimBack", size = Vector3.new(17.6, 0.16, 0.08), cf = L(0, 3.45, -4.54), color = Palette.ToastBrown, collide = false })
+		-- 지붕
+		Shapes.roundedBoxX({ name = "Roof", size = Vector3.new(18.6, 0.8, 9.6), radius = 0.4, cf = L(0, 8.95, 0), color = Palette.ButterYellow, parent = body })
+		-- 바닥
+		P({ name = "Floor", size = Vector3.new(17.2, 0.2, 8.2), cf = L(0, FLOOR_TOP - 0.1, 0), color = Palette.Wood, parent = interior })
 
-	---------------------------------------------------------------- 운전석 (장난감 같은 둥근 캡)
-	Shapes.roundedBox({ name = "CabLower", size = Vector3.new(4.4, 3.4, 8.4), radius = 0.7, cf = L(11.1, 2.9, 0), color = Palette.ButterYellow, parent = body })
-	Shapes.roundedBox({ name = "CabUpper", size = Vector3.new(3.2, 2.8, 8.0), radius = 0.7, cf = L(10.4, 5.6, 0), color = Palette.MilkCream, parent = body })
-	P({ name = "Windshield", size = Vector3.new(0.1, 1.7, 6.4), cf = L(12.02, 5.75, 0), color = Palette.Glass, reflect = 0.15, alpha = 0.1 })
-	for _, z in { -4.02, 4.02 } do
-		P({ name = "SideWindow", size = Vector3.new(2.0, 1.4, 0.06), cf = L(10.4, 5.9, z), color = Palette.Glass, reflect = 0.15 })
-	end
-	for _, z in { -2.9, 2.9 } do
-		Shapes.ball({ name = "Headlight", size = Vector3.new(0.8, 0.8, 0.8), cf = L(13.2, 3.4, z), color = Palette.CreamLight, parent = body })
-		Shapes.cylinderX({ name = "HeadlightRim", length = 0.2, diameter = 0.95, cf = L(13.1, 3.4, z), color = Palette.ToastBrown, parent = body })
-	end
-	Shapes.roundedBoxX({ name = "Bumper", size = Vector3.new(0.6, 0.6, 8.6), radius = 0.25, cf = L(13.35, 1.55, 0), color = Palette.ToastBrown, parent = body })
-	Shapes.roundedBoxX({ name = "BumperRear", size = Vector3.new(0.6, 0.6, 8.6), radius = 0.25, cf = L(-9.3, 1.3, 0), color = Palette.ToastBrown, parent = body })
-	-- 그릴 (미소처럼 보이는 가로줄)
-	for i = 0, 2 do
-		P({ name = "Grille", size = Vector3.new(0.08, 0.12, 2.4 - i * 0.5), cf = L(13.32, 2.6 - i * 0.25, 0), color = Palette.ToastBrown, collide = false })
-	end
+		---------------------------------------------------------------- 운전석 (장난감 같은 둥근 캡)
+		Shapes.roundedBox({ name = "CabLower", size = Vector3.new(4.4, 3.4, 8.4), radius = 0.7, cf = L(11.1, 2.9, 0), color = Palette.ButterYellow, parent = body })
+		Shapes.roundedBox({ name = "CabUpper", size = Vector3.new(3.2, 2.8, 8.0), radius = 0.7, cf = L(10.4, 5.6, 0), color = Palette.MilkCream, parent = body })
+		P({ name = "Windshield", size = Vector3.new(0.1, 1.7, 6.4), cf = L(12.02, 5.75, 0), color = Palette.Glass, reflect = 0.15, alpha = 0.1 })
+		for _, z in { -4.02, 4.02 } do
+			P({ name = "SideWindow", size = Vector3.new(2.0, 1.4, 0.06), cf = L(10.4, 5.9, z), color = Palette.Glass, reflect = 0.15 })
+		end
+		for _, z in { -2.9, 2.9 } do
+			Shapes.ball({ name = "Headlight", size = Vector3.new(0.8, 0.8, 0.8), cf = L(13.2, 3.4, z), color = Palette.CreamLight, parent = body })
+			Shapes.cylinderX({ name = "HeadlightRim", length = 0.2, diameter = 0.95, cf = L(13.1, 3.4, z), color = Palette.ToastBrown, parent = body })
+		end
+		Shapes.roundedBoxX({ name = "Bumper", size = Vector3.new(0.6, 0.6, 8.6), radius = 0.25, cf = L(13.35, 1.55, 0), color = Palette.ToastBrown, parent = body })
+		Shapes.roundedBoxX({ name = "BumperRear", size = Vector3.new(0.6, 0.6, 8.6), radius = 0.25, cf = L(-9.3, 1.3, 0), color = Palette.ToastBrown, parent = body })
+		-- 그릴 (미소처럼 보이는 가로줄)
+		for i = 0, 2 do
+			P({ name = "Grille", size = Vector3.new(0.08, 0.12, 2.4 - i * 0.5), cf = L(13.32, 2.6 - i * 0.25, 0), color = Palette.ToastBrown, collide = false })
+		end
 
-	---------------------------------------------------------------- 뒷문 + 발판
-	local door = P({ name = "RearDoor", size = Vector3.new(0.15, 4.8, 2.6), cf = L(-9.05, 3.8, 0), color = Palette.ToastBrown })
-	P({ name = "RearDoorWindow", size = Vector3.new(0.06, 1.2, 1.6), cf = L(-9.15, 4.9, 0), color = Palette.Glass, collide = false })
-	Shapes.ball({ name = "Knob", size = Vector3.new(0.3, 0.3, 0.3), cf = L(-9.2, 3.6, 0.9), color = Palette.ButterYellow, parent = body })
-	Shapes.roundedSlab({ name = "Step", size = Vector3.new(1.4, 0.4, 2.8), radius = 0.2, cf = L(-10.0, 0.6, 0), color = Palette.Wood, parent = body })
+		---------------------------------------------------------------- 뒷문 + 발판
+		door = P({ name = "RearDoor", size = Vector3.new(0.15, 4.8, 2.6), cf = L(-9.05, 3.8, 0), color = Palette.ToastBrown })
+		P({ name = "RearDoorWindow", size = Vector3.new(0.06, 1.2, 1.6), cf = L(-9.15, 4.9, 0), color = Palette.Glass, collide = false })
+		Shapes.ball({ name = "Knob", size = Vector3.new(0.3, 0.3, 0.3), cf = L(-9.2, 3.6, 0.9), color = Palette.ButterYellow, parent = body })
+		Shapes.roundedSlab({ name = "Step", size = Vector3.new(1.4, 0.4, 2.8), radius = 0.2, cf = L(-10.0, 0.6, 0), color = Palette.Wood, parent = body })
+
+	end
 
 	local enterPrompt = Instance.new("ProximityPrompt")
 	enterPrompt.Name = "EnterPrompt"
@@ -121,46 +127,53 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 	enterPrompt.RequiresLineOfSight = false
 	enterPrompt.Parent = door
 
-	---------------------------------------------------------------- 차양 (버터/크림 줄무늬) + 지붕 간판
-	local stripeW = 11.6 / 8
-	for i = 0, 7 do
-		local x = -5.8 + stripeW * (i + 0.5)
-		local color = (i % 2 == 0) and Palette.ButterYellow or Palette.CreamLight
-		P({ name = "Awning", size = Vector3.new(stripeW, 0.12, 2.8), cf = L(x, 8.05, 5.75) * CFrame.Angles(math.rad(20), 0, 0), color = color, collide = false })
-		Shapes.ball({ name = "Scallop", size = Vector3.new(stripeW * 0.9, stripeW * 0.9, stripeW * 0.9), cf = L(x, 7.45, 7.05), color = color, collide = false, parent = body })
-	end
-	for _, x in { -5.6, 5.6 } do
-		P({ name = "AwningArm", size = Vector3.new(0.12, 0.12, 2.9), cf = L(x, 7.55, 5.7) * CFrame.Angles(math.rad(20), 0, 0), color = Palette.ToastBrown, collide = false })
-	end
-
-	local sign = P({ name = "RoofSign", size = Vector3.new(8.4, 1.9, 0.4), cf = L(0.6, 10.55, 0.6), color = Palette.CreamLight })
-	Shapes.label(sign, Enum.NormalId.Back, "BASAK TOAST", Palette.ToastBrown, { ppu = 40, padding = 0.06 })
-	Shapes.label(sign, Enum.NormalId.Front, "BASAK TOAST", Palette.ToastBrown, { ppu = 40, padding = 0.06, name = "LabelBack" })
-	P({ name = "SignFrame", size = Vector3.new(8.7, 2.2, 0.3), cf = L(0.6, 10.55, 0.6), color = Palette.ToastBrown })
-	-- 간판 왼쪽 토스트 아이콘
-	local icon = Shapes.roundedSlab({ name = "ToastIcon", size = Vector3.new(2.0, 0.5, 1.9), radius = 0.5, cf = L(-4.6, 10.6, 0.6) * CFrame.Angles(math.pi / 2, 0, 0), color = Cooking.Colors.Bread.perfect, parent = body })
-	icon:SetAttribute("Decor", true)
-	Shapes.roundedSlab({ name = "ToastIconEgg", size = Vector3.new(1.3, 0.56, 1.2), radius = 0.3, cf = L(-4.6, 10.6, 0.6) * CFrame.Angles(math.pi / 2, 0, 0), color = Palette.ButterYellow, parent = body })
-	for _, x in { -2.6, 3.8 } do
-		Shapes.cylinderY({ name = "SignPost", height = 1.4, diameter = 0.25, cf = L(x, 9.6, 0.6), color = Palette.ToastBrown, parent = body })
-	end
-
-	-- 바깥 선반 + 메뉴판
-	Shapes.roundedSlab({ name = "Ledge", size = Vector3.new(11.4, 0.2, 1.0), radius = 0.2, cf = L(0, COUNTER_TOP, 4.95), color = Palette.Wood, parent = body })
-	local menuBoard = P({ name = "MenuBoard", size = Vector3.new(2.6, 2.6, 0.1), cf = L(7.15, 5.85, 4.56), color = Palette.CreamLight, collide = false })
-	local lines = {}
-	for _, menuId in Menu.DisplayOrder do
-		local item = Menu.Items[menuId]
-		if item.enabled then
-			table.insert(lines, Localize.get("ko", item.nameKey) .. "  " .. Localize.money(item.price))
+	local sign
+	if storefront then
+		sign = P({ name = "RoofSign", size = Vector3.new(10, 1.8, 0.25), cf = L(0, 11.2, 4.6), color = Palette.CreamLight, collide = false })
+		Shapes.label(sign, Enum.NormalId.Back, "BASAK TOAST", Palette.ToastBrown, { ppu = 40 })
+	else
+		---------------------------------------------------------------- 차양 (버터/크림 줄무늬) + 지붕 간판
+		local stripeW = 11.6 / 8
+		for i = 0, 7 do
+			local x = -5.8 + stripeW * (i + 0.5)
+			local color = (i % 2 == 0) and Palette.ButterYellow or Palette.CreamLight
+			P({ name = "Awning", size = Vector3.new(stripeW, 0.12, 2.8), cf = L(x, 8.05, 5.75) * CFrame.Angles(math.rad(20), 0, 0), color = color, collide = false })
+			Shapes.ball({ name = "Scallop", size = Vector3.new(stripeW * 0.9, stripeW * 0.9, stripeW * 0.9), cf = L(x, 7.45, 7.05), color = color, collide = false, parent = body })
 		end
+		for _, x in { -5.6, 5.6 } do
+			P({ name = "AwningArm", size = Vector3.new(0.12, 0.12, 2.9), cf = L(x, 7.55, 5.7) * CFrame.Angles(math.rad(20), 0, 0), color = Palette.ToastBrown, collide = false })
+		end
+
+		sign = P({ name = "RoofSign", size = Vector3.new(8.4, 1.9, 0.4), cf = L(0.6, 10.55, 0.6), color = Palette.CreamLight })
+		Shapes.label(sign, Enum.NormalId.Back, "BASAK TOAST", Palette.ToastBrown, { ppu = 40, padding = 0.06 })
+		Shapes.label(sign, Enum.NormalId.Front, "BASAK TOAST", Palette.ToastBrown, { ppu = 40, padding = 0.06, name = "LabelBack" })
+		P({ name = "SignFrame", size = Vector3.new(8.7, 2.2, 0.3), cf = L(0.6, 10.55, 0.6), color = Palette.ToastBrown })
+		-- 간판 왼쪽 토스트 아이콘
+		local icon = Shapes.roundedSlab({ name = "ToastIcon", size = Vector3.new(2.0, 0.5, 1.9), radius = 0.5, cf = L(-4.6, 10.6, 0.6) * CFrame.Angles(math.pi / 2, 0, 0), color = Cooking.Colors.Bread.perfect, parent = body })
+		icon:SetAttribute("Decor", true)
+		Shapes.roundedSlab({ name = "ToastIconEgg", size = Vector3.new(1.3, 0.56, 1.2), radius = 0.3, cf = L(-4.6, 10.6, 0.6) * CFrame.Angles(math.pi / 2, 0, 0), color = Palette.ButterYellow, parent = body })
+		for _, x in { -2.6, 3.8 } do
+			Shapes.cylinderY({ name = "SignPost", height = 1.4, diameter = 0.25, cf = L(x, 9.6, 0.6), color = Palette.ToastBrown, parent = body })
+		end
+
+		-- 바깥 선반 + 메뉴판
+		Shapes.roundedSlab({ name = "Ledge", size = Vector3.new(11.4, 0.2, 1.0), radius = 0.2, cf = L(0, COUNTER_TOP, 4.95), color = Palette.Wood, parent = body })
+		local menuBoard = P({ name = "MenuBoard", size = Vector3.new(2.6, 2.6, 0.1), cf = L(7.15, 5.85, 4.56), color = Palette.CreamLight, collide = false })
+		local lines = {}
+		for _, menuId in Menu.DisplayOrder do
+			local item = Menu.Items[menuId]
+			if item.enabled then
+				table.insert(lines, Localize.get("ko", item.nameKey) .. "  " .. Localize.money(item.price))
+			end
+		end
+		Shapes.label(menuBoard, Enum.NormalId.Back, "메뉴\n" .. table.concat(lines, "\n"), Palette.ToastBrown, { ppu = 50, padding = 0.08, font = Enum.Font.GothamBold })
+
 	end
-	Shapes.label(menuBoard, Enum.NormalId.Back, "메뉴\n" .. table.concat(lines, "\n"), Palette.ToastBrown, { ppu = 50, padding = 0.08, font = Enum.Font.GothamBold })
 
 	---------------------------------------------------------------- 롤업 셔터 (영업창 개폐, GDD 6.1)
 	local shutterClosedSize = Vector3.new(12.6, 3.2, 0.12)
 	local shutterOpenSize = Vector3.new(12.6, 0.22, 0.12)
-	local shutter = P({ name = "Shutter", size = shutterClosedSize, cf = L(0, 5.8, 4.6), color = Palette.ButterYellow })
+	local shutter = P({ name = "Shutter", collide = not storefront, size = shutterClosedSize, cf = L(0, 5.8, 4.6), color = Palette.ButterYellow })
 	shutter:SetAttribute("Interact", "Window")
 	shutter:SetAttribute("TruckId", id)
 	local shutterGui = Shapes.label(shutter, Enum.NormalId.Back, "준비 중", Palette.ToastBrown, { ppu = 30, padding = 0.25, name = "ClosedLabel" })
@@ -399,17 +412,20 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 	})
 
 	---------------------------------------------------------------- 손님 쪽: 데크, 줄 서는 위치, 동선
-	Shapes.roundedSlab({ name = "Deck", size = Vector3.new(18.0, 0.1, 5.2), radius = 0.6, cf = L(-3.0, 0.05, 8.0), color = Palette.Path, parent = body })
 	local queue = {}
-	for i = 0, Cooking.Customer.MaxQueue - 1 do
-		-- 손님은 트럭 쪽(-Z)을 바라본다
-		queue[i + 1] = L(-i * 2.6, 0.1, 6.9 + i * 0.8)
-	end
+	if not storefront then
+		Shapes.roundedSlab({ name = "Deck", size = Vector3.new(18.0, 0.1, 5.2), radius = 0.6, cf = L(-3.0, 0.05, 8.0), color = Palette.Path, parent = body })
+		for i = 0, Cooking.Customer.MaxQueue - 1 do
+			-- 손님은 트럭 쪽(-Z)을 바라본다
+			queue[i + 1] = L(-i * 2.6, 0.1, 6.9 + i * 0.8)
+		end
 
-	-- 정면 화분과 A형 입간판
-	for _, x in { -11.8, 7.4 } do
-		Shapes.cylinderY({ name = "Planter", height = 0.9, diameter = 1.3, cf = L(x, 0.45, 9.8), color = Palette.TomatoRed, parent = body })
-		Shapes.ball({ name = "Bush", size = Vector3.new(1.6, 1.6, 1.6), cf = L(x, 1.3, 9.8), color = Palette.SageGreen, parent = body })
+		-- 정면 화분과 A형 입간판
+		for _, x in { -11.8, 7.4 } do
+			Shapes.cylinderY({ name = "Planter", height = 0.9, diameter = 1.3, cf = L(x, 0.45, 9.8), color = Palette.TomatoRed, parent = body })
+			Shapes.ball({ name = "Bush", size = Vector3.new(1.6, 1.6, 1.6), cf = L(x, 1.3, 9.8), color = Palette.SageGreen, parent = body })
+		end
+
 	end
 
 	model.Parent = parent
@@ -417,6 +433,7 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance)
 	return {
 		id = id,
 		model = model,
+		ownerSignAnchor = sign,
 		origin = origin,
 		itemsFolder = items,
 		slots = slots,

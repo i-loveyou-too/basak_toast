@@ -13,7 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = {}
 
-Net.Events = { "Interact", "Kitchen", "Notify", "Orders", "Fx", "Coach", "Tutorial", "Language", "ShiftSummary", "BuyEquipment" }
+Net.Events = { "Interact", "Kitchen", "Notify", "Orders", "Fx", "Coach", "Tutorial", "Language", "ShiftSummary", "BuyEquipment", "Shop" }
 
 local folder: Folder? = nil
 

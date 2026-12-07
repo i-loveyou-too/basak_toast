@@ -5,6 +5,7 @@
 local EconomyService = {}
 
 EconomyService.ledgers = {}
+EconomyService.venues = {}
 
 local function newLedger()
 	return { revenue = 0, tips = 0, ingredients = 0, refunds = 0, served = 0, wasted = 0 }
@@ -17,16 +18,23 @@ end
 function EconomyService:Start() end
 
 function EconomyService:ledger(player: Player)
-	local l = self.ledgers[player]
-	if not l then
-		l = newLedger()
-		self.ledgers[player] = l
+	local venue = self.venues[player] or "Truck"
+	local ledgers = self.ledgers[player]
+	if not ledgers then
+		ledgers = {}
+		self.ledgers[player] = ledgers
 	end
-	return l
+	if not ledgers[venue] then ledgers[venue] = newLedger() end
+	return ledgers[venue]
+end
+
+function EconomyService:selectVenue(player: Player, venue: string)
+	self.venues[player] = venue
 end
 
 function EconomyService:clear(player: Player)
 	self.ledgers[player] = nil
+	self.venues[player] = nil
 end
 
 function EconomyService:beginShift(player: Player)
@@ -37,7 +45,9 @@ function EconomyService:beginShift(player: Player)
 end
 
 function EconomyService:closeShift(player: Player)
-	local l = self.ledgers[player]
+	local ledgers = self.ledgers[player]
+	local venue = self.venues[player] or "Truck"
+	local l = ledgers and ledgers[venue]
 	if not l or not l.active then
 		return nil
 	end
@@ -61,7 +71,7 @@ function EconomyService:closeShift(player: Player)
 		data.stats.lastShift = summary
 		self.S.PlayerDataService:markDirty(player)
 	end
-	self:clear(player)
+	ledgers[venue] = nil
 	return summary
 end
 

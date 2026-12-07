@@ -169,6 +169,8 @@ local function hintFor(target: Instance): string?
 		return not empty and T("hint.trash") or nil
 	elseif kind == "Window" then
 		return target:GetAttribute("Open") and T("hint.closeWindow") or T("hint.openWindow")
+	elseif kind == "ShopPickup" then
+		return T("shop.usePickup")
 	elseif kind == "Customer" then
 		local state = target:GetAttribute("State")
 		local menuId = target:GetAttribute("MenuId")
@@ -176,6 +178,7 @@ local function hintFor(target: Instance): string?
 		if state == "Ordering" then
 			return T("hint.takeOrder")
 		elseif state == "Waiting" then
+			if player:GetAttribute("VenueType") == "Shop" then return T("shop.usePickup") end
 			if held == "WrappedToast" then
 				return T("hint.serve") .. "  ·  " .. menuName
 			end

@@ -12,6 +12,8 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
 local Equipment = require(Shared.Config.Equipment)
+local Shop = require(Shared.Config.Shop)
+local ShopLayout = require(Shared.Util.ShopLayout)
 local Menu = require(Shared.Recipes.Menu)
 local ItemVisuals = require(Shared.Visuals.ItemVisuals)
 local Localize = require(Shared.Localization.Localize)
@@ -102,6 +104,10 @@ local function mountProgression(safe, book, settingsPanel)
 	local shop = button(safe, "EquipmentShop", Palette.CreamLight)
 	shop.AnchorPoint = Vector2.new(1, 0)
 	shop.Visible = false
+	local venue = button(safe, "VenueManagement", Palette.CreamLight)
+	venue.AnchorPoint = Vector2.new(1, 0)
+	venue.Visible = false
+	local shopRemote = Net.get("Shop")
 
 	local shade = Instance.new("Frame")
 	shade.Name = "Progression"
@@ -177,28 +183,136 @@ local function mountProgression(safe, book, settingsPanel)
 		return r
 	end
 
-	local view, summary, result
-	local function render()
+	local view, summary, result, shopResult
+	local level, furniture, seats, selected = 0, {}, 0, nil
+	local show, render
+	local function shopRow(key, text, actionText, action)
+		local r = row(key, 52, Palette.CreamShade)
+		local name = label(r, text, 14)
+		name.AutomaticSize = Enum.AutomaticSize.None
+		name.Size = UDim2.new(1, -132, 1, 0)
+		name.Position = UDim2.fromOffset(10, 0)
+		name.TextWrapped = true
+		name.TextXAlignment = Enum.TextXAlignment.Left
+		if actionText then
+			local b = button(r, key .. "Action", action and Palette.ButterYellow or Palette.CreamLight)
+			b.AnchorPoint = Vector2.new(1, 0.5)
+			b.Position = UDim2.new(1, -6, 0.5, 0)
+			b.Size = UDim2.fromOffset(109, 42)
+			b.TextSize = 13
+			b.TextWrapped = true
+			b.Text = actionText
+			b.Interactable = action ~= nil
+			if action then b.Activated:Connect(action) end
+		end
+		return r
+	end
+
+	local function renderVenue()
+		local active = player:GetAttribute("VenueType")
+		shopRow("Truck", T("shop.truck"), T(active == "Truck" and "shop.active" or "shop.select"),
+			active ~= "Truck" and function() shopRemote:FireServer("select", "Truck") end or nil)
+		if level == 0 then
+			shopRow("Shop", T("shop.vacant"), T("shop.cost", { price = Localize.money(Shop.Price) }),
+				function() shopRemote:FireServer("purchase") end)
+			return
+		end
+		shopRow("Shop", T("shop.level", { level = level, seats = seats }), T(active == "Shop" and "shop.active" or "shop.select"),
+			active ~= "Shop" and function() shopRemote:FireServer("select", "Shop") end or nil)
+		shopRow("Furniture", T("shop.furniture"), T("shop.edit"), function() show("layout") end)
+		local upgrade = Shop.Levels[level + 1]
+		if upgrade then
+			shopRow("Expansion", T("shop.expand", { rows = upgrade.rows }), T("shop.cost", { price = Localize.money(upgrade.price) }),
+				function() shopRemote:FireServer("expand") end)
+		end
+	end
+
+	local function renderLayout()
+		local plan = ShopLayout.plan(level, furniture)
+		if not plan then return end
+		local help = shopRow("LayoutHelp", T("shop.layoutHelp"), T("shop.back"), function() show("venue") end)
+		help.Size = UDim2.new(1, -6, 0, 72)
+		local grid = row("FloorPlan", 38 * plan.rows + 8, Palette.CreamShade)
+		local arrows = { "↑", "←", "↓", "→" }
+		local entryX, entryZ = Shop.entry(level)
+		for z = 1, plan.rows do
+			for x = 1, Shop.Columns do
+				local itemId = plan.occupied[ShopLayout.key(x, z)]
+				local item = furniture[itemId]
+				local reserved = Shop.reserved(level, x, z)
+				local cell = button(grid, "Cell" .. x .. "_" .. z, itemId and itemId == selected and Palette.ButterYellow
+					or item and Palette.SageGreen or reserved and Palette.Path or Palette.CreamLight)
+				cell.Position = UDim2.new((x - 1) / Shop.Columns, 4, 0, 5 + (z - 1) * 38)
+				cell.Size = UDim2.new(1 / Shop.Columns, -8, 0, 34)
+				cell.TextSize = 13
+				cell.Text = item and (item.x == x and item.z == z and Shop.Items[item.kind].mark .. arrows[item.rotation + 1] or "·")
+					or (x == entryX and z == entryZ and "⇧" or "")
+				cell.Interactable = not reserved
+				cell.Activated:Connect(function()
+					if itemId then
+						selected = itemId
+						render()
+					elseif selected and not reserved then
+						shopRemote:FireServer("place", selected, x, z)
+					end
+				end)
+			end
+		end
+		local item = furniture[selected]
+		if item then
+			shopRow("Rotate", T("shop." .. item.kind) .. " #" .. selected, T("shop.rotate"),
+				function() shopRemote:FireServer("rotate", selected) end)
+			if item.x then
+				shopRow("Remove", T("shop.storage"), T("shop.remove"),
+					function() shopRemote:FireServer("remove", selected) end)
+			end
+		end
+		for id, owned in furniture do
+			if owned.x then continue end
+			shopRow("Stored" .. id, T("shop." .. owned.kind) .. " #" .. id,
+				T(id == selected and "shop.chosen" or "shop.place"), function()
+					selected = id
+					render()
+					scroll.CanvasPosition = Vector2.zero
+				end)
+		end
+		for _, id in Shop.Order do
+			local itemSpec = Shop.Items[id]
+			shopRow("Buy" .. id, T("shop." .. id), T("shop.cost", { price = Localize.money(itemSpec.price) }),
+				function() shopRemote:FireServer("buy", id) end)
+		end
+	end
+
+	render = function()
 		shop.Visible = player:GetAttribute("TruckId") ~= nil and player:GetAttribute("StoreOpen") ~= true
 			and not player:GetAttribute("CameraSettingsOpen") and not player:GetAttribute("RecipeBookOpen")
 		shop.Position = UDim2.new(1, 0, 0, player:GetAttribute("InKitchen") and 134 or 92)
 		shop.Text = T("equipment.title")
+		venue.Visible = player:GetAttribute("TruckId") ~= nil
+			and not player:GetAttribute("CameraSettingsOpen") and not player:GetAttribute("RecipeBookOpen")
+		venue.Position = shop.Position + UDim2.fromOffset(0, shop.Visible and 48 or 0)
+		venue.Text = T("shop.title")
 		if not view then return end
 		for _, r in rows do r:Destroy() end
 		table.clear(rows)
 
 		local inShop = view == "shop"
 		local cash = player:GetAttribute("Cash") or 0
-		title.Text = T(inShop and "equipment.title" or "ui.shiftTitle")
+		local manage = view == "venue" or view == "layout"
+		title.Text = T(manage and "shop.title" or inShop and "equipment.title" or "ui.shiftTitle")
 		balance.Text = T("equipment.balance", { cash = Localize.money(cash) })
 		close.Text = T("ui.progressionClose")
 		nextButton.Text = T("equipment.title")
-		nextButton.Visible = not inShop
-		status.Visible = inShop
-		status.Text = result and T("equipment." .. result) or ""
+		nextButton.Visible = view == "receipt"
+		status.Visible = inShop or manage
+		status.Text = manage and (shopResult and T("shop." .. shopResult) or "") or (result and T("equipment." .. result) or "")
 		status.TextColor3 = Palette.BrownDeep
 
-		if inShop then
+		if view == "venue" then
+			renderVenue()
+		elseif view == "layout" then
+			renderLayout()
+		elseif inShop then
 			for _, id in Equipment.Order do
 				local item = Equipment.Items[id]
 				local owned = player:GetAttribute("Equipment" .. id)
@@ -243,8 +357,8 @@ local function mountProgression(safe, book, settingsPanel)
 		end
 	end
 
-	local function show(nextView)
-		view, result = nextView, nil
+	show = function(nextView)
+		view, result, shopResult = nextView, nil, nil
 		shade.Visible = view ~= nil
 		player:SetAttribute("ProgressionOpen", shade.Visible)
 		if view then
@@ -260,6 +374,17 @@ local function mountProgression(safe, book, settingsPanel)
 	close.Activated:Connect(function() show(nil) end)
 	nextButton.Activated:Connect(function() show("shop") end)
 	shop.Activated:Connect(function() show("shop") end)
+	venue.Activated:Connect(function()
+		show("venue")
+		shopRemote:FireServer("view")
+	end)
+	shopRemote.OnClientEvent:Connect(function(nextLevel, nextFurniture, nextSeats, message)
+		local boughtFurniture = #nextFurniture > #furniture
+		if boughtFurniture then selected = #nextFurniture end
+		level, furniture, seats, shopResult = nextLevel, nextFurniture, nextSeats, message
+		render()
+		if boughtFurniture and view == "layout" then scroll.CanvasPosition = Vector2.zero end
+	end)
 	Net.get("ShiftSummary").OnClientEvent:Connect(function(receipt)
 		summary = receipt
 		show("receipt")
@@ -268,7 +393,7 @@ local function mountProgression(safe, book, settingsPanel)
 		result = message
 		render()
 	end)
-	for _, attr in { "TruckId", "InKitchen", "StoreOpen", "Cash", "Language", "CameraSettingsOpen", "RecipeBookOpen" } do
+	for _, attr in { "TruckId", "VenueType", "InKitchen", "StoreOpen", "Cash", "Language", "CameraSettingsOpen", "RecipeBookOpen" } do
 		player:GetAttributeChangedSignal(attr):Connect(render)
 	end
 	for _, id in Equipment.Order do
@@ -1030,6 +1155,10 @@ function HUD.refreshKitchen()
 		player:SetAttribute("CameraSettingsOpen", false)
 	end
 	refs.exit.Visible = inKitchen
+	for _, card in refs.orderList:GetChildren() do
+		local pickup = card:FindFirstChild("Pickup")
+		if pickup then pickup.Interactable = inKitchen end
+	end
 	refs.orderList.Visible = inKitchen or #orders > 0
 	HUD.refreshRecipeSummary()
 	refs.enter.Visible = not inKitchen and player:GetAttribute("TruckId") ~= nil
@@ -1181,7 +1310,7 @@ local function makeCard(t)
 	card.BackgroundColor3 = Palette.CreamLight
 	card.BackgroundTransparency = 0.05
 	local menu = Menu.Items[t.menuId]
-	card.Size = UDim2.new(1, -6, 0, 145)
+	card.Size = UDim2.new(1, -6, 0, 171)
 	card:SetAttribute("Language", locale())
 	card.Parent = refs.orderList
 	corner(card, UDim.new(0, 14))
@@ -1250,6 +1379,33 @@ local function makeCard(t)
 		note.Parent = card
 	end
 
+	local fulfilment = label(card, T("shop." .. (t.fulfilment or "Takeout")), 12, Palette.BrownDeep)
+	fulfilment.Position = UDim2.fromOffset(12, 129)
+	if player:GetAttribute("VenueType") == "Shop" then
+		local pickup = Instance.new("TextButton")
+		pickup.Name = "Pickup"
+		pickup.Size = UDim2.fromOffset(76, 28)
+		pickup.AnchorPoint = Vector2.new(1, 0)
+		pickup.Position = UDim2.new(1, -10, 0, 122)
+		pickup.BackgroundColor3 = Palette.SageGreen
+		pickup.TextColor3 = Palette.BrownDeep
+		pickup.Font = FONT
+		pickup.TextSize = 13
+		pickup.Text = T("shop.serve")
+		pickup.Interactable = player:GetAttribute("InKitchen") == true
+		pickup.Parent = card
+		corner(pickup)
+		pickup.Activated:Connect(function()
+			if not player:GetAttribute("InKitchen") or player:GetAttribute("ProgressionOpen")
+				or player:GetAttribute("RecipeBookOpen") or player:GetAttribute("CameraSettingsOpen") then return end
+			local trucks = workspace:FindFirstChild("Trucks")
+			local venueId = player:GetAttribute("TruckId")
+			local shop = trucks and venueId and trucks:FindFirstChild("Shop_" .. venueId)
+			local shelf = shop and shop:FindFirstChild("ServicePickup")
+			if shelf then Net.get("Interact"):FireServer(shelf, nil, t.id) end
+		end)
+	end
+
 	local barBack = Instance.new("Frame")
 	barBack.Name = "BarBack"
 	barBack.BackgroundColor3 = Palette.CreamShade
@@ -1293,6 +1449,8 @@ function HUD.setOrders(list)
 		card:SetAttribute("Deadline", t.deadline)
 		card:SetAttribute("Total", t.patienceTotal)
 		card:SetAttribute("Status", t.status)
+		local pickup = card:FindFirstChild("Pickup")
+		if pickup then pickup.Visible = t.status == "Accepted" or t.status == "Cooking" or t.status == "Ready" end
 	end
 	for _, c in refs.orderList:GetChildren() do
 		if c:IsA("Frame") and not alive[c.Name] then

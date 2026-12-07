@@ -13,7 +13,7 @@ local Feedback = require(script.Parent.Parent.Util.Feedback)
 local PlayerDataService = {}
 
 local STORE_NAME = "BasakToast_PlayerData"
-local SCHEMA_VERSION = 4
+local SCHEMA_VERSION = 5
 local AUTOSAVE_INTERVAL = 120
 local RETRIES = 3
 
@@ -52,6 +52,7 @@ local DEFAULT_DATA = {
 		eggMoldSlots = 1,
 		equipment = {},
 	},
+	shop = { level = 0, selected = "Truck", furniture = {}, equipment = {} },
 	-- 첫 판매까지 안내하는 튜토리얼 (CoachService)
 	tutorial = {
 		done = false,
@@ -94,6 +95,9 @@ local function migrate(data)
 	end
 	if data.schema < 4 then
 		data.schema = 4 -- 장비 해금 테이블은 fillDefaults에서 추가한다.
+	end
+	if data.schema < 5 then
+		data.schema = 5 -- 고정 매장 기본값은 fillDefaults에서 추가한다.
 	end
 	return data
 end
@@ -216,8 +220,9 @@ function PlayerDataService:publish(player: Player)
 	end
 	table.sort(unlocked)
 	player:SetAttribute("UnlockedMenus", table.concat(unlocked, ","))
+	local equipment = player:GetAttribute("VenueType") == "Shop" and data.shop.equipment or data.unlocks.equipment
 	for _, id in Equipment.Order do
-		player:SetAttribute("Equipment" .. id, data.unlocks.equipment[id] == true)
+		player:SetAttribute("Equipment" .. id, equipment[id] == true)
 	end
 	player:SetAttribute("TutorialDone", data.tutorial.done == true)
 	if player:GetAttribute("CoachEnabled") == nil then

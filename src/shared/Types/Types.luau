@@ -8,6 +8,8 @@ export type OrderStatus = "Waiting" | "Accepted" | "Cooking" | "Ready" | "Served
 -- 주문 채널: 초기에는 Verbal만 사용. POS/Kiosk/Delivery는 구조만 열어 둔다. (GDD 9장)
 export type OrderChannel = "Verbal" | "POS" | "Kiosk" | "Delivery"
 
+export type OrderFulfilment = "DineIn" | "Takeout"
+
 export type Ticket = {
 	id: number,
 	number: number,
@@ -22,6 +24,7 @@ export type Ticket = {
 	deadline: number?,
 	status: OrderStatus,
 	channel: OrderChannel,
+	fulfilment: OrderFulfilment,
 }
 
 export type CookState = {

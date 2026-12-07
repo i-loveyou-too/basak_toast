@@ -5,8 +5,8 @@
 local World = {}
 
 World.Zones = {
-	{ id = "Park", nameKey = "zone.Park", truckCFrame = CFrame.new(0, 0, 30) },
-	{ id = "School", nameKey = "zone.School", truckCFrame = CFrame.new(120, 0, 30) },
+	{ id = "Park", nameKey = "zone.Park", truckCFrame = CFrame.new(0, 0, 30), shopCFrame = CFrame.new(78, -1.25, 10) },
+	{ id = "School", nameKey = "zone.School", truckCFrame = CFrame.new(120, 0, 30), shopCFrame = CFrame.new(196, -1.25, 10) },
 }
 
 World.SpawnCFrame = CFrame.new(-24, 0.5, 36)

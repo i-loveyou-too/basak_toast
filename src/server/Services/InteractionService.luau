@@ -20,8 +20,8 @@ function InteractionService:Init(S)
 end
 
 function InteractionService:Start()
-	Net.get("Interact").OnServerEvent:Connect(function(player, target, mode)
-		local ok, err = pcall(self.onInteract, self, player, target, mode)
+	Net.get("Interact").OnServerEvent:Connect(function(player, target, mode, ticketId)
+		local ok, err = pcall(self.onInteract, self, player, target, mode, ticketId)
 		if not ok then
 			warn("[Interaction] 처리 중 오류:", err)
 		end
@@ -42,11 +42,12 @@ local function targetPosition(target: Instance): Vector3?
 	return nil
 end
 
-function InteractionService:onInteract(player: Player, target, mode)
+function InteractionService:onInteract(player: Player, target, mode, ticketId)
 	if typeof(target) ~= "Instance" or not target:IsDescendantOf(workspace) then
 		return
 	end
 	if mode ~= nil and mode ~= "flip" then return end
+	if ticketId ~= nil and (type(ticketId) ~= "number" or not (ticketId >= 1) or ticketId % 1 ~= 0) then return end
 	local t = os.clock()
 	if lastRequest[player] and t - lastRequest[player] < Cooking.InteractCooldown then
 		return
@@ -95,6 +96,8 @@ function InteractionService:onInteract(player: Player, target, mode)
 	end
 	if kind == "Customer" then
 		return self.S.CustomerService:onInteract(player, ts, target)
+	elseif kind == "ShopPickup" and refs.isShop and target == refs.pickup then
+		return self.S.CustomerService:pickup(player, refs, ticketId)
 	elseif kind == "Window" then
 		return self.S.CustomerService:toggleOpen(player, ts)
 	end

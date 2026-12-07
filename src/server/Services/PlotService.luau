@@ -1,7 +1,5 @@
 --!nonstrict
--- 영업 구역의 푸드트럭 생성과 소유권 배정, 주방 출입 (GDD 5장, 6장)
--- Phase 1: 구역마다 트럭 한 대. 접속한 플레이어에게 빈 트럭을 배정한다.
--- Phase 2에서 차량 운전/주차가 들어오면 "주차된 트럭에서만 영업 시작" 규칙으로 바뀐다.
+-- 영업장 배정, 선택 및 주방 출입.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,11 +9,13 @@ local Net = require(Shared.Constants.Net)
 local Localize = require(Shared.Localization.Localize)
 local Palette = require(Shared.Config.Palette)
 local TruckBuilder = require(script.Parent.Parent.World.TruckBuilder)
+local ShopBuilder = require(script.Parent.Parent.World.ShopBuilder)
 local Feedback = require(script.Parent.Parent.Util.Feedback)
 
 local PlotService = {}
 
-PlotService.trucks = {} -- [truckId] = refs (TruckBuilder 결과 + owner)
+PlotService.trucks = {} -- 기존 주방 식별자(TruckId)로 트럭과 매장을 조회한다.
+PlotService.assignments = {}
 PlotService.order = {}
 
 local KITCHEN_WALK_SPEED = 0
@@ -29,7 +29,9 @@ function PlotService:Init(S)
 	for _, zone in World.Zones do
 		local refs = TruckBuilder.build(zone.id, zone.truckCFrame, folder)
 		refs.zone = zone
-		refs.owner = nil
+		refs.shop = ShopBuilder.build(zone.id .. "Shop", zone.shopCFrame, folder)
+		self.trucks[refs.shop.id] = refs.shop
+		self:makeOwnerSign(refs.shop)
 		self.trucks[zone.id] = refs
 		table.insert(self.order, zone.id)
 		self:makeOwnerSign(refs)
@@ -38,11 +40,12 @@ end
 
 function PlotService:Start()
 	for _, refs in self.trucks do
+		if refs.isShop then self.S.ShopService:restore(refs, { level = 0, furniture = {} }) end
 		refs.enterPrompt.Triggered:Connect(function(player)
 			self:onEnterPrompt(player, refs)
 		end)
 		refs.exitPrompt.Triggered:Connect(function(player)
-			if refs.owner == player then
+			if self:getTruck(player) == refs and player:GetAttribute("InKitchen") then
 				self:exitKitchen(player)
 			end
 		end)
@@ -68,7 +71,7 @@ function PlotService:Start()
 end
 
 function PlotService:makeOwnerSign(refs)
-	local anchor = refs.model.Body:FindFirstChild("RoofSign")
+	local anchor = refs.ownerSignAnchor
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "OwnerTag"
 	gui.Adornee = anchor
@@ -116,16 +119,26 @@ function PlotService:onPlayerAdded(player: Player)
 	for _, id in self.order do
 		local refs = self.trucks[id]
 		if refs.owner == nil then
+			self.assignments[player] = refs
+			local shop = profile.data.shop
 			refs.owner = player
+			refs.shop.owner = player
+			self.S.ShopService:restore(refs.shop, shop)
 			self.S.CookingService:applyEquipment(id, profile.data.unlocks.equipment)
-			player:SetAttribute("TruckId", id)
-			refs.ownerTag.Text.Text = Localize.get((player:GetAttribute("Language") or "ko"), "ui.truck", { name = player.DisplayName })
+			self.S.CookingService:applyEquipment(refs.shop.id, shop.equipment)
+			local locale = player:GetAttribute("Language") or "ko"
+			refs.ownerTag.Text.Text = Localize.get(locale, "ui.truck", { name = player.DisplayName })
 			refs.ownerTag.Enabled = true
+			refs.shop.ownerTag.Text.Text = Localize.get(locale, "shop.owner", { name = player.DisplayName })
+			refs.shop.ownerTag.Enabled = shop.level > 0
+			self:activateVenue(player, shop.level > 0 and shop.selected == "Shop" and refs.shop or refs)
 			if player.Character then
 				self:placeAtTruck(player, player.Character)
 			end
 			task.delay(2, function()
-				Feedback.notify(player, "notify.truckAssigned", { zone = Localize.get((player:GetAttribute("Language") or "ko"), refs.zone.nameKey) }, "good")
+				if player.Parent and player:GetAttribute("VenueType") == "Truck" then
+					Feedback.notify(player, "notify.truckAssigned", { zone = Localize.get(locale, refs.zone.nameKey) }, "good")
+				end
 			end)
 			return
 		end
@@ -141,11 +154,13 @@ function PlotService:release(player: Player)
 			self.S.CustomerService:clearTruck(id)
 			self.S.CookingService:resetTruck(id)
 			self.S.CookingService:applyEquipment(id, nil)
-			self.S.OrderService:clearOwner(player.UserId)
 			refs.owner = nil
 			refs.ownerTag.Enabled = false
+			if refs.isShop then self.S.ShopService:restore(refs, { level = 0, furniture = {} }) end
 		end
 	end
+	self.S.OrderService:clearOwner(player.UserId)
+	self.assignments[player] = nil
 	self.S.EconomyService:clear(player)
 end
 
@@ -158,22 +173,48 @@ function PlotService:getTruck(player: Player)
 	return nil
 end
 
+function PlotService:getShopPlot(player)
+	local truck = self.assignments[player]
+	return truck and truck.shop
+end
+
+function PlotService:activateVenue(player, refs)
+	local venue = refs.isShop and "Shop" or "Truck"
+	self.S.EconomyService:selectVenue(player, venue)
+	player:SetAttribute("VenueType", venue)
+	player:SetAttribute("TruckId", refs.id)
+	self.S.PlayerDataService:publish(player)
+end
+
+function PlotService:selectVenue(player, venue)
+	local truck = self.assignments[player]
+	if not truck then return end
+	local refs = venue == "Shop" and truck.shop or truck
+	if refs == self:getTruck(player) then return "selected" end
+	if self.S.CustomerService:isOpen(truck.id) or self.S.CustomerService:isOpen(truck.shop.id) then return "closeFirst" end
+	if self.S.ItemService:getHeld(player) or self.S.ItemService:isBusy(player) then return "emptyHands" end
+	if player:GetAttribute("InKitchen") then self:exitKitchen(player) end
+	self:activateVenue(player, refs)
+	if player.Character then self:placeAtTruck(player, player.Character) end
+	return "selected"
+end
+
 -- 접속/리스폰 직후 넓은 마을을 헤매지 않도록 내 트럭 뒷문 앞으로 옮긴다
 function PlotService:placeAtTruck(player: Player, character: Model)
 	task.spawn(function()
 		local root = character:WaitForChild("HumanoidRootPart", 10)
+		if not root then return end
+		task.wait(0.2)
 		local refs = self:getTruck(player)
-		if root and refs and character.Parent then
-			task.wait(0.2)
-			-- 뒷문을 바라보는 방향으로 (exitCFrame은 트럭 반대쪽을 본다)
+		if refs and character == player.Character and character.Parent and not player:GetAttribute("InKitchen") then
 			character:PivotTo(refs.exitCFrame * CFrame.Angles(0, math.pi, 0))
 		end
 	end)
 end
 
 function PlotService:onEnterPrompt(player: Player, refs)
-	if refs.owner ~= player then
-		return -- 다른 트럭의 프롬프트가 동기화 지연으로 잠깐 보이더라도 내 트럭 입장을 방해하지 않는다.
+	if self:getTruck(player) ~= refs or player:GetAttribute("InKitchen") then
+		return
 	end
 	self:enterKitchen(player)
 end

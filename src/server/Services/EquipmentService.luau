@@ -29,7 +29,7 @@ function EquipmentService:buy(player, id)
 	local data = S.PlayerDataService:get(player)
 	if not refs or not data then return end
 	if S.CustomerService:isOpen(refs.id) then return "storeOpen" end
-	local owned = data.unlocks.equipment
+	local owned = refs.isShop and data.shop.equipment or data.unlocks.equipment
 	if owned[id] then return "owned" end
 	if S.EconomyService:getCash(player) < spec.price then return "noCash" end
 	if id == "Griddle" and not S.CookingService:isGriddleEmpty(refs.id) then return "emptyGriddle" end

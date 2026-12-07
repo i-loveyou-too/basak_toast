@@ -50,7 +50,7 @@ function CoachService:Start()
 		acc = 0
 		for _, refs in self.S.PlotService.trucks do
 			local owner = refs.owner
-			if owner and owner.Parent then
+			if owner and owner.Parent and self.S.PlotService:getTruck(owner) == refs then
 				local ok, err = pcall(self.update, self, owner, refs)
 				if not ok then
 					warn("[Coach] 계산 오류:", err)
@@ -115,6 +115,7 @@ function CoachService:snapshot(player: Player, refs)
 	local S = self.S
 	local ts = S.CookingService.trucks[refs.id]
 	local snap = {
+		isShop = refs.isShop == true,
 		inKitchen = player:GetAttribute("InKitchen") == true,
 		windowOpen = S.CustomerService:isOpen(refs.id),
 		board = {},
@@ -173,7 +174,7 @@ function CoachService:snapshot(player: Player, refs)
 	end
 	for _, t in S.OrderService:list(player.UserId) do
 		if OPEN_ORDER[t.status] then
-			table.insert(snap.orders, { id = t.id, menuId = t.menuId, status = t.status, customerId = t.customerId })
+			table.insert(snap.orders, { id = t.id, menuId = t.menuId, status = t.status, customerId = t.customerId, fulfilment = t.fulfilment })
 		end
 	end
 	local customers = {}
@@ -199,7 +200,7 @@ function CoachService:resolve(target, refs, ts): Instance?
 	elseif kind == "window" then
 		return refs.shutter
 	elseif kind == "station" then
-		return refs.stations[target.name]
+		return target.name == "ShopPickup" and refs.pickup or refs.stations[target.name]
 	elseif kind == "tray" then
 		return refs.holdingSlots[target.index]
 	elseif kind == "slot" then

@@ -225,7 +225,7 @@ do
 	}
 	local profile = PlayerDataService:load(buyer)
 	check("schema 3 keeps progress and starts with stock equipment",
-		profile.data.schema == 4 and profile.data.unlocks.menus.BasakBacon
+		profile.data.schema == 5 and profile.data.unlocks.menus.BasakBacon
 		and profile.data.stats.served == 5 and profile.data.tutorial.done
 		and attributes.EquipmentGriddle == false)
 	local truck = { id = "Park" }
@@ -544,6 +544,262 @@ do
 	b6.tray = { { index = 1, item = { id = 77, kind = "Egg", burnt = false } } }
 	local take = Coach.next(b6, Menu)
 	check("coach retrieves stored ingredient", take.key == "coach.takeFromTray" and take.targets[1].id == 77)
+end
+
+-------------------------------------------------- Fixed shop layout, purchases, and guest service
+do
+	local Shop = vrequire(shared.Config.Shop)
+	local Layout = vrequire(shared.Util.ShopLayout)
+	local furniture = {
+		{ kind = "Table", x = 2, z = 3, rotation = 0 },
+		{ kind = "Chair", x = 2, z = 4, rotation = 0 },
+		{ kind = "Chair", x = 1, z = 3, rotation = 3 },
+	}
+	local plan = Layout.plan(1, furniture)
+	check("two correctly facing chairs provide two seats", #plan.seats == 2 and plan.seats[2].tableId == 1)
+	local path = Layout.path(plan, 4, 5, 2, 1)
+	for _, cell in path do
+		check("guest route uses empty cells", not plan.occupied[Layout.key(cell[1], cell[2])])
+	end
+	check("guest route reaches the service row", path[#path][1] == 2 and path[#path][2] == 1)
+	furniture[2].rotation = 2
+	check("chairs facing away do not count", #Layout.plan(1, furniture).seats == 1)
+	furniture[2].rotation = 0
+	furniture[4] = { kind = "Pickup", x = 1, z = 4, rotation = 0 }
+	local _, collision = Layout.plan(1, furniture)
+	check("counter footprint collides across both squares", collision == "collision")
+	furniture[4].rotation, furniture[4].x = 3, 6
+	local rotated = Layout.plan(1, furniture)
+	check("rotated stand has a different footprint and accessible pickup",
+		rotated and rotated.pickup == 4 and rotated.occupied[Layout.key(6, 5)] == 4 and rotated.access[4] ~= nil)
+	furniture[4].x, furniture[4].z = 4, 4
+	local _, reserved = Layout.plan(1, furniture)
+	check("counter cannot block entrance", reserved == "bounds")
+	furniture[4] = { kind = "Light", x = 1, z = 7, rotation = 0 }
+	local _, outside = Layout.plan(1, furniture)
+	check("extension opens new space", outside == "bounds" and Layout.plan(2, furniture) ~= nil)
+	local wall = {}
+	for x = 1, Shop.Columns do wall[x] = { kind = "Plant", x = x, z = 3, rotation = 0 } end
+	local _, blocked = Layout.plan(1, wall)
+	check("full wall blocks customer routes", blocked == "route")
+
+	cache[ROOT .. "/src/server/World/ShopBuilder.luau"] = {
+		setOwned = function(refs, owned) refs.owned = owned end,
+		resize = function(refs, level) refs.renderedLevel = level end,
+		renderFurniture = function() end,
+	}
+	local ShopService = vrequire(serverRoot.Services.ShopService)
+	local EquipmentService = vrequire(serverRoot.Services.EquipmentService)
+	local PlayerDataService = vrequire(serverRoot.Services.PlayerDataService)
+	local saved = { schema = 4, cash = 100000, unlocks = { equipment = { Griddle = true } } }
+	local attributes = {}
+	local owner = {
+		UserId = 88,
+		SetAttribute = function(_, k, v) attributes[k] = v end,
+		GetAttribute = function(_, k) return attributes[k] end,
+	}
+	PlayerDataService.store = {
+		GetAsync = function() return saved end,
+		UpdateAsync = function(_, _, apply) saved = apply() end,
+	}
+	local profile = PlayerDataService:load(owner)
+	local data = profile.data
+	local refs = { id = "ParkShop", owner = owner, isShop = true, ownerTag = {}, furnitureModels = {}, furniture = {
+		ClearAllChildren = function() end,
+	} }
+	local active, open = nil, false
+	local S = {
+		PlayerDataService = PlayerDataService,
+		EconomyService = EconomyService,
+		PlotService = {
+			trucks = { [refs.id] = refs },
+			getTruck = function() return refs end,
+			selectVenue = function(_, _, venue)
+				if open then return "closeFirst" end
+				active = venue
+				attributes.VenueType = venue
+				EconomyService:selectVenue(owner, venue)
+				return "selected"
+			end,
+		},
+		CustomerService = { isOpen = function() return open end },
+		CookingService = { isGriddleEmpty = function() return true end, applyEquipment = function() end },
+	}
+	ShopService:Init(S)
+	EquipmentService:Init(S)
+	EconomyService:Init(S)
+	ShopService:restore(refs, data.shop)
+	local function manage(action, id, x, z)
+		return ShopService:manage(owner, refs, data.shop, action, id, x, z)
+	end
+	check("schema 4 keeps truck upgrades and has no shop", data.shop.level == 0 and data.unlocks.equipment.Griddle
+		and next(data.shop.equipment) == nil)
+	check("can't select unowned shop", manage("select", "Shop") == "notOwned" and not active)
+	check("shop purchase deducts cost once", manage("purchase") == "saved" and manage("purchase") == "owned"
+		and data.cash == 100000 - Shop.Price and refs.owned)
+	check("open venue prevents switching", (function()
+		open = true
+		local result = manage("select", "Shop")
+		open = false
+		return result == "closeFirst" and not active
+	end)())
+	EconomyService:spend(owner, 100, "ingredient")
+	check("shop can become active and uses separate equipment",
+		manage("select", "Shop") == "selected" and active == "Shop" and not attributes.EquipmentGriddle
+		and EquipmentService:buy(owner, "EggMolds") == "purchased" and data.shop.equipment.EggMolds
+		and not data.unlocks.equipment.EggMolds)
+	EconomyService:spend(owner, 200, "ingredient")
+	EconomyService:beginShift(owner)
+	check("shop shift keeps only its own prep", EconomyService:closeShift(owner).ingredients == 200)
+	manage("select", "Truck")
+	EconomyService:beginShift(owner)
+	check("truck prep survives switching venues", EconomyService:closeShift(owner).ingredients == 100)
+	manage("select", "Shop")
+
+	check("furniture is purchased into storage", manage("buy", "Table") == "saved" and data.shop.furniture[1].x == nil)
+	check("placing furniture updates plan", manage("place", 1, 2, 3) == "saved" and refs.plan.occupied[Layout.key(2, 3)] == 1)
+	manage("buy", "Chair")
+	check("invalid coordinates do not mutate storage", manage("place", 2, 0 / 0, 4) == "bounds" and data.shop.furniture[2].x == nil)
+	check("reject overlap without losing prior placement", manage("place", 2, 2, 3) == "collision" and data.shop.furniture[2].x == nil)
+	check("chair placement unlocks service", manage("place", 2, 2, 4) == "saved" and #refs.plan.seats == 1)
+	check("rotate then restore seat direction", manage("rotate", 2) == "saved" and #refs.plan.seats == 0
+		and manage("rotate", 2) == "saved" and manage("rotate", 2) == "saved" and manage("rotate", 2) == "saved"
+		and #refs.plan.seats == 1)
+	check("recall keeps owned furniture", manage("remove", 2) == "saved" and data.shop.furniture[2].x == nil)
+	check("blocked during service", (function()
+		open = true
+		local result = manage("place", 2, 2, 4)
+		open = false
+		return result == "closeFirst" and data.shop.furniture[2].x == nil
+	end)())
+	manage("place", 2, 2, 4)
+	local diner = {}
+	diner.seat = ShopService:reserve(refs, diner)
+	refs.furnitureModels[1] = { prompt = {} }
+	check("seat cannot be reserved twice", diner.seat ~= nil and ShopService:reserve(refs, {}) == nil)
+	refs.dirty[1] = {}
+	ShopService:refreshTable(refs, 1)
+	check("occupied table cannot be cleaned", not refs.furnitureModels[1].prompt.Enabled)
+	ShopService:releaseSeat(refs, diner)
+	check("dirty table blocks reseating after guest leaves", ShopService:reserve(refs, {}) == nil
+		and refs.furnitureModels[1].prompt.Enabled and manage("expand") == "cleanFirst")
+	local location = setmetatable({ Magnitude = 1 }, { __sub = function(a) return a end })
+	owner.Character = { FindFirstChild = function() return { Position = location } end }
+	ShopService:clean({ UserId = 12 }, refs, 1, { Position = location })
+	check("only the owner can clean", refs.dirty[1] ~= nil)
+	ShopService:clean(owner, refs, 1, { Position = location })
+	check("clean table can serve another guest", refs.dirty[1] == nil and ShopService:reserve(refs, {}) ~= nil)
+	check("expansion keeps existing furniture", manage("expand") == "saved" and refs.renderedLevel == 2 and #refs.plan.seats == 1)
+	check("shop state saved", PlayerDataService:save(owner))
+	PlayerDataService.profiles[owner] = nil
+	local restored = PlayerDataService:load(owner).data
+	ShopService:restore(refs, restored.shop)
+	check("shop ownership, level, equipment and layout restore",
+		refs.owned and refs.renderedLevel == 2 and #refs.plan.seats == 1
+		and restored.shop.selected == "Shop" and restored.shop.equipment.EggMolds)
+end
+
+do
+	local OrderService = vrequire(serverRoot.Services.OrderService)
+	local payout = 0
+	OrderService:Init({
+		EconomyService = { earnSale = function() payout += 1 end },
+		PlayerDataService = { get = function() return nil end },
+	})
+	local owner = { UserId = 91 }
+	local dineIn = OrderService:create(owner.UserId, 1, "BasakEgg", 1100, 100, "DineIn")
+	local takeout = OrderService:create(owner.UserId, 2, "BasakEgg", 1100, 100)
+	OrderService:accept(dineIn, 1100, 100)
+	OrderService:accept(takeout, 1100, 100)
+	local wrapped = toast(Menu.Items.BasakEgg.layers, 1)
+	local unwrapped = table.clone(wrapped)
+	unwrapped.kind = "Toast"
+	OrderService:markReady(owner)
+	check("wrapping only marks a takeout order ready", takeout.status == "Ready" and dineIn.status == "Accepted")
+	check("meal format validation leaves orders open", OrderService:serve(owner, dineIn, wrapped) == nil
+		and OrderService:serve(owner, takeout, unwrapped) == nil and payout == 0)
+	check("tray meal is served and paid once", OrderService:serve(owner, dineIn, unwrapped).correct
+		and OrderService:serve(owner, dineIn, unwrapped) == nil and payout == 1)
+	check("legacy truck order stays takeout and settles", takeout.fulfilment == "Takeout"
+		and OrderService:serve(owner, takeout, wrapped).correct and payout == 2)
+end
+
+do
+	local trace = {}
+	local function step(name)
+		table.insert(trace, name)
+		return true
+	end
+	cache[ROOT .. "/src/server/Services/ShopCustomer.luau"] = {
+		sit = function() return step("sit") end,
+		move = function() return step("wait") end,
+		pickup = function() return step("pickup") end,
+		carry = function(customer, _, tray)
+			if tray then customer.carryTray = { Destroy = function() end } end
+			step(tray and "tray" or "bag")
+		end,
+		eat = function() step("eat") end,
+		exit = function() step("exit") end,
+	}
+	G.task.spawn = function(fn) fn() end
+	G.task.wait = function() end
+	local Customers = vrequire(serverRoot.Services.CustomerService)
+	local Orders = vrequire(serverRoot.Services.OrderService)
+	local owner = { UserId = 93, GetAttribute = function(_, key) return key == "TutorialDone" and true or nil end }
+	local cf = setmetatable({}, { __mul = function(a) return a end })
+	local refs = { id = "Shop", isShop = true, owner = owner, plan = {}, pickup = { CFrame = cf } }
+	local store = { open = true, spots = {}, waiting = {} }
+	Customers.stores[refs.id] = store
+	local held, sales = nil, 0
+	local S = {
+		PlotService = { trucks = { [refs.id] = refs } },
+		OrderService = Orders,
+		PlayerDataService = { get = function() return nil end },
+		EconomyService = { earnSale = function() sales += 1 end },
+		ItemService = {
+			getHeld = function() return held end,
+			release = function() held = nil end,
+			unregister = function() end,
+		},
+		ShopService = {
+			plate = function() step("dirty") return {} end,
+			releaseSeat = function(_, _, customer) if customer.seat then step("release") end end,
+		},
+	}
+	Customers:Init(S)
+	Orders:Init(S)
+	local function serveGuest(id, fulfilment)
+		table.clear(trace)
+		local model = {
+			Parent = true,
+			SetAttribute = function() end,
+			GetAttribute = function() return id end,
+			GetPivot = function() return {} end,
+			FindFirstChild = function() end,
+			Destroy = function(self) self.Parent = nil end,
+		}
+		local guest = {
+			id = id, owner = owner, truckId = refs.id, model = model, spot = 1, state = "Ordering",
+			menuId = "BasakEgg", fulfilment = fulfilment, seat = fulfilment == "DineIn" and {} or nil,
+			ticket = Orders:create(owner.UserId, id, "BasakEgg", 1100, 100, fulfilment),
+		}
+		store.spots[1] = guest
+		Customers.byId[id] = guest
+		Customers:onInteract(owner, { id = refs.id, refs = refs }, model)
+		check(fulfilment .. " order accepted and ordering spot freed", guest.state == "Waiting"
+			and guest.ticket.status == "Accepted" and store.spots[1] == nil)
+		held = toast(Menu.Items.BasakEgg.layers, 1)
+		held.kind = Orders.foodKind(fulfilment)
+		held.model = { PivotTo = function() end, SetAttribute = function() end }
+		Customers:pickup(owner, refs, guest.ticket.id)
+		check(fulfilment .. " completed after pickup", guest.ticket.status == "Served" and not held and not store.pickup
+			and not store.waiting[1] and not Customers.byId[id])
+		return table.concat(trace, ",")
+	end
+	check("dine-in sequence seats guest then returns them to eat and leave a dirty table",
+		serveGuest(101, "DineIn") == "sit,pickup,tray,sit,dirty,eat,exit,release")
+	check("takeout sequence uses waiting area, bag, and exit", serveGuest(102, "Takeout") == "wait,pickup,bag,exit")
+	check("guest service pays exactly once per order", sales == 2)
 end
 
 print(string.format("logic tests: %d passed, %d failed", passed, failed))

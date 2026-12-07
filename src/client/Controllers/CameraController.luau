@@ -62,12 +62,10 @@ local function updatePrompts(inKitchen: boolean)
 	end
 	for _, d in trucks:GetDescendants() do
 		if d:IsA("ProximityPrompt") then
-			if d.Name == "EnterPrompt" then
-				local truckId = player:GetAttribute("TruckId")
-				d.Enabled = not inKitchen and truckId ~= nil and d:FindFirstAncestor("FoodTruck_" .. truckId) ~= nil
-			elseif d.Name == "ExitPrompt" then
-				d.Enabled = inKitchen
-			end
+			if d.Name ~= "EnterPrompt" and d.Name ~= "ExitPrompt" then continue end
+			local id = player:GetAttribute("TruckId")
+			local own = id and (d:FindFirstAncestor("FoodTruck_" .. id) or d:FindFirstAncestor("Shop_" .. id))
+			d.Enabled = own ~= nil and (inKitchen == (d.Name == "ExitPrompt"))
 		end
 	end
 end
@@ -117,7 +115,7 @@ end
 local function kitchenAnchor(): BasePart?
 	local truckId = player:GetAttribute("TruckId")
 	local trucks = workspace:FindFirstChild("Trucks")
-	local truck = trucks and truckId and trucks:FindFirstChild("FoodTruck_" .. truckId)
+	local truck = trucks and truckId and (trucks:FindFirstChild("FoodTruck_" .. truckId) or trucks:FindFirstChild("Shop_" .. truckId))
 	local interior = truck and truck:FindFirstChild("Interior")
 	local point = interior and interior:FindFirstChild("KitchenCamera")
 	return point
