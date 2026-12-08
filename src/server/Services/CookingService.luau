@@ -278,6 +278,10 @@ end
 
 function CookingService:updateBoard(board)
 	board.part:SetAttribute("Count", #board.layers)
+	-- 클라이언트 주문 카드가 '조립 진행도'를 보여 줄 수 있게 쌓인 순서를 공개한다 (표시 전용)
+	local kinds = table.create(#board.layers)
+	for i, layer in board.layers do kinds[i] = layer.kind end
+	board.part:SetAttribute("Stack", table.concat(kinds, ","))
 	board.part:SetAttribute("Complete", self:boardComplete(board))
 	local top = board.layers[#board.layers]
 	board.part:SetAttribute("Top", top and top.kind or "")

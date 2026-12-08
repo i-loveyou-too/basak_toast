@@ -1946,6 +1946,7 @@ function HUD.refreshKitchen()
 	refs.enter.Visible = not inKitchen and player:GetAttribute("TruckId") ~= nil
 		and (player:GetAttribute("VenueType") ~= "Shop" or ProgressHUD.nearShopKitchen())
 	ProgressHUD.refreshOps()
+	if inKitchen then HUD.refreshAssembly() end
 	refs.controls.Visible = inKitchen and not refs.mobile
 	if refs.mobile then
 		refs.panLeft.Visible = inKitchen
@@ -2166,9 +2167,10 @@ local function explodedPreview(parent: Instance, layers: { any })
 	local stack = Instance.new("Model")
 	stack.Parent = world
 	local y = 0
-	for _, layer in layers do
+	for layerIndex, layer in layers do
 		local kind = type(layer) == "table" and layer.kind or layer
 		local food = ItemVisuals.build(kind)
+		food:SetAttribute("LayerIndex", layerIndex)
 		food.Parent = stack
 		food:PivotTo(CFrame.new(0, y, 0) * CFrame.Angles(0, LAYER_YAW, 0))
 		y += (Cooking.LayerHeight[kind] or 0.12) + LAYER_GAP
@@ -2182,6 +2184,21 @@ local function explodedPreview(parent: Instance, layers: { any })
 			end
 		end
 	end
+
+	-- 조립 진행 배지: 도마에 쌓인 재료가 이 메뉴의 순서와 맞으면 "3/5"처럼 보여 준다
+	local build = Instance.new("TextLabel")
+	build.Name = "BuildPill"
+	build.AnchorPoint = Vector2.new(0, 1)
+	build.Position = UDim2.new(0, 3, 1, -3)
+	build.Size = UDim2.fromOffset(44, 16)
+	build.BackgroundColor3 = Theme.Color.Primary
+	build.TextColor3 = Theme.Color.TextStrong
+	build.Font = FONT
+	build.TextSize = 11
+	build.Visible = false
+	build.ZIndex = 3
+	build.Parent = view
+	corner(build, UDim.new(1, 0))
 
 	local camera = Instance.new("Camera")
 	camera.FieldOfView = VIEW_FOV
@@ -2391,6 +2408,85 @@ local function shortMenuName(menuId)
 	return menu and T(menu.nameKey) or menuId
 end
 
+-- 도마(메인 조립대)에 쌓인 재료와 각 주문 레시피를 비교해 카드에 진행도를 표시한다.
+-- 순서가 맞는 주문만 "n/전체"가 뜨고, 아직 안 쌓은 층은 미리보기에서 흐리게 보인다.
+local assemblyStack = ""
+local function mainBoard()
+	local truckId = player:GetAttribute("TruckId")
+	local trucks = workspace:FindFirstChild("Trucks")
+	if not truckId or not trucks then return nil end
+	local prefix = player:GetAttribute("VenueType") == "Shop" and "Shop_" or "FoodTruck_"
+	local venue = trucks:FindFirstChild(prefix .. truckId)
+	if not venue then return nil end
+	for _, part in venue:GetDescendants() do
+		if part.Name == "Board" and part:IsA("BasePart") and part:GetAttribute("BoardIndex") == 0 then return part end
+	end
+	return nil
+end
+
+local function applyAssembly()
+	if not refs.orderList then return end
+	local placed = assemblyStack == "" and {} or string.split(assemblyStack, ",")
+	for _, slot in refs.orderList:GetChildren() do
+		local view = slot:IsA("Frame") and slot:FindFirstChild("Card") and slot.Card:FindFirstChild("ExplodedView")
+		local menu = view and Menu.Items[slot:GetAttribute("MenuId")]
+		if view and menu then
+			local total = #menu.layers
+			local matches = #placed > 0 and #placed <= total
+			if matches then
+				for i, kind in placed do
+					local want = menu.layers[i]
+					want = type(want) == "table" and want.kind or want
+					if want ~= kind then matches = false break end
+				end
+			end
+			local done = matches and #placed or 0
+			local pill = view:FindFirstChild("BuildPill")
+			if pill then
+				pill.Visible = matches
+				pill.Text = (done >= total and "✓ " or "") .. done .. "/" .. total
+				pill.BackgroundColor3 = done >= total and Theme.Color.Success or Theme.Color.Primary
+				pill.TextColor3 = done >= total and Theme.Color.TextOnDark or Theme.Color.TextStrong
+			end
+			local world = view:FindFirstChildOfClass("WorldModel")
+			local stackModel = world and world:FindFirstChildOfClass("Model")
+			if stackModel then
+				for _, food in stackModel:GetChildren() do
+					local index = food:GetAttribute("LayerIndex")
+					local ghost = matches and index and index > done
+					for _, part in food:GetDescendants() do
+						if part:IsA("BasePart") then
+							local base = part:GetAttribute("BaseTransparency")
+							if base == nil then
+								base = part.Transparency
+								part:SetAttribute("BaseTransparency", base)
+							end
+							part.Transparency = ghost and math.max(base, 0.65) or base
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+local watchedBoard, boardConnection = nil, nil
+function HUD.refreshAssembly()
+	local board = mainBoard()
+	if board ~= watchedBoard then
+		if boardConnection then boardConnection:Disconnect() end
+		watchedBoard, boardConnection = board, nil
+		if board then
+			boardConnection = board:GetAttributeChangedSignal("Stack"):Connect(function()
+				assemblyStack = board:GetAttribute("Stack") or ""
+				applyAssembly()
+			end)
+		end
+	end
+	assemblyStack = board and board:GetAttribute("Stack") or ""
+	applyAssembly()
+end
+
 function HUD.setOrders(list)
 	orders = list or {}
 	ProgressHUD.setOrderCount(#orders)
@@ -2454,6 +2550,7 @@ function HUD.setOrders(list)
 	end
 	refs.layoutOrders()
 	HUD.updateTimers()
+	HUD.refreshAssembly()
 end
 
 function HUD.updateTimers()
