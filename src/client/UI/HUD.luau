@@ -527,50 +527,23 @@ function HUD.init()
 	statusText.AnchorPoint = Vector2.new(0, 0.5)
 	refs.statusText = statusText
 
-	-- 조리 중 언제나 보이는 주문별 한 줄 레시피. 상세 조리법은 B 레시피북에 둔다.
-	local recipeStrip = Instance.new("Frame")
-	recipeStrip.Name = "RecipeStrip"
-	recipeStrip.AnchorPoint = Vector2.new(0.5, 0)
-	recipeStrip.Position = UDim2.new(0.55, 0, 0, 40)
-	recipeStrip.Size = UDim2.new(0.58, 0, 0, 36)
-	recipeStrip.BackgroundColor3 = Palette.CreamLight
-	recipeStrip.Visible = false
-	recipeStrip.Parent = safe
-	corner(recipeStrip, UDim.new(1, 0))
-	stroke(recipeStrip)
-	local recipeSummary = Instance.new("TextLabel")
-	recipeSummary.Name = "Summary"
-	recipeSummary.BackgroundTransparency = 1
-	recipeSummary.Position = UDim2.fromOffset(12, 0)
-	recipeSummary.Size = UDim2.new(1, -24, 1, 0)
-	recipeSummary.Font = FONT
-	recipeSummary.TextSize = 15
-	recipeSummary.TextColor3 = Palette.ToastBrown
-	recipeSummary.TextXAlignment = Enum.TextXAlignment.Center
-	recipeSummary.TextTruncate = Enum.TextTruncate.AtEnd
-	recipeSummary.Parent = recipeStrip
-	refs.recipeStrip, refs.recipeSummary = recipeStrip, recipeSummary
-	if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
-		recipeStrip.Size = UDim2.new(1, -12, 0, 36)
-		recipeStrip.Position = UDim2.new(0.5, 0, 0, 84)
-		recipeSummary.TextSize = 13
-	end
-
-	-- 주문 목록 (좌측)
+	-- 주문은 화면 위쪽에 가로로 두어 조리 시야를 확보한다.
 	local list = Instance.new("ScrollingFrame")
 	list.Name = "Orders"
 	list.BackgroundTransparency = 1
-	list.Position = UDim2.fromOffset(0, 100)
-	list.Size = UDim2.new(0, UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled and 190 or 250, 1, -260)
+	list.AnchorPoint = Vector2.new(0.5, 0)
+	list.Position = UDim2.new(0.5, 0, 0, 8)
+	list.Size = UDim2.new(1, -16, 0, UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled and 112 or 130)
 	list.CanvasSize = UDim2.fromScale(0, 0)
-	list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	list.AutomaticCanvasSize = Enum.AutomaticSize.X
 	list.ScrollBarThickness = 4
-	list.ScrollingDirection = Enum.ScrollingDirection.Y
+	list.ScrollingDirection = Enum.ScrollingDirection.X
 	list.ScrollBarImageColor3 = Palette.ToastBrown
 	list.ClipsDescendants = true
 	list.BackgroundTransparency = 1
 	list.Parent = safe
 	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Horizontal
 	layout.Padding = UDim.new(0, 8)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = list
@@ -1148,7 +1121,6 @@ function HUD.init()
 	player:GetAttributeChangedSignal("Cash"):Connect(HUD.refreshCash)
 	player:GetAttributeChangedSignal("Held"):Connect(HUD.refreshHeld)
 	player:GetAttributeChangedSignal("InKitchen"):Connect(HUD.refreshKitchen)
-	player:GetAttributeChangedSignal("TutorialDone"):Connect(HUD.refreshRecipeSummary)
 	player:GetAttributeChangedSignal("StoreOpen"):Connect(HUD.refreshStatus)
 	HUD.refreshCash()
 	HUD.refreshHeld()
@@ -1211,7 +1183,6 @@ function HUD.refreshKitchen()
 		if handoff then handoff.Interactable = inKitchen end
 	end
 	refs.orderList.Visible = inKitchen or #orders > 0
-	HUD.refreshRecipeSummary()
 	refs.enter.Visible = not inKitchen and player:GetAttribute("TruckId") ~= nil
 	refs.controls.Visible = inKitchen
 	refs.panLeft.Visible = inKitchen
@@ -1331,11 +1302,11 @@ local STATUS_COLOR = {
 	Cancelled = Color3.fromHex("E8B8AC"),
 }
 
-local function layerPreview(parent: Instance, kind: string, x: number, width: number)
+local function explodedPreview(parent: Instance, layers: { any })
 	local view = Instance.new("ViewportFrame")
-	view.Name = "LayerPreview_" .. kind
-	view.Position = UDim2.fromOffset(x, 64)
-	view.Size = UDim2.fromOffset(width - 2, 27)
+	view.Name = "ExplodedView"
+	view.Position = UDim2.fromOffset(8, 34)
+	view.Size = UDim2.fromOffset(100, 84)
 	view.BackgroundColor3 = Palette.CreamShade
 	view.BackgroundTransparency = 0.35
 	view.Ambient = Color3.fromRGB(255, 245, 224)
@@ -1345,11 +1316,16 @@ local function layerPreview(parent: Instance, kind: string, x: number, width: nu
 	corner(view, UDim.new(0, 6))
 	local world = Instance.new("WorldModel")
 	world.Parent = view
-	local food = ItemVisuals.build(kind)
-	food.Parent = world
-	food:PivotTo(CFrame.identity)
+	local gap = 0.34
+	local total = #layers * gap
+	for i, layer in layers do
+		local kind = type(layer) == "table" and layer.kind or layer
+		local food = ItemVisuals.build(kind)
+		food.Parent = world
+		food:PivotTo(CFrame.new(0, (i - 1) * gap - total / 2, 0))
+	end
 	local camera = Instance.new("Camera")
-	camera.CFrame = CFrame.lookAt(Vector3.new(2.5, 2.6, 3.4), Vector3.new(0, 0.09, 0))
+	camera.CFrame = CFrame.lookAt(Vector3.new(3.5, 3.0, 4.8), Vector3.zero)
 	camera.FieldOfView = 42
 	camera.Parent = view
 	view.CurrentCamera = camera
@@ -1361,7 +1337,7 @@ local function makeCard(t)
 	card.BackgroundColor3 = Palette.CreamLight
 	card.BackgroundTransparency = 0.05
 	local menu = Menu.Items[t.menuId]
-	card.Size = UDim2.new(1, -6, 0, 171)
+	card.Size = UDim2.fromOffset(270, 122)
 	card:SetAttribute("Language", locale())
 	card.Parent = refs.orderList
 	corner(card, UDim.new(0, 14))
@@ -1369,80 +1345,37 @@ local function makeCard(t)
 
 	local title = label(card, "", 18)
 	title.Name = "Title"
-	title.Position = UDim2.fromOffset(12, 8)
+	title.Position = UDim2.fromOffset(114, 7)
+	title.Size = UDim2.new(1, -122, 0, 26)
+	title.TextSize = 16
+	title.TextTruncate = Enum.TextTruncate.AtEnd
 	local chip = Instance.new("TextLabel")
 	chip.Name = "Chip"
-	chip.AnchorPoint = Vector2.new(1, 0)
-	chip.Position = UDim2.new(1, -10, 0, 9)
-	chip.Size = UDim2.fromOffset(0, 22)
+	chip.Position = UDim2.fromOffset(114, 33)
+	chip.Size = UDim2.fromOffset(0, 19)
 	chip.AutomaticSize = Enum.AutomaticSize.X
 	chip.Font = FONT
-	chip.TextSize = 14
+	chip.TextSize = 11
 	chip.TextColor3 = Palette.ToastBrown
 	chip.Parent = card
 	corner(chip, UDim.new(1, 0))
 	pad(chip, 8, 0)
-	if menu then
-		local counts = Menu.counts(menu.layers)
-		local pieces = {}
-		for _, kind in { "Bread", "Egg", "Ham", "Bacon", "Cheese", "Sauce" } do
-			if counts[kind] then table.insert(pieces, T("item." .. kind) .. "×" .. counts[kind]) end
-		end
-		local summary = Instance.new("TextLabel")
-		summary.Name = "Ingredients"
-		summary.BackgroundTransparency = 1
-		summary.Position = UDim2.fromOffset(12, 35)
-		summary.Size = UDim2.new(1, -24, 0, 28)
-		summary.Font = Enum.Font.GothamMedium
-		summary.TextSize = 12
-		summary.TextWrapped = true
-		summary.TextXAlignment = Enum.TextXAlignment.Left
-		summary.TextColor3 = Palette.BrownDeep
-		summary.Text = table.concat(pieces, " · ")
-		summary.Parent = card
-		local cellWidth = (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) and 23 or 32
-		for i, kind in menu.layers do
-			local x = 12 + (i - 1) * cellWidth
-			layerPreview(card, kind, x, cellWidth)
-			local row = Instance.new("TextLabel")
-			row.Name = "Layer" .. i
-			row.BackgroundTransparency = 1
-			row.Position = UDim2.fromOffset(x, 92)
-			row.Size = UDim2.fromOffset(cellWidth - 2, 16)
-			row.Font = Enum.Font.GothamMedium
-			row.TextSize = cellWidth == 23 and 9 or 10
-			row.TextXAlignment = Enum.TextXAlignment.Center
-			row.TextTruncate = Enum.TextTruncate.AtEnd
-			row.TextColor3 = Palette.ToastBrown
-			row.Text = T("item." .. kind)
-			row.Parent = card
-		end
-		local note = Instance.new("TextLabel")
-		note.Name = "OrderNote"
-		note.BackgroundTransparency = 1
-		note.Position = UDim2.fromOffset(12, 108)
-		note.Size = UDim2.new(1, -24, 0, 16)
-		note.Font = Enum.Font.GothamMedium
-		note.TextSize = 11
-		note.TextXAlignment = Enum.TextXAlignment.Left
-		note.TextColor3 = Palette.BrownSoft
-		note.Text = T("ui.orderLayersReference")
-		note.Parent = card
-	end
+	if menu then explodedPreview(card, menu.layers) end
 
 	local fulfilment = label(card, "", 12, Palette.BrownDeep)
 	fulfilment.Name = "Fulfilment"
-	fulfilment.Position = UDim2.fromOffset(12, 129)
+	fulfilment.Position = UDim2.fromOffset(114, 55)
+	fulfilment.Size = UDim2.new(1, -122, 0, 18)
 	if player:GetAttribute("VenueType") == "Shop" then
 		local pickup = Instance.new("TextButton")
 		pickup.Name = "Pickup"
-		pickup.Size = UDim2.fromOffset(76, 28)
+		pickup.Size = UDim2.fromOffset(68, 20)
 		pickup.AnchorPoint = Vector2.new(1, 0)
-		pickup.Position = UDim2.new(1, -10, 0, 122)
+		pickup.Position = UDim2.new(1, -8, 1, -27)
 		pickup.BackgroundColor3 = Palette.SageGreen
 		pickup.TextColor3 = Palette.BrownDeep
 		pickup.Font = FONT
-		pickup.TextSize = 13
+		pickup.TextSize = 11
 		pickup.Text = T("shop.serve")
 		pickup.Interactable = player:GetAttribute("InKitchen") == true
 		pickup.Parent = card
@@ -1460,8 +1393,8 @@ local function makeCard(t)
 
 	local handoff = Instance.new("TextButton")
 	handoff.Name = "StaffHandoff"
-	handoff.Size = UDim2.new(1, -24, 0, 32)
-	handoff.Position = UDim2.fromOffset(12, 151)
+	handoff.Size = UDim2.new(1, -122, 0, 20)
+	handoff.Position = UDim2.new(0, 114, 1, -27)
 	handoff.BackgroundColor3 = Palette.ButterYellow
 	handoff.TextColor3 = Palette.BrownDeep
 	handoff.Font = FONT
@@ -1481,11 +1414,16 @@ local function makeCard(t)
 		if shelf then Net.get("Interact"):FireServer(shelf, nil, t.id) end
 	end)
 
+	local timer = label(card, "", 12, Palette.ToastBrown)
+	timer.Name = "Timer"
+	timer.Position = UDim2.fromOffset(114, 77)
+	timer.Size = UDim2.new(1, -122, 0, 17)
+	timer.TextXAlignment = Enum.TextXAlignment.Left
 	local barBack = Instance.new("Frame")
 	barBack.Name = "BarBack"
 	barBack.BackgroundColor3 = Palette.CreamShade
-	barBack.Position = UDim2.new(0, 12, 1, -16)
-	barBack.Size = UDim2.new(1, -24, 0, 6)
+	barBack.Position = UDim2.new(0, 114, 1, -7)
+	barBack.Size = UDim2.new(1, -122, 0, 4)
 	barBack.Parent = card
 	corner(barBack, UDim.new(1, 0))
 	local bar = Instance.new("Frame")
@@ -1504,7 +1442,6 @@ end
 
 function HUD.setOrders(list)
 	orders = list or {}
-	HUD.refreshRecipeSummary()
 	local alive = {}
 	for i, t in orders do
 		local name = "Order" .. t.id
@@ -1518,7 +1455,7 @@ function HUD.setOrders(list)
 		card:SetAttribute("MenuId", t.menuId)
 		card.LayoutOrder = i
 		local menu = Menu.Items[t.menuId]
-		card.Title.Text = string.format("#%d  %s", t.number, menu and T(menu.nameKey) or t.menuId)
+		card.Title.Text = string.format("#%d  %s ×%d", t.number, menu and T(menu.nameKey) or t.menuId, t.quantity or 1)
 		card.Chip.Text = T("status." .. t.status)
 		card.Chip.BackgroundColor3 = STATUS_COLOR[t.status] or Palette.CreamShade
 		card:SetAttribute("Deadline", t.deadline)
@@ -1526,10 +1463,10 @@ function HUD.setOrders(list)
 		card:SetAttribute("Status", t.status)
 		local actionable = t.status == "Accepted" or t.status == "Cooking" or t.status == "Ready"
 		local pickup = card:FindFirstChild("Pickup")
-		if pickup then pickup.Visible = actionable end
 		local handoff = actionable and player:GetAttribute("StaffOnDuty") == true
+		if pickup then pickup.Visible = actionable and not handoff end
 		card.StaffHandoff.Visible = handoff
-		card.Size = UDim2.new(1, -6, 0, handoff and 203 or 171)
+		card.Size = UDim2.fromOffset(270, 122)
 		local fulfilment = T("shop." .. (t.fulfilment or "Takeout"))
 		card.Fulfilment.Text = t.staffAssigned and (fulfilment .. " · " .. T("staff.badge")) or fulfilment
 	end
@@ -1542,30 +1479,6 @@ function HUD.setOrders(list)
 	HUD.updateTimers()
 end
 
-function HUD.refreshRecipeSummary()
-	if not refs.recipeStrip then return end
-	local active
-	for _, order in orders do
-		if order.status == "Accepted" or order.status == "Cooking" or order.status == "Ready" then
-			active = order
-			break
-		end
-	end
-	refs.recipeStrip.Visible = active ~= nil and player:GetAttribute("InKitchen") == true
-	refs.recipeStrip.Position = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-		and UDim2.new(0.5, 0, 0, 84) or UDim2.new(0.55, 0, 0, 40)
-	if not active then return end
-	local menu = Menu.Items[active.menuId]
-	if not menu then return end
-	local counts = Menu.counts(menu.layers)
-	local parts = {}
-	for _, kind in { "Bread", "Egg", "Ham", "Bacon", "Cheese", "Sauce" } do
-		local n = counts[kind]
-		if n then table.insert(parts, T("item." .. kind) .. (n > 1 and " ×" .. n or "")) end
-	end
-	refs.recipeSummary.Text = "#" .. active.number .. "  " .. T(menu.nameKey) .. "  ·  " .. table.concat(parts, " · ")
-end
-
 function HUD.updateTimers()
 	local now = workspace:GetServerTimeNow()
 	for _, card in refs.orderList:GetChildren() do
@@ -1576,9 +1489,12 @@ function HUD.updateTimers()
 			local bar = card.BarBack.Bar
 			if deadline and total and status ~= "Served" and status ~= "Cancelled" then
 				local f = math.clamp((deadline - now) / total, 0, 1)
+				card.Timer.Text = string.format("%02d:%02d", math.floor(math.max(deadline - now, 0) / 60), math.floor(math.max(deadline - now, 0) % 60))
+				card.Timer.TextColor3 = f > 0.35 and Palette.ToastBrown or Palette.TomatoRed
 				bar.Size = UDim2.fromScale(f, 1)
 				bar.BackgroundColor3 = f > 0.35 and Palette.SageGreen or Palette.TomatoRed
 			elseif status ~= "Cancelled" then
+				card.Timer.Text = ""
 				-- 시간 제한 없는 주문(튜토리얼)과 완료 주문은 가득 찬 막대
 				bar.Size = UDim2.fromScale(1, 1)
 				bar.BackgroundColor3 = Palette.SageGreen
