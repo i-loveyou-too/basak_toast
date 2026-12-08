@@ -26,10 +26,21 @@ local pokeT = 0
 local bobT = 0
 local heldFolder
 
--- 작업대 아랫부분의 트레이 세 칸을 손과 들고 있는 음식이 가리지 않게 한다.
-local OFFSET_RIGHT = CFrame.new(1.75, -1.75, -2.0) * CFrame.Angles(math.rad(8), math.rad(-12), math.rad(6))
-local OFFSET_LEFT = CFrame.new(-1.75, -1.75, -2.0) * CFrame.Angles(math.rad(8), math.rad(14), 0)
-local OFFSET_HELD = CFrame.new(-0.75, -1.75, -1.9) * CFrame.Angles(math.rad(22), 0, 0)
+-- ▼ 손/도구 위치 튜닝값 (카메라 기준, -Z가 앞). 세로 FOV 70도 기준으로 잡은 값이다.
+-- 조리 시점이 34도 내려다보므로 화면 아래쪽은 바닥 통로라, 손은 아래 양 구석에 두고
+-- 뒤집개 날과 들고 있는 재료만 화면 아래 가장자리로 올라오게 해 철판·트레이를 가리지 않는다.
+local VIEWMODEL_REF_FOV = 70
+local OFFSET_RIGHT = CFrame.new(1.65, -1.6, -2.0) * CFrame.Angles(math.rad(8), math.rad(-12), math.rad(6))
+local OFFSET_LEFT = CFrame.new(-1.65, -1.6, -2.0) * CFrame.Angles(math.rad(8), math.rad(14), 0)
+local OFFSET_LEFT_HOLDING = CFrame.new(-1.15, -1.6, -1.95) * CFrame.Angles(math.rad(30), math.rad(20), 0)
+local OFFSET_HELD = CFrame.new(-0.65, -1.5, -1.9) * CFrame.Angles(math.rad(22), 0, 0)
+
+-- FOV가 바뀌어도(태블릿 등) 손이 화면의 같은 자리에 보이도록 좌우·상하 위치만 비례 조정
+local REF_HALF_TAN = math.tan(math.rad(VIEWMODEL_REF_FOV) / 2)
+local function fitToFov(offset: CFrame, scale: number): CFrame
+	local p = offset.Position
+	return CFrame.new(p.X * scale, p.Y * scale, p.Z) * offset.Rotation
+end
 
 local function vmPart(t)
 	t.collide = false
@@ -155,13 +166,13 @@ function ViewModelController.init()
 		local poke = CFrame.new(0, 0.05 * p, -0.35 * p) * CFrame.Angles(math.rad(-12) * p, 0, 0)
 
 		local base = camera.CFrame * bob
+		local scale = math.tan(math.rad(camera.FieldOfView) / 2) / REF_HALF_TAN
 		local holding = heldClone ~= nil
-		rightHand:PivotTo(base * OFFSET_RIGHT * poke)
+		rightHand:PivotTo(base * fitToFov(OFFSET_RIGHT, scale) * poke)
 		-- 무언가를 들고 있으면 왼손이 아래에서 받친다
-		local leftOffset = holding and (CFrame.new(-1.35, -1.8, -1.95) * CFrame.Angles(math.rad(30), math.rad(20), 0)) or OFFSET_LEFT
-		leftHand:PivotTo(base * leftOffset)
+		leftHand:PivotTo(base * fitToFov(holding and OFFSET_LEFT_HOLDING or OFFSET_LEFT, scale))
 		if heldClone then
-			heldClone:PivotTo(base * OFFSET_HELD * CFrame.new(0, 0, -0.25 * p))
+			heldClone:PivotTo(base * fitToFov(OFFSET_HELD, scale) * CFrame.new(0, 0, -0.25 * p))
 		end
 	end)
 end

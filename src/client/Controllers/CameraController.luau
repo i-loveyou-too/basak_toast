@@ -1,7 +1,8 @@
 --!nonstrict
 -- 카메라 시스템 (GDD 7장): 이동/여행은 Roblox 기본 3인칭, 조리는 1인칭 고정 시점.
--- 조리 시점은 트럭 안 "KitchenCamera" 기준점(조리대 뒤 눈높이 위)에서 조리대 전체와
--- 영업창 밖 손님까지 한 화면에 담는다. 커서는 자유롭게 움직이고, 시점은 조금만 둘러볼 수 있다.
+-- 조리 시점은 트럭/매장 안 "KitchenCamera" 기준점보다 조금 높고 뒤에서, 약 34도 내려다보며
+-- 철판·계란 틀·조립대·재료와 영업창 밖 손님까지 한 화면에 담는다. 커서는 자유롭게 움직이고,
+-- 시점은 조금만 둘러볼 수 있다. 화면 비율이 달라도(PC·모바일·태블릿) 기본 구도가 같도록 FOV를 맞춘다.
 --   PC: A/D 또는 ←/→ (누르고 있기), 우클릭 드래그, 트랙패드 두 손가락
 --   모바일: 화면의 ◀ ▶ 버튼(HUD) 또는 빈 곳 드래그
 
@@ -16,7 +17,19 @@ local Net = require(ReplicatedStorage:WaitForChild("Shared").Constants.Net)
 local player = Players.LocalPlayer
 local CameraController = {}
 
-local KITCHEN_FOV = 78
+-- ▼ 조리 시점 튜닝값 (Studio에서 보며 조정)
+-- 기준점(KitchenCamera, 트럭 좌표 0, 7.5, -3.3)에서 위로/뒤로 옮기는 거리(stud).
+-- 트럭 천장 안쪽은 약 8.55, 뒷벽 안쪽 면은 -4.1이라 그보다 안쪽에 둔다. 벽에 닿으면 아래 레이캐스트가 당겨 준다.
+local KITCHEN_EYE_RAISE = 0.6
+local KITCHEN_EYE_BACK = 0.55
+local KITCHEN_PITCH_DOWN = math.rad(34) -- 기본 내려다보는 각도 (요청 범위 25~40도)
+-- 세로 FOV. 16:9 기준 가로 약 102도로 조리대 양 끝까지 담는다. (이전 78은 광각 왜곡이 컸다)
+local KITCHEN_FOV = 70
+local KITCHEN_REF_ASPECT = 16 / 9
+-- 16:9보다 좁은 화면(태블릿, 좁은 창)은 가로 시야를 지키려고 세로 FOV를 키우되 이 값을 넘기지 않는다.
+-- 더 넓은 화면(휴대폰 가로)은 세로 FOV를 그대로 두어 같은 구도에 양옆만 조금 더 보인다.
+local KITCHEN_MAX_FOV = 84
+local WALL_MARGIN = 0.35 -- 카메라와 벽/천장 사이 최소 거리
 local CAMERA_BIND = "BasakKitchenCamera"
 local KEY_ACTION = "BasakKitchenLook"
 local MAX_YAW = math.rad(55)
@@ -125,6 +138,47 @@ local function kitchenAnchor(): BasePart?
 	return point
 end
 
+local REF_HALF_TAN = math.tan(math.rad(KITCHEN_FOV) / 2)
+
+-- 화면 비율에 맞춘 세로 FOV
+local function kitchenFov(cam: Camera): number
+	local size = cam.ViewportSize
+	if size.X <= 1 or size.Y <= 1 then
+		return KITCHEN_FOV
+	end
+	local aspect = size.X / size.Y
+	if aspect >= KITCHEN_REF_ASPECT then
+		return KITCHEN_FOV
+	end
+	local fov = math.deg(2 * math.atan(REF_HALF_TAN * KITCHEN_REF_ASPECT / aspect))
+	return math.min(fov, KITCHEN_MAX_FOV)
+end
+
+local wallParams = RaycastParams.new()
+wallParams.FilterType = Enum.RaycastFilterType.Exclude
+wallParams.RespectCanCollide = true
+wallParams.IgnoreWater = true
+
+-- 기준점에서 눈 위치까지 막는 벽·천장이 있으면 그 앞에서 멈춘다 (벽 관통 방지)
+local function clampEye(from: Vector3, eye: Vector3, cam: Camera): Vector3
+	local offset = eye - from
+	local dist = offset.Magnitude
+	if dist < 1e-3 then
+		return eye
+	end
+	local dir = offset / dist
+	local ignore = { cam }
+	if player.Character then
+		table.insert(ignore, player.Character)
+	end
+	wallParams.FilterDescendantsInstances = ignore
+	local hit = workspace:Raycast(from, dir * (dist + WALL_MARGIN), wallParams)
+	if hit then
+		return from + dir * math.max(0, hit.Distance - WALL_MARGIN)
+	end
+	return eye
+end
+
 local function onKey(_name, state, input)
 	local k = input.KeyCode
 	local dir = 0
@@ -166,7 +220,7 @@ local function beginKitchenCamera()
 	yaw, pitch, curYaw, curPitch, keyDir, buttonDir = 0, 0, 0, 0, 0, 0
 	player.CameraMode = Enum.CameraMode.Classic
 	camera.CameraType = Enum.CameraType.Scriptable
-	camera.FieldOfView = KITCHEN_FOV
+	camera.FieldOfView = kitchenFov(camera)
 	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	UserInputService.MouseIconEnabled = true
 	setLocalAvatarHidden(true)
@@ -208,8 +262,9 @@ local function beginKitchenCamera()
 		if cam.CameraType ~= Enum.CameraType.Scriptable then
 			cam.CameraType = Enum.CameraType.Scriptable
 		end
-		if cam.FieldOfView ~= KITCHEN_FOV then
-			cam.FieldOfView = KITCHEN_FOV
+		local fov = kitchenFov(cam)
+		if math.abs(cam.FieldOfView - fov) > 0.01 then
+			cam.FieldOfView = fov
 		end
 		if UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default then
 			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
@@ -218,8 +273,16 @@ local function beginKitchenCamera()
 		for part in hiddenParts do
 			if part.Parent then part.LocalTransparencyModifier = 1 end
 		end
+		-- 기준점의 좌우 방향(조리대 정면)만 쓰고, 높이·거리·내려다보는 각은 위 튜닝값으로 정한다.
 		local base = anchor.CFrame
-		cam.CFrame = CFrame.new(base.Position) * CFrame.Angles(0, -curYaw, 0) * base.Rotation * CFrame.Angles(curPitch, 0, 0)
+		local look = base.LookVector * Vector3.new(1, 0, 1)
+		if look.Magnitude < 1e-3 then
+			look = Vector3.new(0, 0, -1)
+		end
+		local heading = CFrame.lookAt(Vector3.zero, look.Unit)
+		local eye = base.Position + heading:VectorToWorldSpace(Vector3.new(0, KITCHEN_EYE_RAISE, KITCHEN_EYE_BACK))
+		eye = clampEye(base.Position, eye, cam)
+		cam.CFrame = CFrame.new(eye) * CFrame.Angles(0, -curYaw, 0) * heading * CFrame.Angles(curPitch - KITCHEN_PITCH_DOWN, 0, 0)
 	end)
 end
 
