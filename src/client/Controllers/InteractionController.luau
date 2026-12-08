@@ -146,7 +146,7 @@ local function hintFor(target: Instance): string?
 			return T("hint.liftMold") .. "  ·  " .. state
 		end
 		if target:GetAttribute("Flipped") then
-			return (empty and T("hint.pickUp") or T("hint.handsFull")) .. "  ·  " .. T("hint.flipAgain") .. "  ·  " .. state
+			return (empty and T("hint.pickUp") or T("hint.handsFull")) .. "  ·  " .. T(deps.HUD.isMobile() and "hint.flipAgainTouch" or "hint.flipAgain") .. "  ·  " .. state
 		end
 		return T("hint.flip") .. "  ·  " .. state
 	elseif kind == "Board" then
@@ -230,7 +230,7 @@ function InteractionController.init(dependencies)
 		local target = nil
 		if player:GetAttribute("RecipeBookOpen") ~= true and player:GetAttribute("CameraSettingsOpen") ~= true and UserInputService.MouseEnabled then
 			local point = UserInputService:GetMouseLocation()
-			if not deps.HUD.pointerOverUI(point) then
+			if not deps.HUD.pointerOverUI(point, true) then
 				target = raycast(cursorRay())
 			end
 		end
@@ -256,7 +256,7 @@ function InteractionController.init(dependencies)
 			-- Studio/Roblox 기본 입력이 클릭을 processed로 표시할 수 있다.
 			-- 실제 UI와 텍스트 입력 여부를 직접 검사해 3D 대상 클릭을 놓치지 않는다.
 			if UserInputService:GetFocusedTextBox() or (processed and point.Y < 80) then return end
-			if player:GetAttribute("RecipeBookOpen") ~= true and player:GetAttribute("CameraSettingsOpen") ~= true and not deps.HUD.pointerOverUI(point) then
+			if player:GetAttribute("RecipeBookOpen") ~= true and player:GetAttribute("CameraSettingsOpen") ~= true and not deps.HUD.pointerOverUI(point, true) then
 				local flip = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
 				send(raycast(cursorRay()), flip and "flip" or nil)
 			end

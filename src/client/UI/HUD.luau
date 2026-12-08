@@ -5,6 +5,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalizationService = game:GetService("LocalizationService")
+local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -19,6 +20,7 @@ local Menu = require(Shared.Recipes.Menu)
 local ItemVisuals = require(Shared.Visuals.ItemVisuals)
 local Localize = require(Shared.Localization.Localize)
 local Net = require(Shared.Constants.Net)
+local drawMobileIcon = require(script.Parent.MobileIcons)
 local CoachPanel = require(script.Parent.CoachPanel)
 local CameraController = require(script.Parent.Parent.Controllers.CameraController)
 
@@ -26,6 +28,7 @@ local player = Players.LocalPlayer
 local function locale() return player:GetAttribute("Language") or "ko" end
 
 local HUD = {}
+local MOBILE_HIT = 44
 
 local FONT = Enum.Font.FredokaOne
 local refs = {}
@@ -108,6 +111,7 @@ local function mountProgression(safe, book, settingsPanel)
 	local venue = button(safe, "VenueManagement", Palette.CreamLight)
 	venue.AnchorPoint = Vector2.new(1, 0)
 	venue.Visible = false
+	refs.shopButton, refs.venueButton = shop, venue
 	local shopRemote = Net.get("Shop")
 	local staffRemote = Net.get("Staff")
 
@@ -321,12 +325,14 @@ local function mountProgression(safe, book, settingsPanel)
 	render = function()
 		shop.Visible = player:GetAttribute("TruckId") ~= nil and player:GetAttribute("StoreOpen") ~= true
 			and not player:GetAttribute("CameraSettingsOpen") and not player:GetAttribute("RecipeBookOpen")
-		shop.Position = UDim2.new(1, 0, 0, player:GetAttribute("InKitchen") and 134 or 92)
-		shop.Text = T("equipment.title")
 		venue.Visible = player:GetAttribute("TruckId") ~= nil
 			and not player:GetAttribute("CameraSettingsOpen") and not player:GetAttribute("RecipeBookOpen")
-		venue.Position = shop.Position + UDim2.fromOffset(0, shop.Visible and 48 or 0)
-		venue.Text = T("shop.title")
+		if not refs.mobile then
+			shop.Position = UDim2.new(1, 0, 0, player:GetAttribute("InKitchen") and 134 or 92)
+			shop.Text = T("equipment.title")
+			venue.Position = shop.Position + UDim2.fromOffset(0, shop.Visible and 48 or 0)
+			venue.Text = T("shop.title")
+		end
 		if not view then return end
 		for _, r in rows do r:Destroy() end
 		table.clear(rows)
@@ -453,11 +459,134 @@ end
 
 ----------------------------------------------------------------------------- 생성
 
+local function mountMobile(safe, cash, status)
+	local guide = Instance.new("Frame")
+	guide.Name = "TopGuide"
+	guide.BackgroundTransparency = 1
+	guide.AnchorPoint = Vector2.new(0.5, 0)
+	guide.Position = UDim2.fromScale(0.5, 0)
+	guide.AutomaticSize = Enum.AutomaticSize.Y
+	guide.Parent = safe
+	local guideLayout = Instance.new("UIListLayout")
+	guideLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	guideLayout.Padding = UDim.new(0, 4)
+	guideLayout.Parent = guide
+	local hint = refs.hint
+	hint.LayoutOrder = 2
+	hint.Parent = guide
+	hint.AutomaticSize = Enum.AutomaticSize.None
+	hint.Size = UDim2.new(1, 0, 0, 32)
+	local hintPadding = hint:FindFirstChildOfClass("UIPadding")
+	hintPadding.PaddingLeft, hintPadding.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
+	refs.hintText.AutomaticSize = Enum.AutomaticSize.None
+	refs.hintText.Size = UDim2.fromScale(1, 1)
+	refs.hintText.TextSize = 14
+	refs.hintText.TextWrapped = true
+
+	local buttons = { refs.recipeButton, refs.settingsButton, refs.shopButton, refs.venueButton, refs.help, refs.exit }
+	for _, button in buttons do
+		button.AnchorPoint = Vector2.new(1, 0)
+		button.AutomaticSize = Enum.AutomaticSize.None
+		button.Size = UDim2.fromOffset(MOBILE_HIT, MOBILE_HIT)
+		button.BackgroundTransparency = 1
+		button.Text = ""
+		for _, child in button:GetChildren() do
+			if child:IsA("UICorner") or child:IsA("UIStroke") or child:IsA("UIPadding") then child:Destroy() end
+		end
+		local face = Instance.new("Frame")
+		face.Name = "Face"
+		face.AnchorPoint = Vector2.new(0.5, 0.5)
+		face.Position = UDim2.fromScale(0.5, 0.5)
+		face.Size = UDim2.fromOffset(34, 34)
+		face.BackgroundColor3 = Palette.CreamLight
+		face.Parent = button
+		corner(face, UDim.new(0, 10))
+		stroke(face, 0.72)
+		drawMobileIcon(button)
+		button:GetPropertyChangedSignal("GuiState"):Connect(function()
+			face.BackgroundColor3 = button.GuiState == Enum.GuiState.Press and Palette.ButterYellow or Palette.CreamLight
+		end)
+	end
+
+	for _, meter in { cash, status } do
+		meter.Size = UDim2.fromOffset(0, 28)
+		local padding = meter:FindFirstChildOfClass("UIPadding")
+		padding.PaddingLeft, padding.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
+	end
+	refs.cashText.TextSize, refs.statusText.TextSize = 14, 14
+	cash.Coin.Size = UDim2.fromOffset(16, 16)
+	cash.Coin.Position = UDim2.new(0, 0, 0.5, -8)
+	refs.cashText.Position = UDim2.new(0, 22, 0.5, 0)
+	refs.statusText.Position = UDim2.new(0, 18, 0.5, 0)
+	refs.toasts.Position = UDim2.new(0.5, 0, 1, -44)
+	refs.toasts.Size = UDim2.new(1, 0, 0, 36)
+	local toastBounds = Instance.new("UISizeConstraint")
+	toastBounds.MaxSize = Vector2.new(456, 36)
+	toastBounds.Parent = refs.toasts
+	refs.settingsPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+	refs.settingsPanel.Position = UDim2.fromScale(0.5, 0.5)
+	refs.settingsPanel.ZIndex = 20
+
+	local list = refs.orderList
+	if list then list.AnchorPoint = Vector2.zero end
+	local settingsScale = Instance.new("UIScale")
+	settingsScale.Parent = refs.settingsPanel
+	local function resize()
+		local width, height = safe.AbsoluteSize.X, safe.AbsoluteSize.Y
+		if width <= 0 or height <= 0 then return end
+		local stacked = width < 540
+		guide.Size = UDim2.fromOffset(math.min(360, width - (stacked and 0 or 240)), 0)
+		local guideBottom = guide.AbsoluteSize.Y
+		local meterY = stacked and guideBottom + 4 or 0
+		cash.Position = UDim2.fromOffset(0, meterY)
+		status.Position = UDim2.new(1, 0, 0, meterY)
+		local railY = meterY + 32
+		local rows = math.min(#buttons, math.max(1, math.floor((height - railY) / MOBILE_HIT)))
+		-- Six buttons fit in one column on tall displays. Short displays wrap toward the kitchen.
+		local columns = math.ceil(#buttons / rows)
+		for i, button in buttons do
+			local row = (i - 1) % rows
+			local column = math.floor((i - 1) / rows)
+			button.Position = UDim2.new(1, -column * MOBILE_HIT, 0, railY + row * MOBILE_HIT)
+		end
+
+		local orderY = math.max(railY, guideBottom + 4)
+		local orderHeight = 128
+		local orderBottom = list and list.Visible and orderY + orderHeight or 0
+		local railBottom = railY + rows * MOBILE_HIT
+		local arrowY = math.min(math.max(height * 0.56, orderBottom + 24), height - 22)
+		local orderX = arrowY - 22 < orderBottom and MOBILE_HIT + 4 or 0
+		local rightInset = arrowY - 22 < railBottom and columns * MOBILE_HIT or 0
+		if list then
+			local availableWidth = width - orderX - columns * MOBILE_HIT - (rightInset > 0 and MOBILE_HIT or 0) - 4
+			local orderWidth = math.min(278, availableWidth, height > width and width or width * 0.45)
+			list.Position = UDim2.fromOffset(orderX, orderY)
+			list.Size = UDim2.fromOffset(math.max(0, orderWidth), orderHeight)
+		end
+		refs.panLeft.Position = UDim2.fromOffset(0, arrowY)
+		refs.panRight.Position = UDim2.new(1, -rightInset, 0, arrowY)
+		settingsScale.Scale = math.min(1, height / 290)
+	end
+	guide:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+	if list then list:GetPropertyChangedSignal("Visible"):Connect(resize) end
+	safe:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+	resize()
+	return guide
+end
+
 function HUD.init()
+	local mobile = UserInputService.TouchEnabled and (not UserInputService.KeyboardEnabled
+		or UserInputService.PreferredInput == Enum.PreferredInput.Touch)
+	refs.mobile = mobile
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "BasakHUD"
 	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
+	if mobile then
+		gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+		gui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
+	else
+		gui.IgnoreGuiInset = true
+	end
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Parent = player:WaitForChild("PlayerGui")
 	refs.gui = gui
@@ -465,8 +594,9 @@ function HUD.init()
 	local safe = Instance.new("Frame")
 	safe.Name = "Safe"
 	safe.BackgroundTransparency = 1
-	safe.Size = UDim2.new(1, -32, 1, -32)
-	safe.Position = UDim2.fromOffset(16, 16)
+	local margin = mobile and 8 or 16
+	safe.Size = UDim2.new(1, -2 * margin, 1, -2 * margin)
+	safe.Position = UDim2.fromOffset(margin, margin)
 	safe.Parent = gui
 	local unlockBanner = Instance.new("Frame")
 	unlockBanner.Name = "UnlockBanner"
@@ -533,7 +663,7 @@ function HUD.init()
 	list.BackgroundTransparency = 1
 	list.AnchorPoint = Vector2.new(0.5, 0)
 	list.Position = UDim2.new(0.5, 0, 0, 8)
-	list.Size = UDim2.new(1, -16, 0, UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled and 112 or 130)
+	list.Size = UDim2.new(1, -16, 0, 130)
 	list.CanvasSize = UDim2.fromScale(0, 0)
 	list.AutomaticCanvasSize = Enum.AutomaticSize.X
 	list.ScrollBarThickness = 4
@@ -681,6 +811,19 @@ function HUD.init()
 		settingsPanel.Visible = false
 		player:SetAttribute("CameraSettingsOpen", false)
 	end)
+	if mobile then
+		settingsPanel.Size = UDim2.fromOffset(230, 290)
+		local closeSettings = settingRow("Close", 243)
+		closeSettings.Size = UDim2.new(1, -20, 0, 44)
+		closeSettings.Text = T("ui.progressionClose")
+		closeSettings.Activated:Connect(function()
+			settingsPanel.Visible = false
+			player:SetAttribute("CameraSettingsOpen", false)
+		end)
+		player:GetAttributeChangedSignal("Language"):Connect(function()
+			closeSettings.Text = T("ui.progressionClose")
+		end)
+	end
 	local levels = { 0.5, 0.75, 1, 1.25, 1.5, 2 }
 	local function refreshSettings()
 		languageButton.Text = T("ui.language") .. "  " .. (locale() == "ko" and "한국어" or "English")
@@ -693,13 +836,15 @@ function HUD.init()
 	end)
 	player:GetAttributeChangedSignal("Language"):Connect(function()
 		refreshSettings()
-		refs.recipeButton.Text = T("ui.recipeBook") .. "  [B]"
-		settingsButton.Text = T("ui.cameraSettings")
+		if not mobile then
+			refs.recipeButton.Text = T("ui.recipeBook") .. "  [B]"
+			settingsButton.Text = T("ui.cameraSettings")
+			if refs.exit then refs.exit.Text = T("ui.exit") end
+			if refs.help then refs.help.Text = T("ui.help") end
+			refs.controls.Text = T("ui.controls")
+		end
 		restartButton.Text = T("ui.restartTutorial")
 		if refs.enter then refs.enter.Text = T("ui.goKitchen") end
-		if refs.exit then refs.exit.Text = T("ui.exit") end
-		if refs.help then refs.help.Text = T("ui.help") end
-		if refs.controls then refs.controls.Text = T("ui.controls") end
 		if refs.closeBook then refs.closeBook.Text = T("ui.recipeClose") end
 		if refs.recipeTitle then refs.recipeTitle.Text = T("ui.recipeTitle") end
 		if refs.recipeIngredientsTitle then refs.recipeIngredientsTitle.Text = T("ui.recipeIngredients") end
@@ -892,12 +1037,21 @@ function HUD.init()
 	corner(practice, UDim.new(1, 0))
 	stroke(practice)
 	refs.recipePractice = practice
-	if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
-		book.Size = UDim2.new(1, -20, 1, -90)
-		bookSize.MinSize = Vector2.new(320, 430)
+	if mobile then
+		book.Position = UDim2.fromScale(0.5, 0.5)
+		bookSize.MinSize = Vector2.zero
 		bookSize.MaxSize = Vector2.new(900, 900)
-		recipeButton.Size = UDim2.fromOffset(132, 44)
-		recipeButton.TextSize = 14
+		local bookScale = Instance.new("UIScale")
+		bookScale.Parent = book
+		local function fitBook()
+			local size = safe.AbsoluteSize
+			if size.X <= 0 or size.Y <= 0 then return end
+			local scale = math.min(1, size.X / 320, size.Y / 430)
+			book.Size = UDim2.fromOffset(size.X / scale, size.Y / scale)
+			bookScale.Scale = scale
+		end
+		safe:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitBook)
+		fitBook()
 		tabs.Size = UDim2.new(0, 108, 1, -96)
 		detail.Position = UDim2.new(0, 126, 0, 78)
 		detail.Size = UDim2.new(1, -140, 1, -96)
@@ -907,7 +1061,7 @@ function HUD.init()
 		recipeName.TextSize = 19
 		recipeName.TextWrapped = true
 		recipePrice.Size = UDim2.new(1, -100, 0, 22)
-	recipePrice.AutomaticSize = Enum.AutomaticSize.None
+		recipePrice.AutomaticSize = Enum.AutomaticSize.None
 		recipeUnlock.Size = UDim2.new(1, -100, 0, 38)
 		recipeUnlock.AutomaticSize = Enum.AutomaticSize.None
 		recipeUnlock.TextWrapped = true
@@ -1021,7 +1175,7 @@ function HUD.init()
 	exit.Font = FONT
 	exit.TextSize = 18
 	exit.TextColor3 = Palette.ToastBrown
-	exit.Text = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled and T("ui.exitTouch") or T("ui.exit")
+	exit.Text = T("ui.exit")
 	exit.Visible = false
 	exit.Parent = safe
 	corner(exit, UDim.new(1, 0))
@@ -1053,8 +1207,7 @@ function HUD.init()
 	refs.enter = enter
 
 	-- 주방 조작 안내 (좌하단)
-	local touchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-	local controls = label(safe, touchOnly and T("ui.controlsTouch") or T("ui.controls"), 14, Palette.BrownSoft)
+	local controls = label(safe, T("ui.controls"), 14, Palette.BrownSoft)
 	controls.Name = "Controls"
 	controls.AnchorPoint = Vector2.new(0, 1)
 	controls.Position = UDim2.new(0, 0, 1, -8)
@@ -1065,31 +1218,47 @@ function HUD.init()
 	pad(controls, 10, 6)
 	refs.controls = controls
 
+	local heldInput
+	UserInputService.InputEnded:Connect(function(input)
+		if input == heldInput then
+			heldInput = nil
+			CameraController.setButtonDirection(0)
+		end
+	end)
+	UserInputService.WindowFocusReleased:Connect(function()
+		heldInput = nil
+		CameraController.setButtonDirection(0)
+	end)
+
 	-- 시점 돌리기 버튼 (모바일은 크게, PC는 보조용으로 작게)
 	local function panButton(name, text, anchorX, dir)
 		local b = Instance.new("TextButton")
 		b.Name = name
 		b.AnchorPoint = Vector2.new(anchorX, 0.5)
-		b.Position = UDim2.new(anchorX, anchorX == 0 and 0 or 0, 0.55, 0)
-		b.Size = touchOnly and UDim2.fromOffset(64, 64) or UDim2.fromOffset(40, 40)
+		b.Position = UDim2.new(anchorX, 0, 0.55, 0)
+		b.Size = mobile and UDim2.fromOffset(MOBILE_HIT, MOBILE_HIT) or UDim2.fromOffset(40, 40)
 		b.BackgroundColor3 = Palette.CreamLight
 		b.BackgroundTransparency = 0.25
 		b.Font = Enum.Font.GothamBlack
-		b.TextSize = touchOnly and 28 or 18
+		b.TextSize = mobile and 20 or 18
 		b.TextColor3 = Palette.ToastBrown
 		b.Text = text
 		b.Visible = false
 		b.Parent = safe
 		corner(b, UDim.new(1, 0))
 		stroke(b)
-		b.MouseButton1Down:Connect(function()
-			CameraController.setButtonDirection(dir)
-		end)
-		b.MouseButton1Up:Connect(function()
-			CameraController.setButtonDirection(0)
+		b.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.Touch
+				or input.UserInputType == Enum.UserInputType.MouseButton1 then
+				heldInput = input
+				CameraController.setButtonDirection(dir)
+			end
 		end)
 		b.MouseLeave:Connect(function()
-			CameraController.setButtonDirection(0)
+			if heldInput and heldInput.UserInputType == Enum.UserInputType.MouseButton1 then
+				heldInput = nil
+				CameraController.setButtonDirection(0)
+			end
 		end)
 		return b
 	end
@@ -1113,7 +1282,8 @@ function HUD.init()
 	help.Activated:Connect(CoachPanel.toggleHelp)
 	refs.help = help
 
-	CoachPanel.init(gui)
+	local guide = mobile and mountMobile(safe, cash, status) or nil
+	CoachPanel.init(gui, guide)
 	player:GetAttributeChangedSignal("TruckId"):Connect(HUD.refreshKitchen)
 	player:GetAttributeChangedSignal("StaffOnDuty"):Connect(function() HUD.setOrders(orders) end)
 
@@ -1182,9 +1352,9 @@ function HUD.refreshKitchen()
 		local handoff = card:FindFirstChild("StaffHandoff")
 		if handoff then handoff.Interactable = inKitchen end
 	end
-	refs.orderList.Visible = inKitchen or #orders > 0
+	refs.orderList.Visible = #orders > 0 or (inKitchen and not refs.mobile)
 	refs.enter.Visible = not inKitchen and player:GetAttribute("TruckId") ~= nil
-	refs.controls.Visible = inKitchen
+	refs.controls.Visible = inKitchen and not refs.mobile
 	refs.panLeft.Visible = inKitchen
 	refs.panRight.Visible = inKitchen
 	if not inKitchen then
@@ -1205,8 +1375,21 @@ local function containsPoint(gui, point)
 	return point.X >= pos.X and point.Y >= pos.Y and point.X < pos.X + size.X and point.Y < pos.Y + size.Y
 end
 
-function HUD.pointerOverUI(point: Vector2): boolean
+function HUD.isMobile(): boolean
+	return refs.mobile
+end
+
+function HUD.pointerOverUI(point: Vector2, fromMouse: boolean?): boolean
+	if fromMouse then point -= GuiService:GetGuiInset() end
 	if refs.progression.Visible or refs.recipeBook.Visible or refs.settingsPanel.Visible or CoachPanel.welcomeOpen() then return true end
+	if refs.mobile then
+		for _, gui in refs.gui.Parent:GetGuiObjectsAtPosition(point.X, point.Y) do
+			if gui:IsDescendantOf(refs.gui) and (gui:IsA("GuiButton") or gui == refs.orderList) then
+				return true
+			end
+		end
+		return false
+	end
 	for _, gui in refs.gui:GetDescendants() do
 		if gui:IsA("GuiButton") and gui.Visible and containsPoint(gui, point) then
 			local ancestor = gui.Parent
@@ -1251,7 +1434,7 @@ end
 
 function HUD.notify(text: string, tone: string?)
 	local f = pill("Toast", refs.toasts)
-	f.Size = UDim2.fromOffset(0, 36)
+	f.Size = UDim2.fromOffset(0, refs.mobile and 30 or 36)
 	toastCounter += 1
 	f.LayoutOrder = -toastCounter -- 최신 알림이 위로
 	if tone == "good" then
@@ -1259,25 +1442,32 @@ function HUD.notify(text: string, tone: string?)
 	elseif tone == "bad" then
 		f.BackgroundColor3 = Color3.fromHex("F3D2C8")
 	end
-	local l = label(f, text, 18)
+	local l = label(f, text, refs.mobile and 14 or 18)
+	if refs.mobile then
+		f.AutomaticSize = Enum.AutomaticSize.None
+		f.Size = UDim2.new(1, -96, 0, 32)
+		l.AutomaticSize = Enum.AutomaticSize.None
+		l.Size = UDim2.fromScale(1, 1)
+		l.TextWrapped = true
+	end
 	l.Position = UDim2.fromScale(0, 0.5)
 	l.AnchorPoint = Vector2.new(0, 0.5)
 	local scale = Instance.new("UIScale")
 	scale.Scale = 0.8
 	scale.Parent = f
 	TweenService:Create(scale, TweenInfo.new(0.18, Enum.EasingStyle.Back), { Scale = 1 }):Play()
-	-- 최대 4개
+	local limit = refs.mobile and 1 or 4
 	local items = {}
 	for _, c in refs.toasts:GetChildren() do
 		if c:IsA("Frame") then
 			table.insert(items, c)
 		end
 	end
-	if #items > 4 then
+	if #items > limit then
 		table.sort(items, function(a, b)
 			return a.LayoutOrder < b.LayoutOrder
 		end)
-		for i = 5, #items do
+		for i = limit + 1, #items do
 			items[i]:Destroy()
 		end
 	end
@@ -1475,7 +1665,7 @@ function HUD.setOrders(list)
 			c:Destroy()
 		end
 	end
-	refs.orderList.Visible = (player:GetAttribute("InKitchen") == true) or #orders > 0
+	refs.orderList.Visible = #orders > 0 or (player:GetAttribute("InKitchen") == true and not refs.mobile)
 	HUD.updateTimers()
 end
 

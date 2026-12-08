@@ -11,7 +11,7 @@ local AudioController = require(Controllers.AudioController)
 local EffectsController = require(Controllers.EffectsController)
 
 HUD.init()
-CameraController.init()
+CameraController.init(HUD.pointerOverUI)
 ViewModelController.init()
 AudioController.init()
 EffectsController.init()

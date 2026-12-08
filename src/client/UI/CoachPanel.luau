@@ -167,11 +167,12 @@ local function render()
 	if show then
 		refs.text.Text = tourPage > 0 and T(tour[tourPage].key) or T(current.key, localizeArgs(current.args))
 		local tutorial = player:GetAttribute("TutorialDone") ~= true
-		refs.badge.Visible = tutorial
+		refs.badge.Visible = tutorial and (not refs.mobile or tourPage > 0)
 		refs.badge.Text = tourPage > 0 and T("tutorial.tourProgress", { current = tourPage, total = #tour }) or (tutorial and T("tutorial.badge") or T("ui.nextStep"))
 		refs.panelStroke.Color = tourPage == 0 and current.flags.urgent and URGENT or GUIDE
 		refs.panelStroke.Thickness = tourPage == 0 and current.flags.urgent and 3 or 2
 	end
+	if refs.tourActions then refs.tourActions.Visible = tourPage > 0 end
 	refs.tourNext.Visible = tourPage > 0
 	refs.tourSkip.Visible = tourPage > 0
 	refs.tourNext.Text = T(tourPage == #tour and "tutorial.tourDone" or "tutorial.tourNext")
@@ -190,7 +191,7 @@ local function onCoach(key, args, targets, flags)
 	local changed = key ~= current.key
 	current = { key = key, args = args or {}, targets = targets or {}, flags = flags or {} }
 	render()
-	if changed and refs.panel.Visible then
+	if changed and refs.panel.Visible and not refs.mobile then
 		refs.scale.Scale = 0.92
 		TweenService:Create(refs.scale, TweenInfo.new(0.22, Enum.EasingStyle.Back), { Scale = 1 }):Play()
 	end
@@ -219,7 +220,9 @@ end
 
 ----------------------------------------------------------------------------- 생성
 
-function CoachPanel.init(gui: ScreenGui)
+function CoachPanel.init(gui: ScreenGui, mobileGuide: Frame?)
+	local mobile = mobileGuide ~= nil
+	refs.mobile = mobile
 	-- 안내 패널 (상단 중앙)
 	local panel = Instance.new("Frame")
 	panel.Name = "CoachPanel"
@@ -230,7 +233,7 @@ function CoachPanel.init(gui: ScreenGui)
 	panel.BackgroundColor3 = Palette.CreamLight
 	panel.BackgroundTransparency = 0.02
 	panel.Visible = false
-	panel.Parent = gui
+	panel.Parent = mobileGuide or gui
 	corner(panel, UDim.new(0, 18))
 	refs.panelStroke = stroke(panel, GUIDE, 2, 0)
 	local sizeLimit = Instance.new("UISizeConstraint")
@@ -248,6 +251,13 @@ function CoachPanel.init(gui: ScreenGui)
 	p.PaddingTop = UDim.new(0, 8)
 	p.PaddingBottom = UDim.new(0, 10)
 	p.Parent = panel
+	if mobile then
+		panel.Size = UDim2.fromScale(1, 0)
+		panel.AutomaticSize = Enum.AutomaticSize.Y
+		panel.BackgroundTransparency = 0.05
+		p.PaddingLeft, p.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
+		p.PaddingTop, p.PaddingBottom = UDim.new(0, 4), UDim.new(0, 4)
+	end
 	local scale = Instance.new("UIScale")
 	scale.Parent = panel
 	refs.scale = scale
@@ -287,20 +297,44 @@ function CoachPanel.init(gui: ScreenGui)
 	textLimit.Parent = text
 	refs.text = text
 	refs.panel = panel
-	local tourNext = button(panel, "", Palette.ButterYellow)
+	local tourParent = panel
+	if mobile then
+		text.Size = UDim2.fromScale(1, 0)
+		text.AutomaticSize = Enum.AutomaticSize.Y
+		text.TextSize = 14
+		badge.TextSize = 12
+		local actions = Instance.new("Frame")
+		actions.Name = "TourActions"
+		actions.Size = UDim2.new(1, 0, 0, 44)
+		actions.LayoutOrder = 3
+		actions.BackgroundTransparency = 1
+		actions.Visible = false
+		actions.Parent = panel
+		refs.tourActions = actions
+		tourParent = actions
+	end
+	local tourNext = button(tourParent, "", Palette.ButterYellow)
 	tourNext.Name = "TourNext"
 	tourNext.LayoutOrder = 3
 	tourNext.Size = UDim2.fromOffset(160, 34)
 	tourNext.TextSize = 16
 	tourNext.Visible = false
 	refs.tourNext = tourNext
-	local tourSkip = button(panel, "", Palette.CreamShade)
+	local tourSkip = button(tourParent, "", Palette.CreamShade)
 	tourSkip.Name = "TourSkip"
 	tourSkip.LayoutOrder = 4
 	tourSkip.Size = UDim2.fromOffset(160, 30)
 	tourSkip.TextSize = 14
 	tourSkip.Visible = false
 	refs.tourSkip = tourSkip
+	if mobile then
+		for i, action in { tourNext, tourSkip } do
+			action.Position = UDim2.new((i - 1) / 2, i == 1 and 0 or 2, 0, 0)
+			action.Size = UDim2.new(0.5, -2, 1, 0)
+			action.TextSize = 13
+			action.TextWrapped = true
+		end
+	end
 	tourNext.Activated:Connect(function()
 		if tourPage == 0 then return end
 		if tourPage < #tour then tourPage += 1 else tourPage = 0; tourFinished = true end
@@ -397,6 +431,12 @@ function CoachPanel.init(gui: ScreenGui)
 	cp.PaddingBottom = UDim.new(0, 24)
 	cp.Parent = card
 
+	if mobile then
+		card.Size = UDim2.new(1, -16, 0, 0)
+		cl.Padding = UDim.new(0, 4)
+		cp.PaddingLeft, cp.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
+		cp.PaddingTop, cp.PaddingBottom = UDim.new(0, 8), UDim.new(0, 8)
+	end
 	local logo = Instance.new("TextLabel")
 	logo.LayoutOrder = 1
 	logo.BackgroundColor3 = Palette.ButterYellow
@@ -437,7 +477,7 @@ function CoachPanel.init(gui: ScreenGui)
 	controls.Size = UDim2.new(1, 0, 0, 0)
 	controls.AutomaticSize = Enum.AutomaticSize.Y
 	controls.Font = Enum.Font.GothamMedium
-	controls.Text = (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) and T("ui.controlsTouch") or T("ui.controls")
+	controls.Text = mobile and T("ui.controlsTouch") or T("ui.controls")
 	controls.TextSize = 15
 	controls.TextWrapped = true
 	controls.TextColor3 = Palette.BrownSoft
@@ -463,6 +503,14 @@ function CoachPanel.init(gui: ScreenGui)
 	skip.Text = T("tutorial.skip")
 	skip.ZIndex = 22
 	skip.Parent = card
+	if mobile then
+		logo.Visible = false
+		title.TextSize = 20
+		body.TextSize = 13
+		controls.TextSize = 12
+		start.Size = UDim2.fromOffset(220, 44)
+		skip.Size = UDim2.fromOffset(200, 44)
+	end
 	start.Activated:Connect(closeWelcome)
 	skip.Activated:Connect(function()
 		tourFinished = true

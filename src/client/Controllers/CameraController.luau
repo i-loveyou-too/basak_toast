@@ -28,6 +28,7 @@ local PAN_SENSITIVITY = 0.003
 
 local yaw, pitch = 0, 0 -- 목표값
 local curYaw, curPitch = 0, 0 -- 부드럽게 따라가는 현재값
+-- Input-space yaw is positive to the right; Roblox CFrame yaw is positive to the left.
 local keyDir = 0
 local buttonDir = 0
 local rightDragging = false
@@ -36,7 +37,10 @@ local saved = {}
 local hiddenParts = {}
 local hiddenDecals = {}
 local avatarAddedConnection = nil
-local lastTouchPan = Vector2.zero
+local touchInput
+local touchPosition
+local touchDragging = false
+local TOUCH_DRAG_THRESHOLD = 10
 
 local function settings()
 	return player:GetAttribute("CameraSensitivity") or 1,
@@ -46,7 +50,7 @@ end
 
 local function rotate(dx, dy, scale)
 	local sensitivity, xSign, ySign = settings()
-	yaw = math.clamp(yaw - dx * scale * sensitivity * xSign, -MAX_YAW, MAX_YAW)
+	yaw = math.clamp(yaw + dx * scale * sensitivity * xSign, -MAX_YAW, MAX_YAW)
 	pitch = math.clamp(pitch - dy * scale * sensitivity * ySign, MIN_PITCH, MAX_PITCH)
 end
 
@@ -196,7 +200,7 @@ local function beginKitchenCamera()
 		local dir = keyDir ~= 0 and keyDir or buttonDir
 		if dir ~= 0 and not uiBlocked() then
 			local sensitivity, xSign = settings()
-			yaw = math.clamp(yaw - dir * KEY_YAW_SPEED * dt * sensitivity * xSign, -MAX_YAW, MAX_YAW)
+			yaw = math.clamp(yaw + dir * KEY_YAW_SPEED * dt * sensitivity * xSign, -MAX_YAW, MAX_YAW)
 		end
 		local alpha = 1 - math.exp(-dt * 12)
 		curYaw += (yaw - curYaw) * alpha
@@ -215,7 +219,7 @@ local function beginKitchenCamera()
 			if part.Parent then part.LocalTransparencyModifier = 1 end
 		end
 		local base = anchor.CFrame
-		cam.CFrame = CFrame.new(base.Position) * CFrame.Angles(0, curYaw, 0) * base.Rotation * CFrame.Angles(curPitch, 0, 0)
+		cam.CFrame = CFrame.new(base.Position) * CFrame.Angles(0, -curYaw, 0) * base.Rotation * CFrame.Angles(curPitch, 0, 0)
 	end)
 end
 
@@ -227,6 +231,7 @@ local function endKitchenCamera()
 	RunService:UnbindFromRenderStep(CAMERA_BIND)
 	ContextActionService:UnbindAction(KEY_ACTION)
 	keyDir, buttonDir, rightDragging = 0, 0, false
+	touchInput = nil
 	local camera = workspace.CurrentCamera
 	if camera then
 		camera.CameraType = (saved.cameraType == Enum.CameraType.Scriptable or saved.cameraType == nil) and Enum.CameraType.Custom
@@ -266,7 +271,7 @@ function CameraController.recenter()
 	yaw, pitch = 0, 0
 end
 
-function CameraController.init()
+function CameraController.init(pointerOverUI: (Vector2) -> boolean)
 	if player:GetAttribute("CameraSensitivity") == nil then
 		player:SetAttribute("CameraSensitivity", 1)
 	end
@@ -307,16 +312,24 @@ function CameraController.init()
 			rotate(-pan.X, -pan.Y, PAN_SENSITIVITY)
 		end
 	end)
-	UserInputService.TouchPan:Connect(function(_positions, translation, _velocity, state, processed)
-		if state == Enum.UserInputState.Begin then
-			lastTouchPan = Vector2.zero
-		end
-		local delta = translation - lastTouchPan
-		lastTouchPan = translation
-		if processed or not active or uiBlocked() then
+	-- Track the finger that began in the world. A button hold or order scroll must not pan the camera.
+	UserInputService.TouchStarted:Connect(function(input, processed)
+		if processed or touchInput or not active or uiBlocked() then return end
+		local point = Vector2.new(input.Position.X, input.Position.Y)
+		if pointerOverUI(point) then return end
+		touchInput, touchPosition, touchDragging = input, point, false
+	end)
+	UserInputService.TouchMoved:Connect(function(input)
+		if input ~= touchInput then return end
+		local point = Vector2.new(input.Position.X, input.Position.Y)
+		if not active or uiBlocked() then
+			touchInput = nil
 			return
 		end
-		if state == Enum.UserInputState.Change then
+		local delta = point - touchPosition
+		if touchDragging or delta.Magnitude >= TOUCH_DRAG_THRESHOLD then
+			touchPosition = point
+			touchDragging = true
 			rotate(delta.X, delta.Y, DRAG_SENSITIVITY)
 		end
 	end)
@@ -331,7 +344,11 @@ function CameraController.init()
 			Net.get("Kitchen"):FireServer("exit")
 		end
 	end)
+	UserInputService.WindowFocusReleased:Connect(function()
+		touchInput, rightDragging = nil, false
+	end)
 	UserInputService.InputEnded:Connect(function(input)
+		if input == touchInput then touchInput = nil end
 		if input.UserInputType == Enum.UserInputType.MouseButton2 then
 			rightDragging = false
 		end
