@@ -83,6 +83,7 @@ function ShopService:manage(player, refs, data, action, id, x, z)
 	end
 	if action == "purchase" then
 		if data.level > 0 then return "owned" end
+		if S.ProgressionService and S.ProgressionService:lockReason(player, "Shop") then return "locked" end
 		if not S.EconomyService:spend(player, Shop.Price, "shop") then return "noCash" end
 		data.level = 1
 		Builder.setOwned(refs, true)

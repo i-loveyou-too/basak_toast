@@ -47,6 +47,7 @@ function InteractionService:onInteract(player: Player, target, mode, ticketId)
 		return
 	end
 	if mode ~= nil and mode ~= "flip" then return end
+	if self.S.ProgressionService then self.S.ProgressionService:touch(player) end
 	if ticketId ~= nil and (type(ticketId) ~= "number" or not (ticketId >= 1) or ticketId % 1 ~= 0) then return end
 	local t = os.clock()
 	if lastRequest[player] and t - lastRequest[player] < Cooking.InteractCooldown then

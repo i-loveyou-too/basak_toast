@@ -467,8 +467,17 @@ function CookingService:placeMold(ts, slot, mold, player)
 	Feedback.fx(player, "Place", slot.part.Position)
 end
 
+-- 튜토리얼 중에는 재료비를 받지 않는다(실수해도 경제적 손실이 없게). 환불도 실제로 낸 금액만 돌려준다.
+function CookingService:ingredientCost(player, ts, kind): number
+	local refs = ts and ts.refs
+	if refs and self.S.CustomerService and self.S.CustomerService.inTutorial and self.S.CustomerService.inTutorial(refs) then
+		return 0
+	end
+	return Cooking.IngredientCost[kind] or 0
+end
+
 function CookingService:pour(player, ts, slot)
-	if not self.S.EconomyService:spend(player, Cooking.IngredientCost.Egg, "ingredient") then
+	if not self.S.EconomyService:spend(player, self:ingredientCost(player, ts, "Egg"), "ingredient") then
 		return Feedback.notify(player, "notify.noMoney", nil, "bad")
 	end
 	local egg = IS:create("Egg", player, ts.id)
@@ -533,13 +542,13 @@ end
 local function source(self, player, ts, target)
 	local kind = SOURCE_KIND[target:GetAttribute("Interact")]
 	local held = IS:getHeld(player)
-	local cost = Cooking.IngredientCost[kind] or 0
+	local cost = self:ingredientCost(player, ts, kind)
 	if held then
 		local untouched = held.kind == kind and (not held.cook or (held.cook.a == 0 and held.cook.b == 0))
 		if untouched then
 			IS:release(player)
 			IS:destroy(held)
-			self.S.EconomyService:refund(player, cost)
+			self.S.EconomyService:refund(player, held.paid or Cooking.IngredientCost[kind] or 0)
 			Feedback.fx(player, "Place")
 			return
 		end
@@ -548,7 +557,9 @@ local function source(self, player, ts, target)
 	if not self.S.EconomyService:spend(player, cost, "ingredient") then
 		return Feedback.notify(player, "notify.noMoney", nil, "bad")
 	end
-	IS:hold(player, IS:create(kind, player, ts.id))
+	local item = IS:create(kind, player, ts.id)
+	item.paid = cost
+	IS:hold(player, item)
 	Feedback.fx(player, "Pick")
 end
 

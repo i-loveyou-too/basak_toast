@@ -15,6 +15,7 @@ local Feedback = require(script.Parent.Parent.Util.Feedback)
 local Anim = require(script.Parent.Parent.Util.Anim)
 local Guest = require(script.Parent.ShopCustomer)
 local Channels = require(Shared.Config.OrderChannels)
+local Progression = require(Shared.Config.Progression)
 local Delivery = require(script.Parent.DeliveryOrders)
 local ChannelVisual = require(script.Parent.Parent.World.ChannelVisual)
 
@@ -284,7 +285,7 @@ function CustomerService:spawn(truckId: string)
 		model = model,
 		state = "Walking",
 		spot = spot,
-		menuId = inTutorial(refs) and "BasakHamCheese" or Menu.pickRandom(rng, profile and profile.unlocks and profile.unlocks.menus or nil),
+		menuId = inTutorial(refs) and Progression.TutorialMenu or Menu.pickRandom(rng, profile and profile.unlocks and profile.unlocks.menus or nil),
 		tutorial = inTutorial(refs),
 	}
 	local kiosk = refs.isShop and refs.plan.devices and refs.plan.devices.Kiosk
@@ -337,6 +338,7 @@ function CustomerService:spawn(truckId: string)
 		if c.tutorial then
 			c.deadline = nil -- 튜토리얼 손님은 떠나지 않는다
 			c.ticket = self.S.OrderService:create(owner.UserId, c.id, c.menuId, nil, nil, c.fulfilment)
+			c.ticket.tutorial = true -- 튜토리얼 주문은 품질 감액 없이 정가로 정산한다
 		else
 			c.deadline = now() + CFG.OrderingPatience
 			c.ticket = self.S.OrderService:create(owner.UserId, c.id, c.menuId, c.deadline, CFG.OrderingPatience, c.fulfilment)
@@ -454,6 +456,16 @@ function CustomerService:tickKiosk(refs, store)
 	end)
 end
 
+-- 평판이 높을수록 손님이 자주 오고, 사장님이 오래 자리를 비우면 손님이 뜸해진다(방치 수익 완화, 감사 F-03).
+function CustomerService:spawnScale(owner): number
+	local progression = self.S.ProgressionService
+	if not progression or not owner then return 1 end
+	local data = self.S.PlayerDataService:get(owner)
+	local scale = Progression.spawnMultiplier(data and data.progress and data.progress.reputation)
+	if progression:isIdle(owner) then scale *= Progression.Idle.SpawnScale end
+	return scale
+end
+
 function CustomerService:tick()
 	local t = now()
 	for truckId, store in self.stores do
@@ -469,7 +481,7 @@ function CustomerService:tick()
 					self:spawn(truckId)
 				end
 			else
-				store.nextSpawn = t + rng:NextNumber(CFG.SpawnMin, CFG.SpawnMax)
+				store.nextSpawn = t + rng:NextNumber(CFG.SpawnMin, CFG.SpawnMax) * self:spawnScale(refs.owner)
 				self:spawn(truckId)
 			end
 		end

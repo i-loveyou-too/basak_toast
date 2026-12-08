@@ -81,7 +81,11 @@ function CoachService:completeTutorial(player: Player, isShop: boolean, skipped:
 	if not isShop then data.tutorial.skipped = skipped == true end
 	self.S.PlayerDataService:markDirty(player)
 	player:SetAttribute(isShop and "ShopTutorialDone" or "TutorialDone", true)
-	player:SetAttribute("CoachEnabled", false)
+	-- 첫 판매 뒤에도 연습 판매 몇 번은 "지금 할 일"을 켜 둔다(복잡한 메뉴를 순서대로 익히도록).
+	-- 건너뛰었거나 매장 튜토리얼이면 바로 끈다. 연습이 끝나면 ProgressionService가 끈다.
+	local practice = not skipped and not isShop and data.tutorial.coachAuto ~= false
+	if not practice then data.tutorial.coachAuto = false end
+	player:SetAttribute("CoachEnabled", practice)
 	lastSignature[player] = nil
 	Feedback.notify(player, skipped and "notify.tutorialSkipped" or "notify.tutorialDone", nil, "good")
 end

@@ -1,7 +1,7 @@
 --!nonstrict
 -- 한국어/영어 문구. 모든 UI 문구는 이 key로만 참조한다. (GDD 18장)
 
-return {
+local Strings = {
 	ko = {
 		["ui.shiftFees"] = "배달 수수료",
 		["shop.Kiosk"] = "셀프 주문 키오스크",
@@ -875,3 +875,12 @@ return {
 		["zone.School"] = "School",
 	},
 }
+
+-- UI/UX 리뉴얼 문구를 병합한다 (같은 키는 StringsUX가 우선).
+for lang, entries in require(script.Parent.StringsUX) do
+	for key, value in entries do
+		Strings[lang][key] = value
+	end
+end
+
+return Strings

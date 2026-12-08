@@ -6,7 +6,10 @@
 --   Orders   (S→C) tickets                       주문 목록 갱신
 --   Fx       (S→C) name, position?               효과음/이펙트
 --   Coach    (S→C) key, args, targets, flags     "지금 할 일" 안내와 강조 대상
---   Tutorial (C→S) action: "start" | "skip"     첫 접속 안내 시작/건너뛰기
+--   Tutorial (C→S) action: "start" | "skip" | "restart" | "help" | "seen", id   튜토리얼·상황별 안내
+--   Settings (C→S) { sensitivity, invertX, invertY, zoom }   카메라·조작 설정 저장
+--   Progress (S→C) kind, payload                 레벨업·목표 달성 연출
+--   Ops      (C→S) action                        주방 밖 운영 패널 (테이블 정리 등)
 
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -16,6 +19,9 @@ local Net = {}
 Net.Events = { "Interact", "Kitchen", "Notify", "Orders", "Fx", "Coach", "Tutorial", "Language", "ShiftSummary", "BuyEquipment", "Shop", "Cosmetics", "Staff", "StudioDev" }
 
 table.insert(Net.Events, "Bank")
+table.insert(Net.Events, "Settings")
+table.insert(Net.Events, "Progress")
+table.insert(Net.Events, "Ops")
 
 local folder: Folder? = nil
 
