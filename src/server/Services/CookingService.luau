@@ -14,6 +14,8 @@ local Shapes = require(Shared.Visuals.Shapes)
 local Feedback = require(script.Parent.Parent.Util.Feedback)
 local Anim = require(script.Parent.Parent.Util.Anim)
 
+local Appearance = require(Shared.Visuals.CosmeticVisuals)
+
 local CookingService = {}
 CookingService.trucks = {}
 
@@ -860,15 +862,14 @@ function CookingService:beginWrap(player, ts, held)
 	model:SetAttribute("Interact", nil)
 	model.Parent = ts.refs.itemsFolder
 	model:PivotTo(ts.refs.wrapPoint)
-	local wrap = ItemVisuals.buildWrap(held.height or 1)
+	local wrap = Appearance.wrap(held.height or 1, self.S.CosmeticService:equipped(player, "Wrap"))
 	wrap:PivotTo(ts.refs.wrapPoint)
-	Shapes.forEachPart(wrap, function(p)
-		p.Transparency = 1
-	end)
 	wrap.Parent = model
 	Feedback.fx(player, "Wrap", ts.refs.wrapPoint.Position)
 	Shapes.forEachPart(wrap, function(p)
-		Anim.tween(p, 0.45, { Transparency = 0 })
+		local transparency = p.Transparency
+		p.Transparency = 1
+		Anim.tween(p, 0.45, { Transparency = transparency })
 	end)
 end
 

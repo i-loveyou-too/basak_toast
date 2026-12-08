@@ -84,15 +84,18 @@ function EconomyService:getCash(player: Player): number
 	return data and data.cash or 0
 end
 
+local function debit(data, amount)
+	if not data or data.cash < amount then return false end
+	data.cash -= amount
+	return true
+end
+
 function EconomyService:spend(player: Player, amount: number, reason: string): boolean
 	if amount <= 0 then
 		return true
 	end
 	local data = self.S.PlayerDataService:get(player)
-	if not data or data.cash < amount then
-		return false
-	end
-	data.cash -= amount
+	if not debit(data, amount) then return false end
 	if reason == "ingredient" then
 		self:ledger(player).ingredients += amount
 	elseif reason == "wage" then
@@ -100,6 +103,23 @@ function EconomyService:spend(player: Player, amount: number, reason: string): b
 	end
 	self.S.PlayerDataService:markDirty(player)
 	return true
+end
+
+function EconomyService:repayLoan(player: Player, amount: number, expectedRepaid: number)
+	local data = self.S.PlayerDataService:get(player)
+	local loan = data and data.loan
+	if not loan or loan.repaid >= loan.principal then return "unavailable" end
+	if expectedRepaid ~= loan.repaid then return "updated" end
+	if type(amount) ~= "number" or amount < 1 or amount > loan.principal - loan.repaid
+		or amount % 1 ~= 0 then
+		return "invalidAmount"
+	end
+	if not debit(data, amount) then return "insufficientCash" end
+
+	-- Cash and the repayment are published and saved together in the same profile.
+	loan.repaid += amount
+	self.S.PlayerDataService:markDirty(player)
+	return loan.repaid == loan.principal and "paidOff" or "repaid"
 end
 
 function EconomyService:refund(player: Player, amount: number)

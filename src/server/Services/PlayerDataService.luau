@@ -8,14 +8,16 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Equipment = require(ReplicatedStorage:WaitForChild("Shared").Config.Equipment)
+local Loan = require(ReplicatedStorage:WaitForChild("Shared").Config.Loan)
 local Feedback = require(script.Parent.Parent.Util.Feedback)
 
 local PlayerDataService = {}
 
 local STORE_NAME = "BasakToast_PlayerData"
-local SCHEMA_VERSION = 7
+local SCHEMA_VERSION = 8
 local AUTOSAVE_INTERVAL = 120
 local RETRIES = 3
+local IS_STUDIO = game:GetService("RunService"):IsStudio()
 
 -- 기본 데이터: 중고 푸드트럭 150,000 = 시작 자금 30,000 + 대출 120,000 (GDD 14장)
 local DEFAULT_DATA = {
@@ -23,7 +25,7 @@ local DEFAULT_DATA = {
 	cash = 30000,
 	language = "ko",
 	loan = {
-		principal = 120000,
+		principal = Loan.Principal,
 		repaid = 0,
 		asset = "UsedSmallTruck",
 	},
@@ -59,6 +61,7 @@ local DEFAULT_DATA = {
 	shop = { level = 0, selected = "Truck", furniture = {}, equipment = {} },
 	staff = { nextId = 0, Truck = { workers = {}, bonusSlots = 0 }, Shop = { workers = {}, bonusSlots = 0 } },
 	-- 첫 판매까지 안내하는 튜토리얼 (CoachService)
+	cosmetics = { cash = {}, passes = {}, equipped = {} },
 	tutorial = {
 		done = false,
 		skipped = false,
@@ -89,6 +92,10 @@ end
 local function migrate(data)
 	data.schema = data.schema or 1
 	local hadTutorial = type(data.tutorial) == "table"
+	-- Earlier profiles could contain an unused loan placeholder.
+	if not data.loan or (data.schema < 8 and (data.loan.repaid or 0) == 0) then
+		data.loan = false
+	end
 	-- 스키마 2: 영업 정산 누적값은 다음 마감부터 0에서 시작한다.
 	fillDefaults(data, DEFAULT_DATA)
 	if data.schema < 3 then
@@ -107,7 +114,7 @@ local function migrate(data)
 	if data.schema < 6 then
 		data.schema = 6 -- 기존 매장·트럭에 빈 직원 명단을 추가한다.
 	end
-	if data.schema < 7 then data.schema = 7 end
+	if data.schema < 8 then data.schema = 8 end
 	return data
 end
 
@@ -125,6 +132,8 @@ local function withRetry(fn)
 end
 
 PlayerDataService.profiles = {}
+PlayerDataService.defaults = DEFAULT_DATA
+PlayerDataService.copy = deepCopy
 
 function PlayerDataService:Init(S)
 	self.S = S
@@ -134,6 +143,14 @@ function PlayerDataService:Init(S)
 	self.store = ok and store or nil
 	if not ok then
 		warn("[PlayerData] DataStore를 열 수 없습니다:", store)
+	end
+	-- Studio 통합 플레이 테스트는 운영 저장소와 별도 키 공간을 사용한다.
+	if IS_STUDIO and self.store then
+		local studioOk, studioStore = pcall(function()
+			return DataStoreService:GetDataStore(STORE_NAME .. "_Studio")
+		end)
+		self.store = studioOk and studioStore or nil
+		if not studioOk then warn("[PlayerData] Studio 테스트 저장소를 열 수 없습니다:", studioStore) end
 	end
 end
 
@@ -179,7 +196,7 @@ function PlayerDataService:Start()
 end
 
 function PlayerDataService:load(player: Player)
-	local key = "player_" .. player.UserId
+	local key = (IS_STUDIO and "studio_player_" or "player_") .. player.UserId
 	local data, canSave = nil, false
 	if self.store then
 		local ok, result = withRetry(function()
@@ -194,6 +211,7 @@ function PlayerDataService:load(player: Player)
 	end
 	if not data then
 		data = deepCopy(DEFAULT_DATA)
+		if not game:GetService("RunService"):IsStudio() then data.loan = false end
 		Feedback.notify(player, "notify.dataOffline", nil, "bad")
 	end
 	data = migrate(data)
@@ -224,7 +242,10 @@ function PlayerDataService:publish(player: Player)
 	end
 	player:SetAttribute("Cash", data.cash)
 	player:SetAttribute("Language", data.language or "ko")
-	player:SetAttribute("LoanRemaining", math.max(0, data.loan.principal - data.loan.repaid))
+	local loan = data.loan
+	player:SetAttribute("LoanPrincipal", loan and loan.principal or 0)
+	player:SetAttribute("LoanRemaining", loan and loan.principal - loan.repaid or 0)
+	player:SetAttribute("LoanPaidOff", loan and loan.repaid >= loan.principal or false)
 	local unlocked = {}
 	for menuId, isUnlocked in data.unlocks.menus do
 		if isUnlocked then table.insert(unlocked, menuId) end
@@ -256,7 +277,14 @@ function PlayerDataService:save(player: Player, final: boolean?)
 	snapshot.schema = SCHEMA_VERSION
 	snapshot.savedAt = os.time()
 	local ok, err = withRetry(function()
-		self.store:UpdateAsync(profile.key, function()
+		self.store:UpdateAsync(profile.key, function(stored)
+			-- Pass grants can arrive while an older server is still saving.
+			local previous = stored and stored.cosmetics and stored.cosmetics.passes
+			if previous then
+				for id, purchase in previous do
+					snapshot.cosmetics.passes[id] = purchase
+				end
+			end
 			return snapshot
 		end)
 	end)

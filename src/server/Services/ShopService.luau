@@ -18,19 +18,22 @@ end
 function ShopService:Start()
 	local remote = Net.get("Shop")
 	remote.OnServerEvent:Connect(function(player, action, id, x, z)
+		if type(action) ~= "string" then return end
 		local refs = self.S.PlotService:getShopPlot(player)
 		local data = self.S.PlayerDataService:get(player)
 		if not refs or not data then return end
 		local now = os.clock()
-		if now < (refs.nextRequest or 0) then return end
-		refs.nextRequest = now + 0.15
+		if action ~= "view" then
+			if now < (refs.nextRequest or 0) then return end
+			refs.nextRequest = now + 0.15
+		end
 		local result = self:manage(player, refs, data.shop, action, id, x, z)
-		self:publish(player, refs, data.shop, result)
+		self:publish(player, refs, data.shop, result, action)
 	end)
 end
 
-function ShopService:publish(player, refs, data, result)
-	Net.get("Shop"):FireClient(player, data.level, data.furniture, #refs.plan.seats, result)
+function ShopService:publish(player, refs, data, result, action)
+	Net.get("Shop"):FireClient(player, data.level, data.furniture, #refs.plan.seats, result, action)
 end
 
 function ShopService:buyDevice(player, refs, data, id)
@@ -63,6 +66,10 @@ end
 function ShopService:render(refs, level)
 	refs.plan = Layout.plan(level, refs.layout)
 	Builder.renderFurniture(refs, refs.layout, function(player, id, part) self:clean(player, refs, id, part) end)
+	if refs.owner then
+		local cosmetics = self.S.CosmeticService
+		cosmetics:apply(refs.owner, "Furniture", cosmetics:equipped(refs.owner, "Furniture"))
+	end
 end
 
 function ShopService:manage(player, refs, data, action, id, x, z)

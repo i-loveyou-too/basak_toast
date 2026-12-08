@@ -7,6 +7,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local World = require(Shared.Config.World)
 local Net = require(Shared.Constants.Net)
 local Localize = require(Shared.Localization.Localize)
+local Loan = require(Shared.Config.Loan)
 local Palette = require(Shared.Config.Palette)
 local TruckBuilder = require(script.Parent.Parent.World.TruckBuilder)
 local ShopBuilder = require(script.Parent.Parent.World.ShopBuilder)
@@ -38,6 +39,19 @@ function PlotService:Init(S)
 	end
 end
 
+local function venuePreview(parent, refs, name, section)
+	local preview = Instance.new("Model")
+	preview.Name = name
+	local shell = refs.model[section]:Clone()
+	shell.Parent = preview
+	for _, part in shell:GetDescendants() do
+		if part:IsA("LayerCollector") or part:IsA("ProximityPrompt") then part:Destroy() end
+	end
+	preview.WorldPivot = refs.local_(0, 0, 0)
+	preview:PivotTo(CFrame.identity)
+	preview.Parent = parent
+end
+
 function PlotService:Start()
 	for _, refs in self.trucks do
 		if refs.isShop then self.S.ShopService:restore(refs, { level = 0, furniture = {} }) end
@@ -50,6 +64,13 @@ function PlotService:Start()
 			end
 		end)
 	end
+
+	local representative = self.trucks[self.order[1]]
+	local previews = Instance.new("Folder")
+	previews.Name = "VenuePreviews"
+	venuePreview(previews, representative, "Truck", "Body")
+	venuePreview(previews, representative.shop, "Shop", "ShopShell")
+	previews.Parent = ReplicatedStorage
 
 	Net.get("Kitchen").OnServerEvent:Connect(function(player, action)
 		if action == "exit" and player:GetAttribute("InKitchen") then
@@ -97,6 +118,16 @@ function PlotService:makeOwnerSign(refs)
 	refs.ownerTag = gui
 end
 
+function PlotService:updateTruckSign(player: Player)
+	local refs = self.assignments[player]
+	if not refs then return end
+	local locale = player:GetAttribute("Language") or "ko"
+	local name = Localize.get(locale, "ui.truck", { name = player.DisplayName })
+	local earned = player:GetAttribute("LoanPaidOff") == true
+	refs.ownerTag.Text.Text = earned and (name .. "\n" .. Localize.get(locale, Loan.Reward.TitleKey)) or name
+	refs.ownerSignAnchor.Color = earned and Loan.Reward.SignColor or Palette.CreamLight
+end
+
 function PlotService:onPlayerAdded(player: Player)
 	local profile = self.S.PlayerDataService:load(player)
 	if not player.Parent then
@@ -104,6 +135,7 @@ function PlotService:onPlayerAdded(player: Player)
 		self.S.PlayerDataService.profiles[player] = nil
 		return
 	end
+	self.S.CosmeticService:load(player)
 	player:SetAttribute("InKitchen", false)
 	player:SetAttribute("Held", "")
 	player:SetAttribute("StoreOpen", false)
@@ -124,10 +156,13 @@ function PlotService:onPlayerAdded(player: Player)
 			refs.owner = player
 			refs.shop.owner = player
 			self.S.ShopService:restore(refs.shop, shop)
+			self.S.CosmeticService:apply(player, "Truck", profile.data.cosmetics.equipped.Truck)
 			self.S.CookingService:applyEquipment(id, profile.data.unlocks.equipment)
 			self.S.CookingService:applyEquipment(refs.shop.id, shop.equipment)
 			local locale = player:GetAttribute("Language") or "ko"
-			refs.ownerTag.Text.Text = Localize.get(locale, "ui.truck", { name = player.DisplayName })
+			self:updateTruckSign(player)
+			player:GetAttributeChangedSignal("LoanPaidOff"):Connect(function() self:updateTruckSign(player) end)
+			player:GetAttributeChangedSignal("Language"):Connect(function() self:updateTruckSign(player) end)
 			refs.ownerTag.Enabled = true
 			refs.shop.ownerTag.Text.Text = Localize.get(locale, "shop.owner", { name = player.DisplayName })
 			refs.shop.ownerTag.Enabled = shop.level > 0
@@ -149,6 +184,7 @@ function PlotService:onPlayerAdded(player: Player)
 end
 
 function PlotService:release(player: Player)
+	self.S.CosmeticService:apply(player, "Truck", nil)
 	for id, refs in self.trucks do
 		if refs.owner == player then
 			self.S.CustomerService:clearTruck(id)
@@ -156,6 +192,7 @@ function PlotService:release(player: Player)
 			self.S.CookingService:applyEquipment(id, nil)
 			refs.owner = nil
 			refs.ownerTag.Enabled = false
+			if not refs.isShop then refs.ownerSignAnchor.Color = Palette.CreamLight end
 			if refs.isShop then self.S.ShopService:restore(refs, { level = 0, furniture = {} }) end
 		end
 	end

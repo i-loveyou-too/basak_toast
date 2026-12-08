@@ -167,6 +167,16 @@ function Builder.renderFurniture(refs, furniture, clean)
 			Shapes.label(sign, Enum.NormalId.Front, string.upper(item.kind), Palette.BrownDeep, { ppu = 40 })
 		end
 		refs.furnitureModels[id] = refs.furnitureModels[id] or { model = model }
+		if not Channels.Devices[item.kind] then
+			local parts = {}
+			Shapes.forEachPart(model, function(part)
+				if part.Color == Palette.SageGreen or part.Color == Palette.MilkCream
+					or part.Color == Palette.ButterYellow or part.Color == Palette.TomatoRed then
+					table.insert(parts, part)
+				end
+			end)
+			refs.furnitureModels[id].theme = { cf = cf, kind = item.kind, parts = parts }
+		end
 		model.Parent = refs.furniture
 	end
 end

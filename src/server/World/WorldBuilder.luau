@@ -21,13 +21,14 @@ end
 function WorldBuilder.setupLighting()
 	Lighting.ClockTime = 14.6
 	Lighting.GeographicLatitude = 36
-	Lighting.Brightness = 2.3
+	Lighting.Brightness = 1.8
+	Lighting.ExposureCompensation = -0.15
 	Lighting.Ambient = Color3.fromRGB(118, 104, 96)
-	Lighting.OutdoorAmbient = Color3.fromRGB(156, 142, 130)
-	Lighting.ColorShift_Top = Color3.fromRGB(255, 238, 214)
+	Lighting.OutdoorAmbient = Color3.fromRGB(140, 133, 126)
+	Lighting.ColorShift_Top = Color3.fromRGB(18, 12, 7)
 	Lighting.ColorShift_Bottom = Color3.fromRGB(0, 0, 0)
 	Lighting.EnvironmentDiffuseScale = 0.55
-	Lighting.EnvironmentSpecularScale = 0.25
+	Lighting.EnvironmentSpecularScale = 0.15
 	Lighting.GlobalShadows = true
 	pcall(function()
 		Lighting.ShadowSoftness = 0.35
@@ -46,24 +47,17 @@ function WorldBuilder.setupLighting()
 	atmosphere.Offset = 0.15
 	atmosphere.Color = Color3.fromRGB(245, 235, 221)
 	atmosphere.Decay = Color3.fromRGB(230, 200, 160)
-	atmosphere.Glare = 0.1
+	atmosphere.Glare = 0
 	atmosphere.Haze = 1.1
 	atmosphere.Parent = Lighting
 
 	local cc = Instance.new("ColorCorrectionEffect")
 	cc.Name = "BasakColor"
-	cc.Brightness = 0.02
-	cc.Contrast = 0.03
+	cc.Brightness = 0
+	cc.Contrast = 0.04
 	cc.Saturation = 0.06
-	cc.TintColor = Color3.fromRGB(255, 250, 242)
+	cc.TintColor = Color3.fromRGB(255, 252, 248)
 	cc.Parent = Lighting
-
-	local bloom = Instance.new("BloomEffect")
-	bloom.Name = "BasakBloom"
-	bloom.Intensity = 0.25
-	bloom.Size = 18
-	bloom.Threshold = 1.7
-	bloom.Parent = Lighting
 end
 
 ---------------------------------------------------------------- 소품 빌더
@@ -219,7 +213,16 @@ local function buildTown(parent)
 	town.Name = "Town"
 	town.Parent = parent
 	building(town, "Grocery", CFrame.new(-38, 0, 82), Vector3.new(22, 11, 14), Palette.MilkCream, Palette.SageGreen, "식재료 상점 · MARKET")
-	building(town, "Bank", CFrame.new(-8, 0, 82), Vector3.new(20, 12, 14), Palette.CreamLight, Palette.ButterYellow, "바삭 금융 · BANK")
+	local bank = building(town, "Bank", CFrame.new(-8, 0, 82), Vector3.new(20, 12, 14), Palette.CreamLight, Palette.ButterYellow, "바삭 금융 · BANK")
+	local counter = Shapes.part({
+		name = "LoanCounter", size = Vector3.one, cf = CFrame.new(-8, 3, 74),
+		color = Palette.CreamLight, alpha = 1, collide = false, query = false, shadow = false, parent = bank,
+	})
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "은행 이용 · Open bank"
+	prompt.ObjectText = "바삭 금융"
+	prompt.MaxActivationDistance = 10
+	prompt.Parent = counter
 	building(town, "Garage", CFrame.new(24, 0, 84), Vector3.new(26, 10, 16), Palette.CreamShade, Palette.TomatoRed, "차량 정비 · GARAGE")
 	-- 학교 (학교 앞 영업 구역 맞은편)
 	local school = building(town, "School", CFrame.new(120, 0, 90), Vector3.new(44, 16, 18), Palette.CreamLight, Palette.TomatoRed, "새싹 학교 · SPROUT SCHOOL")

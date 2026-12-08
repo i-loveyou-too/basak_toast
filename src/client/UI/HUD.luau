@@ -19,9 +19,13 @@ local Staff = require(Shared.Config.Staff)
 local ShopLayout = require(Shared.Util.ShopLayout)
 local Menu = require(Shared.Recipes.Menu)
 local ItemVisuals = require(Shared.Visuals.ItemVisuals)
+local Cooking = require(Shared.Config.Cooking)
 local Localize = require(Shared.Localization.Localize)
 local Net = require(Shared.Constants.Net)
-local drawMobileIcon = require(script.Parent.MobileIcons)
+local drawIcon = require(script.Parent.MobileIcons)
+local StudioDevPanel = require(script.Parent.StudioDevPanel)
+local BankPanel = require(script.Parent.BankPanel)
+local CosmeticShop = require(script.Parent.CosmeticShop)
 local CoachPanel = require(script.Parent.CoachPanel)
 local CameraController = require(script.Parent.Parent.Controllers.CameraController)
 
@@ -91,6 +95,10 @@ local function label(parent, text, size, color)
 	return l
 end
 
+local function venueName(venueType)
+	return T(venueType == "Shop" and "shop.store" or "shop.truck")
+end
+
 local function mountProgression(safe, book, settingsPanel)
 	local function button(parent, name, color)
 		local b = Instance.new("TextButton")
@@ -113,6 +121,16 @@ local function mountProgression(safe, book, settingsPanel)
 	venue.AnchorPoint = Vector2.new(1, 0)
 	venue.Visible = false
 	refs.shopButton, refs.venueButton = shop, venue
+	local dev
+	if StudioDevPanel.enabled() then
+		dev = button(safe, "StudioDevToggle", Palette.CreamLight)
+		dev.AnchorPoint = Vector2.new(1, 0)
+		dev.Size = UDim2.fromOffset(44, 44)
+		dev.Text = ""
+		refs.devButton = dev
+		if not refs.mobile then drawIcon(dev) end
+	end
+	local previews = ReplicatedStorage:WaitForChild("VenuePreviews")
 	local shopRemote = Net.get("Shop")
 	local staffRemote = Net.get("Staff")
 
@@ -126,6 +144,7 @@ local function mountProgression(safe, book, settingsPanel)
 	shade.ZIndex = 25
 	shade.Parent = refs.gui
 	refs.progression = shade
+	local openCosmetics, closeCosmetics = CosmeticShop.mount(refs.gui, player)
 
 	local panel = Instance.new("Frame")
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -190,9 +209,14 @@ local function mountProgression(safe, book, settingsPanel)
 		return r
 	end
 
+	local choice = button(footer, "ConfirmMove", Palette.ButterYellow)
+	choice.AnchorPoint = Vector2.new(0, 1)
+	choice.Position = UDim2.fromScale(0, 1)
+	choice.Size = UDim2.new(1, -98, 0, 44)
+
 	local view, summary, result, shopResult, staffResult
 	local staffRoster, staffCapacity
-	local level, furniture, seats, selected = 0, {}, 0, nil
+	local level, furniture, seats, selected = nil, {}, 0, nil
 	local show, render
 	local function shopRow(key, text, actionText, action)
 		local r = row(key, 52, Palette.CreamShade)
@@ -247,18 +271,70 @@ local function mountProgression(safe, book, settingsPanel)
 		end
 	end
 
-	local function renderVenue()
-		local active = player:GetAttribute("VenueType")
-		shopRow("Staff", T("staff.title"), T("staff.manage"), function() show("staff") end)
-		shopRow("Truck", T("shop.truck"), T(active == "Truck" and "shop.active" or "shop.select"),
-			active ~= "Truck" and function() shopRemote:FireServer("select", "Truck") end or nil)
-		if level == 0 then
-			shopRow("Shop", T("shop.vacant"), T("shop.cost", { price = Localize.money(Shop.Price) }),
-				function() shopRemote:FireServer("purchase") end)
+	local function moveTo(destination)
+		if player:GetAttribute("StoreOpen") then
+			show("closeBeforeMove")
 			return
 		end
-		shopRow("Shop", T("shop.level", { level = level, seats = seats }), T(active == "Shop" and "shop.active" or "shop.select"),
-			active ~= "Shop" and function() shopRemote:FireServer("select", "Shop") end or nil)
+		shopRemote:FireServer("select", destination)
+	end
+
+	local function venueCard(venueType, owned, active)
+		local r = row(venueType, 116, active and Palette.MilkCream or Palette.CreamShade)
+		local image = Instance.new("ViewportFrame")
+		image.Name = "VenueImage"
+		image.Position = UDim2.fromOffset(6, 6)
+		image.Size = UDim2.fromOffset(80, 104)
+		image.BackgroundColor3 = Palette.CreamLight
+		image.Ambient = Color3.fromRGB(150, 142, 134)
+		image.LightColor = Color3.fromRGB(185, 178, 168)
+		image.LightDirection = Vector3.new(-1, -2, -1)
+		image.Parent = r
+		corner(image, UDim.new(0, 8))
+		local model = previews[venueType]:Clone()
+		model.Parent = image
+		local center, size = model:GetBoundingBox()
+		local camera = Instance.new("Camera")
+		camera.FieldOfView = 35
+		camera.CFrame = CFrame.lookAt(center.Position + Vector3.new(0.65, 0.45, 1).Unit * size.Magnitude * 1.45, center.Position)
+		camera.Parent = image
+		image.CurrentCamera = camera
+
+		local info = label(r, owned and venueName(venueType) or T("shop.vacant"), 17, Palette.BrownDeep)
+		info.Position = UDim2.fromOffset(94, 9)
+		local detail = owned and T("shop.stage", { level = venueType == "Shop" and level or 1 }) or T("shop.unowned")
+		if owned and venueType == "Shop" then detail ..= " · " .. T("shop.seats", { seats = seats }) end
+		label(r, detail, 13).Position = UDim2.fromOffset(94, 31)
+		if owned then
+			local state = active and T(player:GetAttribute("StoreOpen") and "ui.open" or "ui.closed") or T("shop.standby")
+			label(r, state, 13).Position = UDim2.fromOffset(94, 49)
+		end
+
+		local action = button(r, venueType .. "Action", active and Palette.CreamLight or Palette.ButterYellow)
+		action.AnchorPoint = Vector2.new(1, 1)
+		action.Position = UDim2.new(1, -6, 1, -6)
+		action.Size = UDim2.fromOffset(96, 44)
+		action.TextSize = 13
+		action.TextWrapped = true
+		action.Text = T(active and "shop.active" or owned and "shop.select" or "shop.cost", { price = Localize.money(Shop.Price) })
+		action.Interactable = not active
+		if not active then
+			action.Activated:Connect(function()
+				if owned then moveTo(venueType) else shopRemote:FireServer("purchase") end
+			end)
+		end
+	end
+
+	local function renderVenue()
+		local active = player:GetAttribute("VenueType")
+		venueCard("Truck", true, active == "Truck")
+		if level == nil then
+			shopRow("Loading", T("shop.loading"))
+			return
+		end
+		venueCard("Shop", level > 0, active == "Shop")
+		shopRow("Staff", T("staff.title"), T("staff.manage"), function() show("staff") end)
+		if level == 0 then return end
 		shopRow("Furniture", T("shop.furniture"), T("shop.edit"), function() show("layout") end)
 		local upgrade = Shop.Levels[level + 1]
 		if upgrade then
@@ -334,6 +410,10 @@ local function mountProgression(safe, book, settingsPanel)
 			and not player:GetAttribute("CameraSettingsOpen") and not player:GetAttribute("RecipeBookOpen")
 		venue.Visible = player:GetAttribute("TruckId") ~= nil
 			and not player:GetAttribute("CameraSettingsOpen") and not player:GetAttribute("RecipeBookOpen")
+		if dev then
+			dev.Visible = not view and not player:GetAttribute("CameraSettingsOpen") and not player:GetAttribute("RecipeBookOpen")
+			if not refs.mobile then dev.Position = UDim2.new(1, 0, 0, 224) end
+		end
 		if not refs.mobile then
 			shop.Position = UDim2.new(1, 0, 0, player:GetAttribute("InKitchen") and 134 or 92)
 			shop.Text = T("equipment.title")
@@ -347,22 +427,51 @@ local function mountProgression(safe, book, settingsPanel)
 		local inShop = view == "shop"
 		local cash = player:GetAttribute("Cash") or 0
 		local manage = view == "venue" or view == "layout"
-		title.Text = T(view == "staff" and "staff.title" or manage and "shop.title" or inShop and "equipment.title" or "ui.shiftTitle")
+		local purchased = view == "venuePurchased"
+		local notice = view == "closeBeforeMove"
+		local prompt = purchased or notice
+		local devView = view == "dev"
+		bounds.MaxSize = Vector2.new(470, prompt and 260 or 502)
+		title.Text = T(prompt and ("shop." .. view) or devView and "dev.title" or view == "staff" and "staff.title"
+			or manage and "shop.title" or inShop and "equipment.title" or "ui.shiftTitle")
 		balance.Text = T("equipment.balance", { cash = Localize.money(cash) })
-		close.Text = T("ui.progressionClose")
+		balance.Visible = not prompt and not devView
+		close.Text = T(purchased and "shop.later" or "ui.progressionClose")
+		choice.Visible = purchased
+		choice.Text = T("shop.select")
 		nextButton.Text = T("equipment.title")
 		nextButton.Visible = view == "receipt"
 		status.Visible = inShop or manage or view == "staff"
 		status.Text = view == "staff" and (staffResult and T("staff." .. staffResult) or "") or manage and (shopResult and T("shop." .. shopResult) or "") or (result and T("equipment." .. result) or "")
 		status.TextColor3 = Palette.BrownDeep
 
-		if view == "staff" then
+		if prompt then
+			local message = label(row("Message", 76, Palette.CreamShade), T("shop." .. view .. "Help"), 15)
+			message.AutomaticSize = Enum.AutomaticSize.None
+			message.Position = UDim2.fromOffset(12, 0)
+			message.Size = UDim2.new(1, -24, 1, 0)
+			message.TextWrapped = true
+			message.TextXAlignment = Enum.TextXAlignment.Left
+		elseif devView then
+			for _, args in StudioDevPanel.actions do
+				local action, amount = args[1], args[2]
+				local run = button(row(action, 44, Palette.CreamShade), "Dev" .. action, Palette.CreamShade)
+				run.Size = UDim2.fromScale(1, 1)
+				run.Text = T("dev." .. action .. (amount or ""))
+				run.Activated:Connect(function() Net.get("StudioDev"):FireServer(action, amount) end)
+			end
+		elseif view == "staff" then
 			renderStaff()
 		elseif view == "venue" then
 			renderVenue()
 		elseif view == "layout" then
 			renderLayout()
 		elseif inShop then
+			local korean = locale() == "ko"
+			shopRow("Cosmetics", korean and "꾸미기 상점" or "Cosmetic shop", korean and "둘러보기" or "Browse", function()
+				show(nil)
+				openCosmetics()
+			end)
 			for _, id in Equipment.Order do
 				local item = Equipment.Items[id]
 				local owned = player:GetAttribute("Equipment" .. id)
@@ -432,6 +541,7 @@ local function mountProgression(safe, book, settingsPanel)
 	end
 
 	show = function(nextView)
+		if nextView then closeCosmetics() end
 		if view == "staff" and nextView ~= "staff" then staffRemote:FireServer("hide") end
 		view, result, shopResult, staffResult = nextView, nil, nil, nil
 		if nextView == "staff" then
@@ -451,6 +561,11 @@ local function mountProgression(safe, book, settingsPanel)
 	end
 
 	close.Activated:Connect(function() show(nil) end)
+	choice.Activated:Connect(function()
+		show("venue")
+		moveTo("Shop")
+	end)
+	if dev then dev.Activated:Connect(function() show("dev") end) end
 	local function showEquipment()
 		show("shop")
 		shopRemote:FireServer("view")
@@ -461,11 +576,19 @@ local function mountProgression(safe, book, settingsPanel)
 		show("venue")
 		shopRemote:FireServer("view")
 	end)
-	shopRemote.OnClientEvent:Connect(function(nextLevel, nextFurniture, nextSeats, message)
+	shopRemote.OnClientEvent:Connect(function(nextLevel, nextFurniture, nextSeats, message, action)
 		local boughtFurniture = #nextFurniture > #furniture
 		if boughtFurniture then selected = #nextFurniture end
 		level, furniture, seats, shopResult = nextLevel, nextFurniture, nextSeats, message
-		render()
+		if action == "purchase" and message == "saved" then
+			show("venuePurchased")
+		elseif action == "select" and message == "closeFirst" then
+			show("closeBeforeMove")
+		elseif action == "select" and message == "selected" then
+			if view == "venue" then show(nil) end
+		else
+			render()
+		end
 		if boughtFurniture and view == "layout" then scroll.CanvasPosition = Vector2.zero end
 	end)
 	staffRemote.OnClientEvent:Connect(function(venueId, nextRoster, capacity, message)
@@ -519,6 +642,7 @@ local function mountMobile(safe, cash, status)
 	refs.hintText.TextWrapped = true
 
 	local buttons = { refs.recipeButton, refs.settingsButton, refs.shopButton, refs.venueButton, refs.help, refs.exit }
+	if refs.devButton then table.insert(buttons, refs.devButton) end
 	for _, button in buttons do
 		button.AnchorPoint = Vector2.new(1, 0)
 		button.AutomaticSize = Enum.AutomaticSize.None
@@ -537,7 +661,7 @@ local function mountMobile(safe, cash, status)
 		face.Parent = button
 		corner(face, UDim.new(0, 10))
 		stroke(face, 0.72)
-		drawMobileIcon(button)
+		drawIcon(button)
 		button:GetPropertyChangedSignal("GuiState"):Connect(function()
 			face.BackgroundColor3 = button.GuiState == Enum.GuiState.Press and Palette.ButterYellow or Palette.CreamLight
 		end)
@@ -562,22 +686,21 @@ local function mountMobile(safe, cash, status)
 	refs.settingsPanel.Position = UDim2.fromScale(0.5, 0.5)
 	refs.settingsPanel.ZIndex = 20
 
-	local list = refs.orderList
-	if list then list.AnchorPoint = Vector2.zero end
 	local settingsScale = Instance.new("UIScale")
 	settingsScale.Parent = refs.settingsPanel
 	local function resize()
 		local width, height = safe.AbsoluteSize.X, safe.AbsoluteSize.Y
 		if width <= 0 or height <= 0 then return end
 		local stacked = width < 540
-		guide.Size = UDim2.fromOffset(math.min(360, width - (stacked and 0 or 240)), 0)
+		local meterWidth = math.max(cash.AbsoluteSize.X, status.AbsoluteSize.X)
+		guide.Size = UDim2.fromOffset(math.min(360, stacked and width or math.max(1, width - 2 * (meterWidth + 8))), 0)
 		local guideBottom = guide.AbsoluteSize.Y
 		local meterY = stacked and guideBottom + 4 or 0
 		cash.Position = UDim2.fromOffset(0, meterY)
 		status.Position = UDim2.new(1, 0, 0, meterY)
 		local railY = meterY + 32
 		local rows = math.min(#buttons, math.max(1, math.floor((height - railY) / MOBILE_HIT)))
-		-- Six buttons fit in one column on tall displays. Short displays wrap toward the kitchen.
+		-- Short displays wrap the control rail toward the kitchen.
 		local columns = math.ceil(#buttons / rows)
 		for i, button in buttons do
 			local row = (i - 1) % rows
@@ -602,11 +725,96 @@ local function mountMobile(safe, cash, status)
 		refs.panRight.Position = UDim2.new(1, -rightInset, 0, arrowY)
 		settingsScale.Scale = math.min(1, height / 290)
 	end
+	for _, meter in { cash, status } do
+		meter:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+	end
 	guide:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
 	if list then list:GetPropertyChangedSignal("Visible"):Connect(resize) end
 	safe:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
 	resize()
 	return guide
+end
+
+local ORDER_GAP = 6
+
+local function mountOrders(gui, guide, cash, status)
+	local layer = Instance.new("ScreenGui")
+	layer.Name = "BasakOrders"
+	layer.ResetOnSpawn = false
+	layer.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	layer.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
+	layer.DisplayOrder = -1
+	layer.Parent = gui.Parent
+
+	local area = Instance.new("Frame")
+	area.Size = UDim2.fromScale(1, 1)
+	area.BackgroundTransparency = 1
+	area.Parent = layer
+
+	local list = Instance.new("ScrollingFrame")
+	list.Name = "Orders"
+	list.BackgroundTransparency = 1
+	list.BorderSizePixel = 0
+	list.AnchorPoint = Vector2.new(0.5, 0)
+	list.AutomaticCanvasSize = Enum.AutomaticSize.X
+	list.CanvasSize = UDim2.fromOffset(0, 0)
+	list.ScrollBarThickness = 3
+	list.ScrollBarImageColor3 = Palette.ToastBrown
+	list.ScrollingDirection = Enum.ScrollingDirection.X
+	list.Visible = false
+	list.Parent = area
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Horizontal
+	layout.Padding = UDim.new(0, ORDER_GAP)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = list
+	refs.orderList = list
+
+	local coach = (guide or gui):FindFirstChild("CoachPanel")
+	local function resize()
+		local width, height = area.AbsoluteSize.X, area.AbsoluteSize.Y
+		local compact = height < 430
+		local cardWidth = compact and 88 or (width < 650 and 100 or 116)
+		local cardHeight = compact and 118 or (width < 650 and 136 or 154)
+		local y = 8
+		if guide and width < 540 then
+			y = cash.AbsolutePosition.Y + cash.AbsoluteSize.Y - area.AbsolutePosition.Y + 6
+		elseif guide or coach.Visible then
+			local panel = guide or coach
+			y = math.max(y, panel.AbsolutePosition.Y + panel.AbsoluteSize.Y - area.AbsolutePosition.Y + 6)
+		end
+
+		local side = guide and (52 - refs.panRight.Position.X.Offset) or 12
+		local top = area.AbsolutePosition.Y + y
+		for _, meter in { cash, status } do
+			if top < meter.AbsolutePosition.Y + meter.AbsoluteSize.Y and top + cardHeight > meter.AbsolutePosition.Y then
+				local edge = meter == cash and (meter.AbsolutePosition.X + meter.AbsoluteSize.X - area.AbsolutePosition.X)
+					or (area.AbsolutePosition.X + width - meter.AbsolutePosition.X)
+				side = math.max(side, edge + 8)
+			end
+		end
+		local actions = false
+		for _, slot in list:GetChildren() do
+			if slot:IsA("Frame") then
+				slot.Size = UDim2.fromOffset(cardWidth, cardHeight + 27)
+				slot.Card.Size = UDim2.new(1, 0, 0, cardHeight)
+				slot.Actions.Position = UDim2.fromOffset(0, cardHeight + 3)
+				actions = actions or slot.Actions.Visible
+			end
+		end
+		local contentWidth = #orders * (cardWidth + ORDER_GAP) - ORDER_GAP
+		local available = math.min(726, math.max(cardWidth, width - side * 2))
+		list.Position = UDim2.new(0.5, 0, 0, y)
+		list.Size = UDim2.fromOffset(math.clamp(contentWidth, 0, available), cardHeight + (actions and 27 or 0) + 4)
+		list.Visible = #orders > 0
+	end
+	for _, object in { area, guide or coach, cash, status } do
+		object:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+		object:GetPropertyChangedSignal("AbsolutePosition"):Connect(resize)
+	end
+	coach:GetPropertyChangedSignal("Visible"):Connect(resize)
+	if guide then refs.panRight:GetPropertyChangedSignal("Position"):Connect(resize) end
+	refs.layoutOrders = resize
 end
 
 function HUD.init()
@@ -633,6 +841,7 @@ function HUD.init()
 	safe.Size = UDim2.new(1, -2 * margin, 1, -2 * margin)
 	safe.Position = UDim2.fromOffset(margin, margin)
 	safe.Parent = gui
+	refs.bankPanel = BankPanel.mount(safe)
 	local unlockBanner = Instance.new("Frame")
 	unlockBanner.Name = "UnlockBanner"
 	unlockBanner.AnchorPoint = Vector2.new(0.5, 0)
@@ -691,28 +900,6 @@ function HUD.init()
 	statusText.Position = UDim2.new(0, 20, 0.5, 0)
 	statusText.AnchorPoint = Vector2.new(0, 0.5)
 	refs.statusText = statusText
-
-	-- 주문은 화면 위쪽에 가로로 두어 조리 시야를 확보한다.
-	local list = Instance.new("ScrollingFrame")
-	list.Name = "Orders"
-	list.BackgroundTransparency = 1
-	list.AnchorPoint = Vector2.new(0.5, 0)
-	list.Position = UDim2.new(0.5, 0, 0, 8)
-	list.Size = UDim2.new(1, -16, 0, 130)
-	list.CanvasSize = UDim2.fromScale(0, 0)
-	list.AutomaticCanvasSize = Enum.AutomaticSize.X
-	list.ScrollBarThickness = 4
-	list.ScrollingDirection = Enum.ScrollingDirection.X
-	list.ScrollBarImageColor3 = Palette.ToastBrown
-	list.ClipsDescendants = true
-	list.BackgroundTransparency = 1
-	list.Parent = safe
-	local layout = Instance.new("UIListLayout")
-	layout.FillDirection = Enum.FillDirection.Horizontal
-	layout.Padding = UDim.new(0, 8)
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Parent = list
-	refs.orderList = list
 
 	-- 커서 조작에서는 중앙 조준점이 실제 클릭 위치를 오해하게 만들므로 숨긴다.
 	local cross = Instance.new("Frame")
@@ -1319,6 +1506,7 @@ function HUD.init()
 
 	local guide = mobile and mountMobile(safe, cash, status) or nil
 	CoachPanel.init(gui, guide)
+	mountOrders(gui, guide, cash, status)
 	player:GetAttributeChangedSignal("TruckId"):Connect(HUD.refreshKitchen)
 	player:GetAttributeChangedSignal("StaffOnDuty"):Connect(function() HUD.setOrders(orders) end)
 
@@ -1326,7 +1514,9 @@ function HUD.init()
 	player:GetAttributeChangedSignal("Cash"):Connect(HUD.refreshCash)
 	player:GetAttributeChangedSignal("Held"):Connect(HUD.refreshHeld)
 	player:GetAttributeChangedSignal("InKitchen"):Connect(HUD.refreshKitchen)
-	player:GetAttributeChangedSignal("StoreOpen"):Connect(HUD.refreshStatus)
+	for _, attr in { "StoreOpen", "VenueType", "Language" } do
+		player:GetAttributeChangedSignal(attr):Connect(HUD.refreshStatus)
+	end
 	HUD.refreshCash()
 	HUD.refreshHeld()
 	HUD.refreshKitchen()
@@ -1381,13 +1571,13 @@ function HUD.refreshKitchen()
 		player:SetAttribute("CameraSettingsOpen", false)
 	end
 	refs.exit.Visible = inKitchen
-	for _, card in refs.orderList:GetChildren() do
-		local pickup = card:FindFirstChild("Pickup")
-		if pickup then pickup.Interactable = inKitchen end
-		local handoff = card:FindFirstChild("StaffHandoff")
-		if handoff then handoff.Interactable = inKitchen end
+	for _, slot in refs.orderList:GetChildren() do
+		if slot:IsA("Frame") then
+			local pickup = slot.Actions:FindFirstChild("Pickup")
+			if pickup then pickup.Interactable = inKitchen end
+			slot.Actions.StaffHandoff.Interactable = inKitchen
+		end
 	end
-	refs.orderList.Visible = #orders > 0 or (inKitchen and not refs.mobile)
 	refs.enter.Visible = not inKitchen and player:GetAttribute("TruckId") ~= nil
 	refs.controls.Visible = inKitchen and not refs.mobile
 	refs.panLeft.Visible = inKitchen
@@ -1400,7 +1590,9 @@ end
 
 function HUD.refreshStatus()
 	local open = player:GetAttribute("StoreOpen") == true
-	refs.statusText.Text = open and T("ui.open") or T("ui.closed")
+	local state = T(open and "ui.open" or "ui.closed")
+	local venue = player:GetAttribute("VenueType")
+	refs.statusText.Text = venue and (venueName(venue) .. " · " .. state) or state
 	refs.statusDot.BackgroundColor3 = open and Palette.SageGreen or Palette.TomatoRed
 end
 
@@ -1416,15 +1608,15 @@ end
 
 function HUD.pointerOverUI(point: Vector2, fromMouse: boolean?): boolean
 	if fromMouse then point -= GuiService:GetGuiInset() end
+	if refs.bankPanel.Visible then return true end
+	if player:GetAttribute("CosmeticShopOpen") then return true end
 	if refs.progression.Visible or refs.recipeBook.Visible or refs.settingsPanel.Visible or CoachPanel.welcomeOpen() then return true end
-	if refs.mobile then
-		for _, gui in refs.gui.Parent:GetGuiObjectsAtPosition(point.X, point.Y) do
-			if gui:IsDescendantOf(refs.gui) and (gui:IsA("GuiButton") or gui == refs.orderList) then
-				return true
-			end
+	for _, gui in refs.gui.Parent:GetGuiObjectsAtPosition(point.X, point.Y) do
+		if gui == refs.orderList or (refs.mobile and gui:IsA("GuiButton") and gui:IsDescendantOf(refs.gui)) then
+			return true
 		end
-		return false
 	end
+	if refs.mobile then return false end
 	for _, gui in refs.gui:GetDescendants() do
 		if gui:IsA("GuiButton") and gui.Visible and containsPoint(gui, point) then
 			local ancestor = gui.Parent
@@ -1518,114 +1710,135 @@ end
 
 ----------------------------------------------------------------------------- 주문 카드
 
-local STATUS_COLOR = {
-	Waiting = Palette.CreamShade,
-	Accepted = Palette.ButterYellow,
-	Cooking = Color3.fromHex("F0C9A0"),
-	Ready = Palette.SageGreen,
-	AwaitingPickup = Palette.ButterYellow,
-	Rejected = Color3.fromHex("E8B8AC"),
-	Served = Palette.SageGreen,
-	Cancelled = Color3.fromHex("E8B8AC"),
-}
-
 local function explodedPreview(parent: Instance, layers: { any })
 	local view = Instance.new("ViewportFrame")
 	view.Name = "ExplodedView"
-	view.Position = UDim2.fromOffset(8, 34)
-	view.Size = UDim2.fromOffset(100, 84)
+	view.Position = UDim2.fromScale(0.035, 0.145)
+	view.Size = UDim2.fromScale(0.93, 0.71)
+	view.BorderSizePixel = 0
 	view.BackgroundColor3 = Palette.CreamShade
-	view.BackgroundTransparency = 0.35
-	view.Ambient = Color3.fromRGB(255, 245, 224)
-	view.LightColor = Color3.fromRGB(255, 250, 236)
+	view.Ambient = Color3.fromRGB(133, 120, 107)
+	view.LightColor = Color3.fromRGB(187, 181, 169)
 	view.LightDirection = Vector3.new(-1, -2, -1)
 	view.Parent = parent
-	corner(view, UDim.new(0, 6))
+	corner(view, UDim.new(0, 5))
+
 	local world = Instance.new("WorldModel")
 	world.Parent = view
-	local gap = 0.34
-	local total = #layers * gap
-	for i, layer in layers do
+	local stack = Instance.new("Model")
+	stack.Parent = world
+	local y = 0
+	for _, layer in layers do
 		local kind = type(layer) == "table" and layer.kind or layer
 		local food = ItemVisuals.build(kind)
-		food.Parent = world
-		food:PivotTo(CFrame.new(0, (i - 1) * gap - total / 2, 0))
+		food.Parent = stack
+		food:PivotTo(CFrame.new(0, y, 0))
+		y += (Cooking.LayerHeight[kind] or 0.12) + 0.24
+		local cooked = Cooking.Colors[kind]
+		if cooked then
+			for _, part in food:GetDescendants() do
+				if part:IsA("BasePart") and not part:GetAttribute("KeepColor") and part.Transparency < 1 then
+					part.Color = cooked.perfect
+				end
+			end
+		end
 	end
+
+	local bounds, size = stack:GetBoundingBox()
 	local camera = Instance.new("Camera")
-	camera.CFrame = CFrame.lookAt(Vector3.new(3.5, 3.0, 4.8), Vector3.zero)
-	camera.FieldOfView = 42
+	camera.FieldOfView = 34
+	local direction = Vector3.new(0.29, 0.23, 1).Unit
+	local distance = (size.Y + 0.38) / (2 * math.tan(math.rad(camera.FieldOfView / 2))) + 0.65
+	camera.CFrame = CFrame.lookAt(bounds.Position + direction * distance, bounds.Position)
 	camera.Parent = view
 	view.CurrentCamera = camera
 end
 
-local function makeCard(t)
-	local card = Instance.new("Frame")
-	card.Name = "Order" .. t.id
-	card.BackgroundColor3 = Palette.CreamLight
-	card.BackgroundTransparency = 0.05
-	local menu = Menu.Items[t.menuId]
-	card.Size = UDim2.fromOffset(270, 122)
-	card:SetAttribute("Language", locale())
-	card.Parent = refs.orderList
-	corner(card, UDim.new(0, 14))
-	stroke(card)
+local function cardLabel(card, name, size, x, y, width, height, alignment)
+	local text = label(card, "", size, Palette.BrownDeep)
+	text.Name = name
+	text.AutomaticSize = Enum.AutomaticSize.None
+	text.Position = UDim2.fromScale(x, y)
+	text.Size = UDim2.fromScale(width, height)
+	text.TextXAlignment = alignment
+	text.TextScaled = true
+	local limit = Instance.new("UITextSizeConstraint")
+	limit.MaxTextSize = size
+	limit.Parent = text
+	return text
+end
 
-	local title = label(card, "", 18)
-	title.Name = "Title"
-	title.Position = UDim2.fromOffset(114, 7)
-	title.Size = UDim2.new(1, -122, 0, 26)
-	title.TextSize = 16
-	title.TextTruncate = Enum.TextTruncate.AtEnd
-	local chip = Instance.new("TextLabel")
-	chip.Name = "Chip"
-	chip.Position = UDim2.fromOffset(114, 33)
-	chip.Size = UDim2.fromOffset(0, 19)
-	chip.AutomaticSize = Enum.AutomaticSize.X
-	chip.Font = FONT
-	chip.TextSize = 11
-	chip.TextColor3 = Palette.ToastBrown
-	chip.Parent = card
-	corner(chip, UDim.new(1, 0))
-	pad(chip, 8, 0)
+local function makeCard(t)
+	local slot = Instance.new("Frame")
+	slot.Name = "Order" .. t.id
+	slot.BackgroundTransparency = 1
+	slot:SetAttribute("Language", locale())
+	slot.Parent = refs.orderList
+	local card = Instance.new("Frame")
+	card.Name = "Card"
+	card.Size = UDim2.fromScale(1, 1)
+	card.BackgroundColor3 = Palette.CreamLight
+	card.Parent = slot
+	corner(card, UDim.new(0, 9))
+	stroke(card, 0.73).Thickness = 1
+
+	local left, right = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
+	cardLabel(card, "Number", 14, 0.065, 0.025, 0.32, 0.10, left).Text = "#" .. t.number
+	cardLabel(card, "Fulfilment", 12, 0.40, 0.025, 0.535, 0.10, right)
+	cardLabel(card, "Title", 14, 0.065, 0.865, 0.68, 0.095, left)
+	cardLabel(card, "Quantity", 14, 0.76, 0.865, 0.175, 0.095, right)
+	if t.channel == "Delivery" then
+		local timer = cardLabel(card, "DeliveryTimer", 12, 0.065, 0.765, 0.87, 0.09, right)
+		timer.BackgroundColor3 = Palette.CreamLight
+		timer.BackgroundTransparency = 0.12
+		corner(timer, UDim.new(0, 4))
+	end
+	local menu = Menu.Items[t.menuId]
 	if menu then explodedPreview(card, menu.layers) end
 
-	local fulfilment = label(card, "", 12, Palette.BrownDeep)
-	fulfilment.Name = "Fulfilment"
-	fulfilment.Position = UDim2.fromOffset(114, 55)
-	fulfilment.Size = UDim2.new(1, -122, 0, 18)
-	fulfilment.TextTruncate = Enum.TextTruncate.AtEnd
+	-- Keep order actions below the ticket so every recipe preview stays the same size.
+	local actions = Instance.new("Frame")
+	actions.Name = "Actions"
+	actions.BackgroundTransparency = 1
+	actions.Size = UDim2.new(1, 0, 0, 24)
+	actions.Visible = false
+	actions.Parent = slot
+	local actionLayout = Instance.new("UIListLayout")
+	actionLayout.FillDirection = Enum.FillDirection.Horizontal
+	actionLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	actionLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	actionLayout.Padding = UDim.new(0, 3)
+	actionLayout.Parent = actions
+	local function actionButton(name, caption, color)
+		local button = Instance.new("TextButton")
+		button.Name = name
+		button.LayoutOrder = #actions:GetChildren()
+		button.Size = UDim2.new(1, 0, 1, 0)
+		button.BackgroundColor3 = color
+		button.TextColor3 = Palette.BrownDeep
+		button.Font = FONT
+		button.Text = caption
+		button.TextScaled = true
+		button.Parent = actions
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MaxTextSize = 12
+		limit.Parent = button
+		pad(button, 4, 0)
+		corner(button, UDim.new(0, 6))
+		return button
+	end
+
 	if t.channel == "Delivery" then
-		local function decision(action, x, color)
-			local b = Instance.new("TextButton")
-			b.Name = action
-			b.BackgroundColor3 = color
-			b.TextColor3 = Palette.BrownDeep
-			b.Font = FONT
-			b.Size = UDim2.fromOffset(66, 22)
-			b.Position = UDim2.fromOffset(x, 94)
-			b.TextSize = 12
-			b.Text = T("delivery." .. action)
-			b.Parent = card
-			corner(b)
-			b.Activated:Connect(function() Net.get("Orders"):FireServer(action, t.id) end)
+		local function decision(action, color)
+			local button = actionButton(action, T("delivery." .. action), color)
+			button.Activated:Connect(function() Net.get("Orders"):FireServer(action, t.id) end)
 		end
-		decision("accept", 114, Palette.SageGreen)
-		decision("reject", 187, Palette.CreamShade)
+		decision("accept", Palette.SageGreen)
+		decision("reject", Palette.CreamShade)
 	end
 	if player:GetAttribute("VenueType") == "Shop" then
-		local pickup = Instance.new("TextButton")
-		pickup.Name = "Pickup"
-		pickup.Size = UDim2.fromOffset(68, 20)
-		pickup.AnchorPoint = Vector2.new(1, 0)
-		pickup.Position = UDim2.new(1, -8, 1, -27)
-		pickup.BackgroundColor3 = Palette.SageGreen
-		pickup.TextColor3 = Palette.BrownDeep
-		pickup.Font = FONT
-		pickup.TextSize = 11
-		pickup.Text = T(t.channel == "Delivery" and "delivery.stage" or "shop.serve")
+		local pickup = actionButton("Pickup", T(t.channel == "Delivery" and "delivery.stage" or "shop.serve"), Palette.SageGreen)
 		pickup.Interactable = player:GetAttribute("InKitchen") == true
-		pickup.Parent = card
-		corner(pickup)
 		pickup.Activated:Connect(function()
 			if not player:GetAttribute("InKitchen") or player:GetAttribute("ProgressionOpen")
 				or player:GetAttribute("RecipeBookOpen") or player:GetAttribute("CameraSettingsOpen") then return end
@@ -1637,19 +1850,8 @@ local function makeCard(t)
 		end)
 	end
 
-	local handoff = Instance.new("TextButton")
-	handoff.Name = "StaffHandoff"
-	handoff.Size = t.channel == "Delivery" and UDim2.fromOffset(77, 20) or UDim2.new(1, -122, 0, 20)
-	handoff.Position = UDim2.new(0, 114, 1, -27)
-	handoff.BackgroundColor3 = Palette.ButterYellow
-	handoff.TextColor3 = Palette.BrownDeep
-	handoff.Font = FONT
-	handoff.TextSize = 13
-	handoff.Text = T("staff.handoff")
+	local handoff = actionButton("StaffHandoff", T("staff.handoff"), Palette.ButterYellow)
 	handoff.Interactable = player:GetAttribute("InKitchen") == true
-	handoff.Visible = false
-	handoff.Parent = card
-	corner(handoff)
 	handoff.Activated:Connect(function()
 		if not player:GetAttribute("InKitchen") or player:GetAttribute("ProgressionOpen")
 			or player:GetAttribute("RecipeBookOpen") or player:GetAttribute("CameraSettingsOpen") then return end
@@ -1660,16 +1862,11 @@ local function makeCard(t)
 		if shelf then Net.get("Interact"):FireServer(shelf, nil, t.id) end
 	end)
 
-	local timer = label(card, "", 12, Palette.ToastBrown)
-	timer.Name = "Timer"
-	timer.Position = UDim2.fromOffset(114, 77)
-	timer.Size = UDim2.new(1, -122, 0, 17)
-	timer.TextXAlignment = Enum.TextXAlignment.Left
 	local barBack = Instance.new("Frame")
 	barBack.Name = "BarBack"
 	barBack.BackgroundColor3 = Palette.CreamShade
-	barBack.Position = UDim2.new(0, 114, 1, -7)
-	barBack.Size = UDim2.new(1, -122, 0, 4)
+	barBack.Position = UDim2.new(0.065, 0, 1, -5)
+	barBack.Size = UDim2.new(0.87, 0, 0, 3)
 	barBack.Parent = card
 	corner(barBack, UDim.new(1, 0))
 	local bar = Instance.new("Frame")
@@ -1679,11 +1876,7 @@ local function makeCard(t)
 	bar.Parent = barBack
 	corner(bar, UDim.new(1, 0))
 
-	local s = Instance.new("UIScale")
-	s.Scale = 0.85
-	s.Parent = card
-	TweenService:Create(s, TweenInfo.new(0.2, Enum.EasingStyle.Back), { Scale = 1 }):Play()
-	return card
+	return slot
 end
 
 function HUD.setOrders(list)
@@ -1692,73 +1885,84 @@ function HUD.setOrders(list)
 	for i, t in orders do
 		local name = "Order" .. t.id
 		alive[name] = true
-		local card = refs.orderList:FindFirstChild(name)
-		if card and (card:GetAttribute("Language") ~= locale() or card:GetAttribute("MenuId") ~= t.menuId) then
-			card:Destroy()
-			card = nil
+		local slot = refs.orderList:FindFirstChild(name)
+		if slot and (slot:GetAttribute("Language") ~= locale() or slot:GetAttribute("MenuId") ~= t.menuId) then
+			slot:Destroy()
+			slot = nil
 		end
-		card = card or makeCard(t)
-		card:SetAttribute("MenuId", t.menuId)
-		card.LayoutOrder = i
+		slot = slot or makeCard(t)
+		slot:SetAttribute("MenuId", t.menuId)
+		slot.LayoutOrder = i
+
+		local card = slot.Card
 		local menu = Menu.Items[t.menuId]
-		card.Title.Text = string.format("#%d  %s ×%d", t.number, menu and T(menu.nameKey) or t.menuId, t.quantity or 1)
-		card.Chip.Text = T("status." .. t.status)
-		card.Chip.BackgroundColor3 = STATUS_COLOR[t.status] or Palette.CreamShade
+		local delivery = t.channel == "Delivery"
+		local dineIn = t.fulfilment == "DineIn"
+		card.Title.Text = menu and T(menu.nameKey) or t.menuId
+		card.Quantity.Text = "×" .. (t.quantity or 1)
+		if delivery or t.channel == "Kiosk" then
+			card.Fulfilment.Text = T("channel." .. t.channel)
+		else
+			card.Fulfilment.Text = dineIn and (T("shop.DineIn"):match("^(.-) ·") or T("shop.DineIn")) or T("shop.Takeout")
+		end
 		card:SetAttribute("Deadline", t.deadline)
 		card:SetAttribute("Total", t.patienceTotal)
 		card:SetAttribute("Status", t.status)
+
+		local actions = slot.Actions
 		local actionable = t.status == "Accepted" or t.status == "Cooking" or t.status == "Ready"
-		local pickup = card:FindFirstChild("Pickup")
 		local handoff = actionable and player:GetAttribute("StaffOnDuty") == true
-		local delivery = t.channel == "Delivery"
-		if pickup then pickup.Visible = actionable and (delivery or not handoff) end
+		local pickup = actions:FindFirstChild("Pickup")
+		local showPickup = pickup ~= nil and actionable and (delivery or not handoff)
+		local decide = delivery and t.status == "Waiting"
+		if pickup then pickup.Visible = showPickup end
 		if delivery then
-			card.accept.Visible = t.status == "Waiting"
-			card.reject.Visible = t.status == "Waiting"
+			actions.accept.Visible = decide
+			actions.reject.Visible = decide
 		end
-		card.StaffHandoff.Visible = handoff
-		card.Size = UDim2.fromOffset(270, 122)
-		local channel = T("channel." .. (t.channel or "Verbal"))
-		local detail
-		if t.staffAssigned then
-			detail = T("staff.badge")
-		elseif t.prepaid then
-			detail = T("channel.prepaid")
-		elseif not delivery then
-			detail = T("shop." .. (t.fulfilment or "Takeout"))
-		end
-		card.Fulfilment.Text = detail and (channel .. " · " .. detail) or channel
-	end
-	for _, c in refs.orderList:GetChildren() do
-		if c:IsA("Frame") and not alive[c.Name] then
-			c:Destroy()
+		actions.StaffHandoff.Visible = handoff
+		actions.Visible = showPickup or handoff or decide
+		local split = decide or (showPickup and handoff)
+		for _, button in actions:GetChildren() do
+			if button:IsA("TextButton") then
+				button.Size = split and UDim2.new(0.5, -2, 1, 0) or UDim2.fromScale(1, 1)
+			end
 		end
 	end
-	refs.orderList.Visible = #orders > 0 or (player:GetAttribute("InKitchen") == true and not refs.mobile)
+	for _, slot in refs.orderList:GetChildren() do
+		if slot:IsA("Frame") and not alive[slot.Name] then
+			slot:Destroy()
+		end
+	end
+	refs.layoutOrders()
 	HUD.updateTimers()
 end
 
 function HUD.updateTimers()
 	local now = workspace:GetServerTimeNow()
-	for _, card in refs.orderList:GetChildren() do
-		if card:IsA("Frame") then
+	for _, slot in refs.orderList:GetChildren() do
+		if slot:IsA("Frame") then
+			local card = slot.Card
 			local deadline = card:GetAttribute("Deadline")
 			local total = card:GetAttribute("Total")
 			local status = card:GetAttribute("Status")
 			local bar = card.BarBack.Bar
-			if deadline and total and status ~= "Served" and status ~= "Cancelled" and status ~= "Rejected" then
+			local timer = card:FindFirstChild("DeliveryTimer")
+			local timed = deadline and total and status ~= "Served" and status ~= "Cancelled" and status ~= "Rejected"
+			if timer then
+				local left = deadline and math.max(0, math.ceil(deadline - now)) or 0
+				timer.Text = timed and string.format("%s  %d:%02d", T("status." .. status), math.floor(left / 60), left % 60)
+					or T("status." .. status)
+			end
+			if timed then
 				local f = math.clamp((deadline - now) / total, 0, 1)
-				card.Timer.Text = string.format("%02d:%02d", math.floor(math.max(deadline - now, 0) / 60), math.floor(math.max(deadline - now, 0) % 60))
-				card.Timer.TextColor3 = f > 0.35 and Palette.ToastBrown or Palette.TomatoRed
 				bar.Size = UDim2.fromScale(f, 1)
 				bar.BackgroundColor3 = f > 0.35 and Palette.SageGreen or Palette.TomatoRed
 			elseif status ~= "Cancelled" and status ~= "Rejected" then
-				card.Timer.Text = ""
 				-- 시간 제한 없는 주문(튜토리얼)과 완료 주문은 가득 찬 막대
 				bar.Size = UDim2.fromScale(1, 1)
 				bar.BackgroundColor3 = Palette.SageGreen
 			else
-				card.Timer.Text = ""
 				bar.Size = UDim2.fromScale(0, 1)
 			end
 		end

@@ -464,7 +464,9 @@ function CoachPanel.init(gui: ScreenGui, mobileGuide: Frame?)
 	body.Size = UDim2.new(1, 0, 0, 0)
 	body.AutomaticSize = Enum.AutomaticSize.Y
 	body.Font = Enum.Font.GothamMedium
-	body.Text = T("tutorial.welcomeBody")
+	local principal = player:GetAttribute("LoanPrincipal") or 0
+	body.Text = (principal > 0 and T("tutorial.welcomeLoan", { amount = Localize.money(principal) }) .. "\n\n" or "")
+		.. T("tutorial.welcomeBody")
 	body.TextSize = 17
 	body.TextWrapped = true
 	body.LineHeight = 1.15

@@ -225,7 +225,7 @@ do
 	}
 	local profile = PlayerDataService:load(buyer)
 	check("schema 3 keeps progress and starts with stock equipment",
-		profile.data.schema == 7 and profile.data.unlocks.menus.BasakBacon
+		profile.data.schema == 8 and profile.data.unlocks.menus.BasakBacon
 		and profile.data.stats.served == 5 and profile.data.tutorial.done
 		and attributes.EquipmentGriddle == false)
 	local truck = { id = "Park" }
@@ -636,9 +636,13 @@ do
 	check("schema 4 keeps truck upgrades and has no shop", data.shop.level == 0 and data.unlocks.equipment.Griddle
 		and next(data.shop.equipment) == nil)
 	check("can't select unowned shop", manage("select", "Shop") == "notOwned" and not active)
-	manage("purchase")
-	check("shop purchase deducts cost once", manage("purchase") == "owned"
-		and data.cash == 100000 - Shop.Price and refs.owned)
+	local beforePurchase = data.cash
+	local purchaseResult = manage("purchase")
+	local afterPurchase = data.cash
+	local duplicateResult = manage("purchase")
+	check("shop purchase deducts cost once", purchaseResult == "saved"
+		and afterPurchase == beforePurchase - Shop.Price and refs.owned
+		and duplicateResult == "owned" and data.cash == afterPurchase)
 	check("open venue prevents switching", (function()
 		open = true
 		local result = manage("select", "Shop")
@@ -892,7 +896,7 @@ do
 	Orders:Init(core)
 	EconomyService:Init(core)
 	check("schema 5 retains venue and stats and adds independent empty staff rosters",
-		data.schema == 7 and data.shop.level == 1 and data.stats.served == 7
+		data.schema == 8 and data.shop.level == 1 and data.stats.served == 7
 		and #data.staff.Truck.workers == 0 and #data.staff.Shop.workers == 0)
 	check("staff caps depend on shop expansion and support server-side entitlements",
 		Staff.capacity(false, 0, 0) == 2 and Staff.capacity(true, 1, 0) == 3
@@ -1202,6 +1206,67 @@ do
 		receipt.fees == fee and receipt.net == data.cash and data.stats.fees == fee and receipt.wasted == 1)
 	G.task.spawn = spawn
 	serverTime = baseTime
+end
+
+-------------------------------------------------- Food truck loan
+do
+	local Loan = vrequire(shared.Config.Loan)
+	local PlayerData = vrequire(serverRoot.Services.PlayerDataService)
+	local Economy = vrequire(serverRoot.Services.EconomyService)
+	Economy:Init({ PlayerDataService = PlayerData })
+	local attributes = {}
+	local borrower = {
+		UserId = 85,
+		SetAttribute = function(_, key, value) attributes[key] = value end,
+		GetAttribute = function(_, key) return attributes[key] end,
+	}
+	local saved
+	PlayerData.store = {
+		GetAsync = function()
+			if not saved then return nil end
+			local loaded = table.clone(saved)
+			if type(saved.loan) == "table" then loaded.loan = table.clone(saved.loan) end
+			return loaded
+		end,
+		UpdateAsync = function(_, _, apply) saved = apply(saved) end,
+	}
+
+	local data = PlayerData:load(borrower).data
+	check("new profiles start with configured principal", data.loan.principal == Loan.Principal
+		and data.loan.repaid == 0 and attributes.LoanRemaining == Loan.Principal)
+	local cash = data.cash
+	for _, invalid in { "1", 0, -1, 1.5, 0/0, math.huge, Loan.Principal + 1 } do
+		check("invalid loan payment amount", Economy:repayLoan(borrower, invalid, 0) == "invalidAmount")
+	end
+	check("cannot repay beyond cash", Economy:repayLoan(borrower, cash + 1, 0) == "insufficientCash"
+		and data.cash == cash and data.loan.repaid == 0)
+	check("partial repayment changes cash and debt together", Economy:repayLoan(borrower, 1000, 0) == "repaid"
+		and data.cash == cash - 1000 and attributes.LoanRemaining == Loan.Principal - 1000)
+	check("duplicate payment is ignored", Economy:repayLoan(borrower, 1000, 0) == "updated" and data.cash == cash - 1000)
+	check("repayment does not count as a shift expense", Economy:netProfit(borrower) == 0)
+	check("partial loan saves", PlayerData:save(borrower))
+	data = PlayerData:load(borrower).data
+	check("cash and repayment reload together", data.cash == cash - 1000 and data.loan.repaid == 1000
+		and Economy:repayLoan(borrower, 1000, 0) == "updated")
+	Economy:earnSale(borrower, Loan.Principal - cash, 0)
+	check("payoff unlocks the reward at exact cash balance",
+		Economy:repayLoan(borrower, Loan.Principal - 1000, 1000) == "paidOff"
+		and data.cash == 0 and attributes.LoanPaidOff and attributes.LoanRemaining == 0)
+	check("payoff saves", PlayerData:save(borrower))
+	data = PlayerData:load(borrower).data
+	check("payoff reward persists and cannot be earned twice", attributes.LoanPaidOff
+		and Economy:repayLoan(borrower, 1, data.loan.repaid) == "unavailable" and data.cash == 0)
+
+	saved = { schema = 7, cash = 500 }
+	check("existing player without loan keeps cash and owes nothing",
+		PlayerData:load(borrower).data.loan == false and attributes.Cash == 500
+		and attributes.LoanRemaining == 0 and not attributes.LoanPaidOff)
+	saved.loan = { principal = 120000, repaid = 0, asset = "UsedSmallTruck" }
+	check("legacy unplayed loan placeholder is removed", PlayerData:load(borrower).data.loan == false)
+	check("loan exemption persists on reload", PlayerData:save(borrower) and PlayerData:load(borrower).data.loan == false)
+	saved = { schema = 7, cash = 500, loan = { principal = 110000, repaid = 100 } }
+	check("legacy recorded repayments preserve original terms",
+		PlayerData:load(borrower).data.loan.repaid == 100 and attributes.LoanRemaining == 109900)
 end
 
 print(string.format("logic tests: %d passed, %d failed", passed, failed))

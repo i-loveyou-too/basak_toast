@@ -36,6 +36,11 @@ local function path(parent, points)
 end
 
 local icons = {
+	StudioDevToggle = function(p)
+		path(p, { 6, 5, 1, 10, 6, 15 })
+		path(p, { 14, 5, 19, 10, 14, 15 })
+		path(p, { 12, 3, 8, 17 })
+	end,
 	RecipeBookButton = function(p)
 		path(p, { 10, 5, 6, 3, 1, 4, 1, 17, 6, 16, 10, 18, 14, 16, 19, 17, 19, 4, 14, 3, 10, 5, 10, 18 })
 	end,

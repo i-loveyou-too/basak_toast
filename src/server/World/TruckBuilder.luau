@@ -202,7 +202,7 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 	local lampPart = Shapes.cylinderY({ name = "CeilingLamp", height = 0.2, diameter = 1.4, cf = L(0, 8.45, 0), color = Palette.CreamLight, collide = false, parent = interior })
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromHex("FFE9C4")
-	light.Brightness = 1.1
+	light.Brightness = 0.75
 	light.Range = 14
 	light.Shadows = false
 	light.Parent = lampPart

@@ -12,6 +12,8 @@ local Feedback = require(script.Parent.Parent.Util.Feedback)
 local Guest = require(script.Parent.ShopCustomer)
 local Kitchen = require(script.Parent.StaffKitchen)
 
+local Appearance = require(Shared.Visuals.CosmeticVisuals)
+
 local Service = { shifts = {}, listeners = {}, nextRequest = {} }
 
 function Service:Init(S)
@@ -64,7 +66,8 @@ function Service:roster(player, refs)
 	if not data then return end
 	local account = data.staff
 	local roster = refs.isShop and account.Shop or account.Truck
-	return roster, Staff.capacity(refs.isShop, data.shop.level, roster.bonusSlots), account
+	local extra = data.cosmetics.passes.StaffSlot and 1 or 0
+	return roster, Staff.capacity(refs.isShop, data.shop.level, (roster.bonusSlots or 0) + extra), account
 end
 
 function Service:publish(player, refs, result)
@@ -131,6 +134,7 @@ function Service:pay(state, roster)
 		local z = -1.95 - math.floor((index - 1) / 2) * 0.55
 		local name = Staff.Names[(record.id - 1) % #Staff.Names + 1] .. " #" .. record.id
 		local model = Visual.build(name, record.id, state.refs.model, state.refs.local_(x, 1.4, z))
+		Appearance.uniform(model, self.S.CosmeticService:equipped(state.owner, "Uniform"))
 		model:SetAttribute("StaffId", record.id)
 		state.workers[record.id] = { record = record, model = model, index = index }
 	end
