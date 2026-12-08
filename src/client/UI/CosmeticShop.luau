@@ -107,7 +107,7 @@ function Shop.mount(parent, player)
 	local action = control("TextButton", detail, UDim2.new(0, 4, 1, -48), UDim2.new(1, -8, 0, 44), 14)
 	local status = control("TextLabel", panel, UDim2.new(0, 12, 1, -40), UDim2.new(1, -24, 0, 40), 13)
 
-	local state, passes, prompting, response
+	local state, passes, prompting, response, mockRobux
 	local selected, shown, useCash = nil, nil, true
 	local buttons = {}
 	local render
@@ -143,6 +143,7 @@ function Shop.mount(parent, player)
 			local price = "₩" .. Localize.money(item.cash)
 			return "buy", tr(price .. " 구매", "Buy · " .. price)
 		end
+		if mockRobux then return "buy", tr("무료 모의 구매", "Simulate purchase") end
 		if not passes[id] then return nil, tr("판매 준비 중", "Unavailable") end
 		if prompting then return nil, tr("결제 창 확인", "Purchase open") end
 		return "buy", tr("Robux 가격 확인", "View Robux price")
@@ -199,8 +200,8 @@ function Shop.mount(parent, player)
 		local verb = currentAction(selected)
 		if verb then remote:FireServer(verb, selected) end
 	end)
-	remote.OnClientEvent:Connect(function(data, ids, promptOpen, result)
-		state, passes, prompting, response = data, ids, promptOpen, result
+	remote.OnClientEvent:Connect(function(data, ids, promptOpen, result, simulation)
+		state, passes, prompting, response, mockRobux = data, ids, promptOpen, result, simulation
 		if shade.Visible then render() end
 	end)
 	for _, name in { "Cash", "Language" } do

@@ -11,6 +11,50 @@ local Config = require(script.Parent.Parent.Config.CosmeticPasses)
 
 local Service = {}
 
+local function studioEnabled()
+	return RunService:IsStudio() and not game:GetAttribute("LiveServer")
+end
+
+local function studioGrant(state, id)
+	local item = Catalog.items[id]
+	local history = item.cash and state.cash or state.passes
+	if history[id] then return end
+	history[id] = { at = os.time(), mock = true }
+	state.revision = HttpService:GenerateGUID(false)
+end
+
+function Service:studioAction(player, action, id)
+	if not studioEnabled() then return false end
+	local session = self.sessions[player]
+	local data = self.S.PlayerDataService:get(player)
+	if not session or not data then return false end
+	local state = data.cosmetics
+	if action == "mockRobux" then
+		session.mockRobux = true
+	elseif action == "mockItem" and session.mockRobux and Catalog.items[id] and not Catalog.items[id].cash then
+		studioGrant(state, id)
+	elseif action == "unlockStaffSlot" then
+		studioGrant(state, "StaffSlot")
+	elseif action == "unlockCosmetics" then
+		for _, id in Catalog.order do
+			if Catalog.items[id].slot then studioGrant(state, id) end
+		end
+	elseif action == "resetCosmetics" then
+		local equipped = state.equipped
+		data.cosmetics = { cash = {}, passes = {}, equipped = {}, revision = HttpService:GenerateGUID(false) }
+		for slot in equipped do self:apply(player, slot, nil) end
+	else
+		return false
+	end
+	if action ~= "mockRobux" then
+		if self.S.PlayerDataService.profiles[player].canSave then self:save(player) end
+		local refs = self.S.PlotService:getTruck(player)
+		if refs then self.S.StaffService:publish(player, refs) end
+	end
+	self:publish(player)
+	return true
+end
+
 function Service:Init(services)
 	self.S = services
 	self.passIds, self.itemsByPass = {}, {}
@@ -70,7 +114,7 @@ function Service:publish(player, result)
 	local data = self.S.PlayerDataService:get(player)
 	local session = self.sessions[player]
 	if data and session and player.Parent == Players then
-		Net.get("Cosmetics"):FireClient(player, data.cosmetics, self.passIds, session.prompt ~= nil, result)
+		Net.get("Cosmetics"):FireClient(player, data.cosmetics, self.passIds, session.prompt ~= nil, result, studioEnabled() and session.mockRobux == true)
 	end
 end
 
@@ -93,7 +137,7 @@ end
 
 function Service:verifyPass(player, session, id)
 	local data = self.S.PlayerDataService:get(player)
-	if not data or not self.passIds[id] then return nil end
+	if RunService:IsStudio() or not data or not self.passIds[id] then return nil end
 	if data.cosmetics.passes[id] then return true end
 	local ok, ownership = pcall(function()
 		return Marketplace:GetPassOwnershipAsync(player, self.passIds[id])
@@ -192,6 +236,11 @@ function Service:manage(player, session, action, id)
 		self:apply(player, item.slot, equipped)
 	elseif action == "buy" then
 		if owned then return "owned" end
+		if RunService:IsStudio() and not item.cash then
+			if not studioEnabled() or not session.mockRobux then return "disabled" end
+			self:studioAction(player, "mockItem", id)
+			return "purchased"
+		end
 		if not profile.canSave then return "offline" end
 		if item.cash then
 			if not self.S.EconomyService:spend(player, item.cash, "cosmetic") then return "noCash" end

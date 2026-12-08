@@ -1359,6 +1359,58 @@ do
 	state.shop.level = 1
 	local _, shopCap = staff:roster(buyer, { isShop = true })
 	check("staff pass adds exactly one slot per venue", truckCap == 3 and shopCap == 4)
+	check("live server rejects the Studio commands", not cosmetics:studioAction(buyer, "unlockCosmetics"))
+	services.RunService.IsStudio = function() return true end
+	local liveFlag = false
+	G.game.GetAttribute = function() return liveFlag end
+	local modulePath = ROOT .. "/src/server/Services/PlayerDataService.luau"
+	cache[modulePath] = nil
+	local studioData, studioSaved
+	services.DataStoreService = {
+		GetDataStore = function(_, name)
+			assert(name == "BasakToast_PlayerData_Studio")
+			return {
+				GetAsync = function(_, key)
+					assert(key == "studio_player_241")
+					return studioSaved and studioData.copy(studioSaved)
+				end,
+				UpdateAsync = function(_, key, apply)
+					assert(key == "studio_player_241")
+					studioSaved = apply(studioSaved) or studioSaved
+				end,
+			}
+		end,
+	}
+	studioData = vrequire(serverRoot.Services.PlayerDataService)
+	studioData:Init({})
+	studioData:load(buyer)
+	cosmetics.S.PlayerDataService = studioData
+	cosmetics.sessions[buyer] = {}
+	session = cosmetics.sessions[buyer]
+	liveFlag = true
+	check("Studio live-mode flag blocks grants", not cosmetics:studioAction(buyer, "unlockStaffSlot"))
+	liveFlag = false
+	check("Studio blocks Robux until simulation is enabled",
+		cosmetics:manage(buyer, session, "buy", "BerryTruck") == "disabled")
+	cosmetics:studioAction(buyer, "mockRobux")
+	check("Studio simulates an individual Robux purchase without a prompt or charge",
+		cosmetics:manage(buyer, session, "buy", "BerryTruck") == "purchased"
+		and studioData:get(buyer).cosmetics.passes.BerryTruck.mock
+		and studioData:get(buyer).cash == 30000 and prompts == 1)
+	cosmetics:studioAction(buyer, "unlockCosmetics")
+	cosmetics:studioAction(buyer, "unlockStaffSlot")
+	state = studioData:load(buyer).data
+	check("Studio grants persist only in the Studio store",
+		state.cosmetics.cash.SageTruck.mock and state.cosmetics.passes.StaffSlot.mock
+		and saved.cosmetics.passes.BerryTruck == nil)
+	cosmetics:manage(buyer, session, "equip", "SageTruck")
+	cosmetics:studioAction(buyer, "resetCosmetics")
+	state = studioData:load(buyer).data
+	check("Studio reset clears paid and free history and equipped skins after reload",
+		not next(state.cosmetics.cash) and not next(state.cosmetics.passes) and not next(state.cosmetics.equipped))
+	services.RunService.IsStudio = function() return false end
+	cache[modulePath] = dataService
+
 end
 
 print(string.format("logic tests: %d passed, %d failed", passed, failed))

@@ -56,11 +56,17 @@ function StudioDevService:Start()
 				data.shop.level += 1
 				S.ShopService:restore(shopRefs, data.shop)
 			end
+		elseif action == "unlockCosmetics" or action == "unlockStaffSlot"
+			or action == "mockRobux" or action == "resetCosmetics" then
+			if not S.CosmeticService:studioAction(player, action) then return end
 		elseif action == "reset" then
+			S.CosmeticService:studioAction(player, "resetCosmetics")
+			local cosmeticRevision = data.cosmetics.revision
 			local defaults = S.PlayerDataService.defaults
 			if not defaults then return end
 			profile.data = S.PlayerDataService.copy(defaults)
 			data = profile.data
+			data.cosmetics.revision = cosmeticRevision
 			local shopRefs = S.PlotService:getShopPlot(player)
 			if shopRefs then S.ShopService:restore(shopRefs, data.shop) end
 			S.CookingService:applyEquipment(refs.id, data.unlocks.equipment)

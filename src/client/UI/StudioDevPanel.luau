@@ -13,6 +13,10 @@ Panel.actions = {
 	{ "unlock" },
 	{ "buyShop" },
 	{ "expandShop" },
+	{ "unlockCosmetics" },
+	{ "unlockStaffSlot" },
+	{ "mockRobux" },
+	{ "resetCosmetics" },
 	{ "reset" },
 }
 

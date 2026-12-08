@@ -138,19 +138,11 @@ PlayerDataService.copy = deepCopy
 function PlayerDataService:Init(S)
 	self.S = S
 	local ok, store = pcall(function()
-		return DataStoreService:GetDataStore(STORE_NAME)
+		return DataStoreService:GetDataStore(IS_STUDIO and (STORE_NAME .. "_Studio") or STORE_NAME)
 	end)
 	self.store = ok and store or nil
 	if not ok then
 		warn("[PlayerData] DataStore를 열 수 없습니다:", store)
-	end
-	-- Studio 통합 플레이 테스트는 운영 저장소와 별도 키 공간을 사용한다.
-	if IS_STUDIO and self.store then
-		local studioOk, studioStore = pcall(function()
-			return DataStoreService:GetDataStore(STORE_NAME .. "_Studio")
-		end)
-		self.store = studioOk and studioStore or nil
-		if not studioOk then warn("[PlayerData] Studio 테스트 저장소를 열 수 없습니다:", studioStore) end
 	end
 end
 
@@ -300,7 +292,7 @@ function PlayerDataService:save(player: Player, final: boolean?)
 			if conflicted then return nil end
 			-- Pass grants can arrive while an older server is still saving.
 			local previous = previousCosmetics and previousCosmetics.passes
-			if previous then
+			if previous and not IS_STUDIO then
 				for id, purchase in previous do
 					snapshot.cosmetics.passes[id] = purchase
 				end
