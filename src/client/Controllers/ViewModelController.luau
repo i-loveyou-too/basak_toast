@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Shapes = require(Shared.Visuals.Shapes)
+local Skin = require(Shared.Visuals.AssetSkin)
 local Palette = require(Shared.Config.Palette)
 
 local player = Players.LocalPlayer
@@ -68,6 +69,8 @@ local function buildHand(name: string, withSpatula: boolean)
 		Shapes.part(vmPart({ shape = "Cylinder", name = "SpatulaHandle", size = Vector3.new(0.9, 0.16, 0.16), cf = CFrame.new(0, 0.05, -0.6) * Shapes.Z_AXIS, color = Palette.ToastBrown, parent = m }))
 		Shapes.part(vmPart({ name = "SpatulaNeck", size = Vector3.new(0.08, 0.04, 0.45), cf = CFrame.new(0, 0.02, -1.25) * CFrame.Angles(math.rad(-14), 0, 0), color = Palette.Steel, reflect = 0.15, parent = m }))
 		Shapes.roundedSlab(vmPart({ name = "SpatulaBlade", size = Vector3.new(0.7, 0.03, 0.75), radius = 0.08, cf = CFrame.new(0, -0.05, -1.8), color = Palette.Steel, reflect = 0.15, parent = m }))
+		Skin.attach(m, "spatula", CFrame.new(0, -0.07, -1.27), Vector3.new(0.72, 0.14, 1.8),
+			Skin.named(m, { "SpatulaHandle", "SpatulaNeck", "SpatulaBlade" }), { noShadow = true })
 	end
 	m.WorldPivot = CFrame.identity
 	return m
@@ -96,6 +99,7 @@ local function rebuildHeld()
 		p.CanCollide = false
 		p.CanQuery = false
 		p.CastShadow = false
+		if p:GetAttribute("AssetId") then p:SetAttribute("NoShadow", true) end
 	end)
 	for _, d in clone:GetDescendants() do
 		if d:IsA("ParticleEmitter") then

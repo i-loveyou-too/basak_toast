@@ -1,0 +1,107 @@
+{
+  "01_Strawberry_Cafe": {
+    "objects": 99,
+    "triangles": 50624,
+    "bounds": [
+      [
+        -2.79,
+        -1.5299999999999998,
+        0.0
+      ],
+      [
+        3.498,
+        1.7349999999999999,
+        2.2318000000000002
+      ]
+    ],
+    "individual_assets": [
+      "BerryBooth",
+      "PetalTable",
+      "RoseStool",
+      "BerryLamp",
+      "BerryMenu",
+      "BerryBag",
+      "BerryBox",
+      "RosePlant"
+    ],
+    "bounds_overlap_candidates": []
+  },
+  "02_Woodland_Cafe": {
+    "objects": 61,
+    "triangles": 42080,
+    "bounds": [
+      [
+        -2.84,
+        -1.4,
+        0.0
+      ],
+      [
+        3.17,
+        1.77,
+        2.15
+      ]
+    ],
+    "individual_assets": [
+      "ForestBooth",
+      "ForestTable",
+      "MossStool",
+      "MushroomLamp",
+      "ForestShelf",
+      "ForestPlanter",
+      "ForestMenu"
+    ],
+    "bounds_overlap_candidates": []
+  },
+  "03_Butter_Bakery": {
+    "objects": 70,
+    "triangles": 66368,
+    "bounds": [
+      [
+        -2.84,
+        -1.3699999999999999,
+        0.0
+      ],
+      [
+        3.6231999999999998,
+        1.7349999999999999,
+        1.525
+      ]
+    ],
+    "individual_assets": [
+      "ButterBooth",
+      "ToastTable",
+      "ButterStool",
+      "RetroToaster",
+      "DisplayCase",
+      "ToastMenu",
+      "ButterPlant"
+    ],
+    "bounds_overlap_candidates": []
+  },
+  "04_Garden_Patio": {
+    "objects": 88,
+    "triangles": 42456,
+    "bounds": [
+      [
+        -2.71,
+        -1.92,
+        0.0
+      ],
+      [
+        3.31,
+        1.6,
+        2.79
+      ]
+    ],
+    "individual_assets": [
+      "GardenBench",
+      "PatioTable",
+      "PatioStool",
+      "FlowerTrough",
+      "StreetLamp",
+      "PickupStand",
+      "PatioPlant"
+    ],
+    "bounds_overlap_candidates": []
+  }
+}

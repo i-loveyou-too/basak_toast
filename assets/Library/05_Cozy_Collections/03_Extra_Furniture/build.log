@@ -1,0 +1,9 @@
+08_Strawberry_Collection {'objects': 129, 'triangles': 60992, 'bounds': [[-3.16, -1.72, 0.0], [2.8899999999999997, 1.79, 2.2244]]}
+2026-12-08 15:18:34.382 (   0.634s) [    7F2603E89780]vtkXOpenGLRenderWindow.:1460  WARN| bad X server connection. DISPLAY=:0
+09_Forest_Collection {'objects': 65, 'triangles': 44112, 'bounds': [[-3.19, -1.64, 0.0], [2.9699999999999998, 1.99, 2.0425]]}
+10_Cafe_Accessories {'objects': 71, 'triangles': 41840, 'bounds': [[-2.925, -1.325, -0.0005000000000000004], [2.98, 1.53, 1.53]]}
+Traceback (most recent call last):
+  File "/mnt/data/basak_cozy_v4/build_v4.py", line 177, in <module>
+    (out/'manifest.json').write_text(json.dumps({'collections':manifest,'individual_assets':sorted(p.name for p in individual.glob('*.glb'))},indent=2))
+                                     ^^^^
+NameError: name 'json' is not defined. Did you forget to import 'json'?

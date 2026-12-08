@@ -1,12 +1,9 @@
-# assets
+# 바삭 토스트 에셋
 
-Blender 원본(`.blend`)과 Roblox용 내보내기(`.fbx`)를 둔다. 치수·색은 `docs/ART_BIBLE.md` 를 따른다.
+- [Library](Library) — 패키지별 원본 GLB, 렌더와 제작 스크립트
+- [library-index.json](library-index.json) — 125개 모델의 인벤토리와 런타임 사용처
+- [runtime-geometry.json](runtime-geometry.json) — 변환 메시 ID, GLB 노드, 크기와 삼각형 수
+- [Audio](Audio) — 자체 제작한 오디오 원본
+- [Cosmetics](Cosmetics) — 기존 장착형 코스메틱 모델
 
-- Vehicles/ — 푸드트럭, 캠핑카
-- Kitchen/ — 철판, 계란 틀, 도마, 소스통 등
-- Ingredients/ — 식빵, 계란, 햄, 치즈 …
-- Environment/ — 나무, 건물, 소품
-- Characters/ — 손님 NPC, 1인칭 손
-- Audio/ — 직접 녹음한 효과음 원본
-
-현재(Phase 0)는 모든 모델이 코드로 생성된다. 교체 시 반환 구조를 유지할 것.
+빌드, Studio 임포트, 적용·보관 현황은 [에셋 통합 문서](../docs/ASSET_INTEGRATION.md)에 있다.

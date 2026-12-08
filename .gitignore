@@ -20,3 +20,8 @@ Thumbs.db
 # 테스트 도구
 tests/node_modules/
 tests/package-lock.json
+
+# Local asset builds and Python bytecode
+/build/
+__pycache__/
+/.venv/

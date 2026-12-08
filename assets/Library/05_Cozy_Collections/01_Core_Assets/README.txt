@@ -1,0 +1,7 @@
+BASAK TOAST / COZY COLLECTION V3
+7 editable GLB asset scenes with real geometry and PBR color materials, original model designs.
+Open in Blender: File > Import > glTF 2.0 (.glb/.gltf), choose one GLB. Z > Material Preview. Save As .blend.
+Each scene contains named individual meshes. Select only the parts you need; separate into functional assets before exporting for Roblox. The store exterior is a closed visual shell concept, and the open interior is a separate layout concept; they are not yet a joined walkable building. The staff mascots are static, unrigged and not ready for animation. The truck is a visual model, not drivable.
+Kitchen: three mold meshes have non-overlapping Y bounds, clearances of 0.085 model units and are inside the usable griddle region. These are design model units, not verified Roblox studs. Existing game slot positions, pivot coordinates, click hitboxes, collision proxies, NPC paths and scaling need alignment before replacement.
+No Blender or Roblox Studio validation was performed here. GLBs were reopened with trimesh. PNGs rendered directly from the same meshes via VTK, not AI concept art. Meshes are draft fidelity; per-asset mesh simplification/combination and mobile performance validation required. No textures beyond material colors; original editable geometry provided.
+Source scripts build_assets.py and kitchen_base.py require Python numpy, trimesh, vtk to regenerate.

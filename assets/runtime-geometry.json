@@ -1,0 +1,974 @@
+{
+  "truck_cab": {
+    "category": "vehicle",
+    "source": "05_Cozy_Collections/01_Core_Assets/03_Food_Truck.glb",
+    "nodes": [
+      "Cabin_",
+      "Windshield",
+      "Cab_",
+      "Door_handle",
+      "Front_bumper",
+      "Headlight"
+    ],
+    "nativeSize": [
+      2.395,
+      2.085,
+      2.84
+    ],
+    "triangles": 2890,
+    "vertices": 1469
+  },
+  "truck_wheels": {
+    "category": "vehicle",
+    "source": "05_Cozy_Collections/01_Core_Assets/03_Food_Truck.glb",
+    "nodes": [
+      "Wheel",
+      "Hub"
+    ],
+    "nativeSize": [
+      5.79,
+      1.26,
+      3.41
+    ],
+    "triangles": 1920,
+    "vertices": 984
+  },
+  "truck_awning": {
+    "category": "vehicle",
+    "source": "05_Cozy_Collections/01_Core_Assets/03_Food_Truck.glb",
+    "nodes": [
+      "Awning",
+      "Scallop"
+    ],
+    "nativeSize": [
+      4.17,
+      0.305,
+      1.14
+    ],
+    "triangles": 2592,
+    "vertices": 1328
+  },
+  "truck_sign": {
+    "category": "vehicle",
+    "source": "05_Cozy_Collections/01_Core_Assets/03_Food_Truck.glb",
+    "nodes": [
+      "Sign",
+      "Toast_"
+    ],
+    "nativeSize": [
+      2.74,
+      0.64,
+      0.2575
+    ],
+    "triangles": 2594,
+    "vertices": 1307
+  },
+  "truck_roof": {
+    "category": "vehicle",
+    "source": "05_Cozy_Collections/01_Core_Assets/03_Food_Truck.glb",
+    "nodes": [
+      "Roof"
+    ],
+    "nativeSize": [
+      4.3,
+      0.3,
+      2.85
+    ],
+    "triangles": 1152,
+    "vertices": 578
+  },
+  "truck_wall": {
+    "category": "vehicle",
+    "source": "05_Cozy_Collections/01_Core_Assets/03_Food_Truck.glb",
+    "nodes": [
+      "BackWall"
+    ],
+    "nativeSize": [
+      4.08,
+      1.96,
+      0.17
+    ],
+    "triangles": 1152,
+    "vertices": 578
+  },
+  "cafe_awning": {
+    "category": "building",
+    "source": "05_Cozy_Collections/01_Core_Assets/06_Cafe_Exterior.glb",
+    "nodes": [
+      "Facade_Awning",
+      "Facade_Scallop"
+    ],
+    "nativeSize": [
+      6.01,
+      0.325,
+      0.865
+    ],
+    "triangles": 2580,
+    "vertices": 1330
+  },
+  "cafe_roof": {
+    "category": "building",
+    "source": "05_Cozy_Collections/01_Core_Assets/06_Cafe_Exterior.glb",
+    "nodes": [
+      "Facade_Roof"
+    ],
+    "nativeSize": [
+      6.7,
+      0.59,
+      4.05
+    ],
+    "triangles": 2304,
+    "vertices": 1156
+  },
+  "cafe_window": {
+    "category": "building",
+    "source": "05_Cozy_Collections/01_Core_Assets/06_Cafe_Exterior.glb",
+    "nodes": [
+      "Facade_WindowFrame-1.85",
+      "Facade_Glass-1.85",
+      "Facade_Mullion-1.85",
+      "Facade_WindowSill-1.85"
+    ],
+    "nativeSize": [
+      1.87,
+      1.62,
+      0.39
+    ],
+    "triangles": 2600,
+    "vertices": 1308
+  },
+  "cafe_sign": {
+    "category": "building",
+    "source": "05_Cozy_Collections/01_Core_Assets/06_Cafe_Exterior.glb",
+    "nodes": [
+      "Facade_Sign",
+      "Facade_Toast"
+    ],
+    "nativeSize": [
+      2.8,
+      0.72,
+      0.3
+    ],
+    "triangles": 2594,
+    "vertices": 1307
+  },
+  "cafe_counter": {
+    "category": "furniture",
+    "source": "05_Cozy_Collections/01_Core_Assets/04_Cafe.glb",
+    "nodes": [
+      "Counter_Base",
+      "Counter_Top",
+      "Counter_Flute"
+    ],
+    "nativeSize": [
+      4.58,
+      1.275,
+      0.99
+    ],
+    "triangles": 2606,
+    "vertices": 1321
+  },
+  "prep_cabinet": {
+    "category": "kitchen",
+    "source": "02_Kitchen_and_Cafe/16_Assembly_station.glb",
+    "nodes": [
+      "16_Assembly_station__00",
+      "16_Assembly_station__010",
+      "16_Assembly_station__011",
+      "16_Assembly_station__012",
+      "16_Assembly_station__013",
+      "16_Assembly_station__014"
+    ],
+    "nativeSize": [
+      2.37847,
+      1.435,
+      1.36124
+    ],
+    "triangles": 1572,
+    "vertices": 816
+  },
+  "griddle": {
+    "category": "kitchen",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Griddle_",
+      "Control_"
+    ],
+    "nativeSize": [
+      5.65,
+      1.34,
+      3.295
+    ],
+    "triangles": 2438,
+    "vertices": 1273
+  },
+  "board": {
+    "category": "kitchen",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Assembly_Board",
+      "Board_Grain"
+    ],
+    "nativeSize": [
+      3.0,
+      0.245,
+      2.37
+    ],
+    "triangles": 1452,
+    "vertices": 738
+  },
+  "mold": {
+    "category": "tool",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Egg_Mold_0",
+      "Egg_Mold_Handle_0"
+    ],
+    "nativeSize": [
+      1.175,
+      0.2225,
+      0.68
+    ],
+    "triangles": 1472,
+    "vertices": 738
+  },
+  "spatula": {
+    "category": "tool",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Spatula_"
+    ],
+    "nativeSize": [
+      0.66,
+      0.23,
+      1.87
+    ],
+    "triangles": 1444,
+    "vertices": 736
+  },
+  "butter": {
+    "category": "ingredient",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Butter_"
+    ],
+    "nativeSize": [
+      1.12,
+      0.38,
+      0.78
+    ],
+    "triangles": 1448,
+    "vertices": 728
+  },
+  "sauce_bottle": {
+    "category": "tool",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Sauce_"
+    ],
+    "nativeSize": [
+      0.56,
+      1.17,
+      0.569
+    ],
+    "triangles": 1452,
+    "vertices": 738
+  },
+  "egg_pitcher": {
+    "category": "tool",
+    "source": "05_Cozy_Collections/01_Core_Assets/02_Food_Tools.glb",
+    "nodes": [
+      "Mix_"
+    ],
+    "nativeSize": [
+      1.115,
+      0.784,
+      0.78
+    ],
+    "triangles": 784,
+    "vertices": 396
+  },
+  "bread_bin": {
+    "category": "kitchen",
+    "source": "01_Furniture/10_Bread_crate.glb",
+    "nodes": [],
+    "nativeSize": [
+      1.62919,
+      1.094,
+      1.18134
+    ],
+    "triangles": 2084,
+    "vertices": 1116
+  },
+  "ham_tray": {
+    "category": "kitchen",
+    "source": "05_Cozy_Collections/01_Core_Assets/02_Food_Tools.glb",
+    "nodes": [
+      "Ham"
+    ],
+    "nativeSize": [
+      1.12,
+      0.365,
+      0.87
+    ],
+    "triangles": 1448,
+    "vertices": 732
+  },
+  "cheese_tray": {
+    "category": "kitchen",
+    "source": "05_Cozy_Collections/01_Core_Assets/02_Food_Tools.glb",
+    "nodes": [
+      "Cheese"
+    ],
+    "nativeSize": [
+      1.12,
+      0.365,
+      0.87
+    ],
+    "triangles": 1448,
+    "vertices": 732
+  },
+  "wrap_station": {
+    "category": "kitchen",
+    "source": "05_Cozy_Collections/01_Core_Assets/02_Food_Tools.glb",
+    "nodes": [
+      "Takeaway_"
+    ],
+    "nativeSize": [
+      1.12,
+      0.515,
+      0.89
+    ],
+    "triangles": 1448,
+    "vertices": 728
+  },
+  "fridge": {
+    "category": "kitchen",
+    "source": "02_Kitchen_and_Cafe/11_Retro_fridge.glb",
+    "nodes": [],
+    "nativeSize": [
+      1.37695,
+      2.7,
+      1.33847
+    ],
+    "triangles": 1570,
+    "vertices": 837
+  },
+  "bread_shelf": {
+    "category": "furniture",
+    "source": "01_Furniture/06_Bread_wall_shelf.glb",
+    "nodes": [],
+    "nativeSize": [
+      2.33878,
+      1.94898,
+      0.66898
+    ],
+    "triangles": 3620,
+    "vertices": 1900
+  },
+  "table": {
+    "category": "furniture",
+    "source": "05_Cozy_Collections/01_Core_Assets/05_Furniture_Devices.glb",
+    "nodes": [
+      "Table_"
+    ],
+    "nativeSize": [
+      1.65,
+      1.325,
+      1.24
+    ],
+    "triangles": 2600,
+    "vertices": 1310
+  },
+  "chair": {
+    "category": "furniture",
+    "source": "05_Cozy_Collections/01_Core_Assets/05_Furniture_Devices.glb",
+    "nodes": [
+      "Seat_A_"
+    ],
+    "nativeSize": [
+      0.9,
+      1.46,
+      0.86
+    ],
+    "triangles": 2592,
+    "vertices": 1308
+  },
+  "bin": {
+    "category": "furniture",
+    "source": "05_Cozy_Collections/01_Core_Assets/05_Furniture_Devices.glb",
+    "nodes": [
+      "Trash_"
+    ],
+    "nativeSize": [
+      0.78,
+      0.936,
+      0.73
+    ],
+    "triangles": 2598,
+    "vertices": 1305
+  },
+  "plant": {
+    "category": "furniture",
+    "source": "05_Cozy_Collections/01_Core_Assets/05_Furniture_Devices.glb",
+    "nodes": [
+      "Tall_Plant_"
+    ],
+    "nativeSize": [
+      1.01946,
+      1.4025,
+      0.858
+    ],
+    "triangles": 2598,
+    "vertices": 1319
+  },
+  "lamp": {
+    "category": "theme",
+    "source": "05_Cozy_Collections/02_Theme_Collections/individual/04_Garden_Patio/StreetLamp.glb",
+    "nodes": [],
+    "nativeSize": [
+      0.66,
+      2.345,
+      0.66
+    ],
+    "triangles": 1572,
+    "vertices": 802
+  },
+  "cashier": {
+    "category": "furniture",
+    "source": "01_Furniture/01_Cashier_counter.glb",
+    "nodes": [],
+    "nativeSize": [
+      2.86837,
+      2.19764,
+      1.24281
+    ],
+    "triangles": 3920,
+    "vertices": 2074
+  },
+  "display_case": {
+    "category": "furniture",
+    "source": "01_Furniture/05_Bakery_display.glb",
+    "nodes": [],
+    "nativeSize": [
+      2.27878,
+      2.4232,
+      1.10939
+    ],
+    "triangles": 5464,
+    "vertices": 2856
+  },
+  "pickup": {
+    "category": "furniture",
+    "source": "02_Kitchen_and_Cafe/19_Pickup_counter.glb",
+    "nodes": [
+      "19_Pickup_counter__00",
+      "19_Pickup_counter__01",
+      "19_Pickup_counter__02"
+    ],
+    "nativeSize": [
+      2.62847,
+      1.435,
+      1.38286
+    ],
+    "triangles": 2744,
+    "vertices": 1432
+  },
+  "kiosk": {
+    "category": "furniture",
+    "source": "05_Cozy_Collections/01_Core_Assets/05_Furniture_Devices.glb",
+    "nodes": [
+      "Kiosk_"
+    ],
+    "nativeSize": [
+      1.03,
+      2.5,
+      0.72
+    ],
+    "triangles": 2590,
+    "vertices": 1309
+  },
+  "tablet": {
+    "category": "furniture",
+    "source": "05_Cozy_Collections/01_Core_Assets/05_Furniture_Devices.glb",
+    "nodes": [
+      "Tablet_"
+    ],
+    "nativeSize": [
+      1.08,
+      1.15,
+      0.7
+    ],
+    "triangles": 2592,
+    "vertices": 1308
+  },
+  "bread_raw_down": {
+    "category": "ingredient",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Bread_Raw_"
+    ],
+    "nativeSize": [
+      0.85393,
+      0.297,
+      0.84954
+    ],
+    "triangles": 385,
+    "vertices": 248
+  },
+  "bread_raw_up": {
+    "category": "ingredient",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Bread_Raw_"
+    ],
+    "nativeSize": [
+      0.85393,
+      0.297,
+      0.84954
+    ],
+    "triangles": 1125,
+    "vertices": 640
+  },
+  "bread_golden_down": {
+    "category": "ingredient",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Bread_Golden_"
+    ],
+    "nativeSize": [
+      0.85393,
+      0.297,
+      0.84954
+    ],
+    "triangles": 385,
+    "vertices": 248
+  },
+  "bread_golden_up": {
+    "category": "ingredient",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Bread_Golden_"
+    ],
+    "nativeSize": [
+      0.85393,
+      0.297,
+      0.84954
+    ],
+    "triangles": 1125,
+    "vertices": 640
+  },
+  "bread_burnt_down": {
+    "category": "ingredient",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Bread_Burnt_"
+    ],
+    "nativeSize": [
+      0.85393,
+      0.297,
+      0.84954
+    ],
+    "triangles": 385,
+    "vertices": 248
+  },
+  "bread_burnt_up": {
+    "category": "ingredient",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Bread_Burnt_"
+    ],
+    "nativeSize": [
+      0.85393,
+      0.297,
+      0.84954
+    ],
+    "triangles": 1125,
+    "vertices": 640
+  },
+  "egg_down": {
+    "category": "ingredient",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Corn_Egg",
+      "Egg_Corn_"
+    ],
+    "nativeSize": [
+      0.77,
+      0.1475,
+      0.54
+    ],
+    "triangles": 137,
+    "vertices": 125
+  },
+  "egg_up": {
+    "category": "ingredient",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Corn_Egg",
+      "Egg_Corn_"
+    ],
+    "nativeSize": [
+      0.77,
+      0.1475,
+      0.54
+    ],
+    "triangles": 1367,
+    "vertices": 776
+  },
+  "ham_down": {
+    "category": "ingredient",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Ham_Slice"
+    ],
+    "nativeSize": [
+      0.76,
+      0.055,
+      0.72
+    ],
+    "triangles": 672,
+    "vertices": 481
+  },
+  "ham_up": {
+    "category": "ingredient",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Ham_Slice"
+    ],
+    "nativeSize": [
+      0.76,
+      0.055,
+      0.72
+    ],
+    "triangles": 672,
+    "vertices": 481
+  },
+  "bacon_down": {
+    "category": "ingredient",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Bacon_"
+    ],
+    "nativeSize": [
+      0.9,
+      0.15601,
+      0.40505
+    ],
+    "triangles": 746,
+    "vertices": 958
+  },
+  "bacon_up": {
+    "category": "ingredient",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Bacon_"
+    ],
+    "nativeSize": [
+      0.9,
+      0.15601,
+      0.40505
+    ],
+    "triangles": 1450,
+    "vertices": 1358
+  },
+  "cheese": {
+    "category": "ingredient",
+    "source": "05_Cozy_Collections/01_Core_Assets/01_Kitchen.glb",
+    "nodes": [
+      "Cheese_Slice"
+    ],
+    "nativeSize": [
+      0.75,
+      0.035,
+      0.74
+    ],
+    "triangles": 1152,
+    "vertices": 578
+  },
+  "lettuce": {
+    "category": "ingredient",
+    "source": "02_Kitchen_and_Cafe/Ingredients/Lettuce.glb",
+    "nodes": [],
+    "nativeSize": [
+      0.72618,
+      0.08136,
+      0.73447
+    ],
+    "triangles": 1440,
+    "vertices": 740
+  },
+  "tomato": {
+    "category": "ingredient",
+    "source": "02_Kitchen_and_Cafe/Ingredients/Tomato.glb",
+    "nodes": [],
+    "nativeSize": [
+      0.5664,
+      0.11092,
+      0.5664
+    ],
+    "triangles": 1440,
+    "vertices": 736
+  },
+  "sandwich": {
+    "category": "ingredient",
+    "source": "05_Cozy_Collections/01_Core_Assets/02_Food_Tools.glb",
+    "nodes": [
+      "Sandwich_bottom",
+      "Sandwich_top",
+      "Sandwich_egg",
+      "Sandwich_ham",
+      "Sandwich_cheese"
+    ],
+    "nativeSize": [
+      0.98496,
+      0.757,
+      0.88988
+    ],
+    "triangles": 1442,
+    "vertices": 735
+  },
+  "bori_body": {
+    "category": "character",
+    "source": "05_Cozy_Collections/01_Core_Assets/07_Staff_Mascots.glb",
+    "nodes": [
+      "Bori_body",
+      "Bori_head",
+      "Bori_ear",
+      "Bori_eye",
+      "Bori_cheek",
+      "Bori_muzzle",
+      "Bori_nose",
+      "Bori_apron",
+      "Bori_pocket",
+      "Bori_strap",
+      "Bori_tail",
+      "Bori_hat"
+    ],
+    "nativeSize": [
+      1.34,
+      1.95,
+      1.027
+    ],
+    "triangles": 1444,
+    "vertices": 772
+  },
+  "bori_left_arm": {
+    "category": "character",
+    "source": "05_Cozy_Collections/01_Core_Assets/07_Staff_Mascots.glb",
+    "nodes": [
+      "Bori_arm-1"
+    ],
+    "nativeSize": [
+      0.32,
+      0.6,
+      0.34
+    ],
+    "triangles": 320,
+    "vertices": 162
+  },
+  "bori_right_arm": {
+    "category": "character",
+    "source": "05_Cozy_Collections/01_Core_Assets/07_Staff_Mascots.glb",
+    "nodes": [
+      "Bori_arm1"
+    ],
+    "nativeSize": [
+      0.32,
+      0.6,
+      0.34
+    ],
+    "triangles": 320,
+    "vertices": 162
+  },
+  "bori_left_foot": {
+    "category": "character",
+    "source": "05_Cozy_Collections/01_Core_Assets/07_Staff_Mascots.glb",
+    "nodes": [
+      "Bori_foot-1"
+    ],
+    "nativeSize": [
+      0.44,
+      0.36,
+      0.48
+    ],
+    "triangles": 320,
+    "vertices": 162
+  },
+  "bori_right_foot": {
+    "category": "character",
+    "source": "05_Cozy_Collections/01_Core_Assets/07_Staff_Mascots.glb",
+    "nodes": [
+      "Bori_foot1"
+    ],
+    "nativeSize": [
+      0.44,
+      0.36,
+      0.48
+    ],
+    "triangles": 320,
+    "vertices": 162
+  },
+  "momo_body": {
+    "category": "character",
+    "source": "05_Cozy_Collections/01_Core_Assets/07_Staff_Mascots.glb",
+    "nodes": [
+      "Momo_body",
+      "Momo_head",
+      "Momo_ear",
+      "Momo_eye",
+      "Momo_cheek",
+      "Momo_muzzle",
+      "Momo_nose",
+      "Momo_apron",
+      "Momo_pocket",
+      "Momo_strap",
+      "Momo_tail",
+      "Momo_hat"
+    ],
+    "nativeSize": [
+      1.14,
+      2.16,
+      1.027
+    ],
+    "triangles": 1436,
+    "vertices": 766
+  },
+  "momo_left_arm": {
+    "category": "character",
+    "source": "05_Cozy_Collections/01_Core_Assets/07_Staff_Mascots.glb",
+    "nodes": [
+      "Momo_arm-1"
+    ],
+    "nativeSize": [
+      0.32,
+      0.6,
+      0.34
+    ],
+    "triangles": 320,
+    "vertices": 162
+  },
+  "momo_right_arm": {
+    "category": "character",
+    "source": "05_Cozy_Collections/01_Core_Assets/07_Staff_Mascots.glb",
+    "nodes": [
+      "Momo_arm1"
+    ],
+    "nativeSize": [
+      0.32,
+      0.6,
+      0.34
+    ],
+    "triangles": 320,
+    "vertices": 162
+  },
+  "momo_left_foot": {
+    "category": "character",
+    "source": "05_Cozy_Collections/01_Core_Assets/07_Staff_Mascots.glb",
+    "nodes": [
+      "Momo_foot-1"
+    ],
+    "nativeSize": [
+      0.44,
+      0.36,
+      0.48
+    ],
+    "triangles": 320,
+    "vertices": 162
+  },
+  "momo_right_foot": {
+    "category": "character",
+    "source": "05_Cozy_Collections/01_Core_Assets/07_Staff_Mascots.glb",
+    "nodes": [
+      "Momo_foot1"
+    ],
+    "nativeSize": [
+      0.44,
+      0.36,
+      0.48
+    ],
+    "triangles": 320,
+    "vertices": 162
+  },
+  "dodo_body": {
+    "category": "character",
+    "source": "05_Cozy_Collections/01_Core_Assets/07_Staff_Mascots.glb",
+    "nodes": [
+      "Dodo_body",
+      "Dodo_head",
+      "Dodo_ear",
+      "Dodo_eye",
+      "Dodo_cheek",
+      "Dodo_muzzle",
+      "Dodo_nose",
+      "Dodo_apron",
+      "Dodo_pocket",
+      "Dodo_strap",
+      "Dodo_tail",
+      "Dodo_hat"
+    ],
+    "nativeSize": [
+      1.34,
+      1.95,
+      1.027
+    ],
+    "triangles": 1444,
+    "vertices": 772
+  },
+  "dodo_left_arm": {
+    "category": "character",
+    "source": "05_Cozy_Collections/01_Core_Assets/07_Staff_Mascots.glb",
+    "nodes": [
+      "Dodo_arm-1"
+    ],
+    "nativeSize": [
+      0.32,
+      0.6,
+      0.34
+    ],
+    "triangles": 320,
+    "vertices": 162
+  },
+  "dodo_right_arm": {
+    "category": "character",
+    "source": "05_Cozy_Collections/01_Core_Assets/07_Staff_Mascots.glb",
+    "nodes": [
+      "Dodo_arm1"
+    ],
+    "nativeSize": [
+      0.32,
+      0.6,
+      0.34
+    ],
+    "triangles": 320,
+    "vertices": 162
+  },
+  "dodo_left_foot": {
+    "category": "character",
+    "source": "05_Cozy_Collections/01_Core_Assets/07_Staff_Mascots.glb",
+    "nodes": [
+      "Dodo_foot-1"
+    ],
+    "nativeSize": [
+      0.44,
+      0.36,
+      0.48
+    ],
+    "triangles": 320,
+    "vertices": 162
+  },
+  "dodo_right_foot": {
+    "category": "character",
+    "source": "05_Cozy_Collections/01_Core_Assets/07_Staff_Mascots.glb",
+    "nodes": [
+      "Dodo_foot1"
+    ],
+    "nativeSize": [
+      0.44,
+      0.36,
+      0.48
+    ],
+    "triangles": 320,
+    "vertices": 162
+  }
+}

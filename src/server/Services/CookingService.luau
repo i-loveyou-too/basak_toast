@@ -178,7 +178,7 @@ local function setVisible(model: Instance?, visible: boolean)
 		if not p:GetAttribute("AlwaysHidden") then
 			p.Transparency = visible and (p:GetAttribute("BaseAlpha") or 0) or 1
 		end
-		p.CanQuery = visible
+		p.CanQuery = visible and not p:GetAttribute("AlwaysHidden")
 	end)
 end
 
@@ -205,6 +205,8 @@ function CookingService:applyEquipment(truckId: string, owned)
 	local expanded = slots > Equipment.Items.Griddle.starter
 	if expanded ~= (ts.expandedGriddle == true) then
 		ts.expandedGriddle = expanded
+		local skin = refs.griddleSkin
+		skin.Size = Vector3.new(expanded and 7.04 or 6.4, skin.Size.Y, skin.Size.Z)
 		for i, part in refs.griddleParts do
 			local width = expanded and (i == 2 and 6.94 or 7.04) or (i == 2 and 6.2 or 6.4)
 			part.Size = Vector3.new(width, part.Size.Y, part.Size.Z)
@@ -319,13 +321,17 @@ function CookingService:applyVisual(item)
 		else
 			Shapes.setColor(up, Doneness.color(kind, cook[upSide], pUp))
 			Shapes.forEachPart(up, function(p)
-				p.Transparency = 0
-				p.Reflectance = 0
+				if not p:GetAttribute("AlwaysHidden") then
+					p.Transparency = 0
+					p.Reflectance = 0
+				end
 			end)
 		end
 	end
-	model:SetAttribute("DownState", Doneness.state(cook[downSide], pDown))
-	model:SetAttribute("UpState", Doneness.state(cook[upSide], pUp))
+	local downState, upState = Doneness.state(cook[downSide], pDown), Doneness.state(cook[upSide], pUp)
+	if kind == "Bread" then ItemVisuals.setBreadStage(model, downState, upState) end
+	model:SetAttribute("DownState", downState)
+	model:SetAttribute("UpState", upState)
 	model:SetAttribute("Flipped", cook.flips > 0)
 	model:SetAttribute("InMold", item.inMold == true)
 	model:SetAttribute("Set", kind ~= "Egg" or cook.a >= Cooking.EggSetTime or cook.flips > 0)

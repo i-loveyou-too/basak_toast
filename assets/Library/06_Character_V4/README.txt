@@ -1,0 +1,1 @@
+Basak Toast Girl V4. Import GLB in Blender: File > Import > glTF 2.0. Open_in_Blender.py optionally creates a .blend and studio setup. V4 integrates blouse and sleeves into one surface, adjusts arm proportions, and uses matte skin. PNGs are VTK renders of actual mesh, not Blender renders. Unrigged, high-poly draft.

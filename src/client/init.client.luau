@@ -2,6 +2,7 @@
 -- BASAK TOAST 클라이언트 진입점: UI, 입력, 카메라, 시각/청각 효과만 담당한다.
 
 local Controllers = script.Controllers
+require(Controllers.AssetMeshController).init()
 
 local HUD = require(script.UI.HUD)
 local CameraController = require(Controllers.CameraController)

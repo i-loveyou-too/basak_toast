@@ -4,6 +4,7 @@
 -- 굽는 재료는 "Down"(철판에 닿는 면) / "Up"(위를 보는 면) 그룹을 가지며 각각 굽기 색상을 받는다.
 
 local Shapes = require(script.Parent.Shapes)
+local Skin = require(script.Parent.AssetSkin)
 local Palette = require(script.Parent.Parent.Config.Palette)
 local Cooking = require(script.Parent.Parent.Config.Cooking)
 
@@ -261,10 +262,56 @@ builders.EggPitcher = function()
 	return model
 end
 
+local foodSizes = {
+	Bread = { "bread_raw", 1.5, 1.5 },
+	Egg = { "egg", 1.36, 1.36 },
+	Ham = { "ham", 1.42, 1.42 },
+	Bacon = { "bacon", 1.55, 0.94 },
+	Cheese = { "cheese", 1.45, 1.45 },
+}
+
+local tools = {
+	Butter = { "butter", Vector3.new(0.75, 0.31, 0.6) },
+	EggMold = { "mold", Vector3.new(2.05, 0.36, 1.58) },
+	EggPitcher = { "egg_pitcher", Vector3.new(1.14, 1.04, 1.45) },
+}
+
 function ItemVisuals.build(kind: string): Model
 	local fn = builders[kind]
 	assert(fn, "ItemVisuals: unknown kind " .. tostring(kind))
-	return fn()
+	local model = fn()
+	local food = foodSizes[kind]
+	local tool = tools[kind]
+	if food then
+		local size = Vector3.new(food[2], Cooking.LayerHeight[kind], food[3])
+		if ItemVisuals.isTwoSided(kind) then
+			for _, face in { "Down", "Up" } do
+				local side = model[face]
+				local suffix = string.lower(face)
+				local original = side:GetChildren()
+				Skin.attach(side, food[1] .. "_" .. suffix, CFrame.identity, size, original, {
+					name = "IngredientSkin",
+					states = kind == "Bread" and suffix or nil,
+					matchAlpha = kind == "Egg",
+					matchTint = kind ~= "Bread",
+				})
+			end
+		else
+			Skin.attach(model, food[1], CFrame.identity, size, { model.Slice })
+		end
+	elseif tool then
+		local cf = kind == "EggMold" and CFrame.new(0.235, 0, 0) * CFrame.Angles(0, math.pi, 0) or CFrame.identity
+		Skin.attach(model, tool[1], cf, tool[2], model:GetChildren())
+	end
+	return model
+end
+
+function ItemVisuals.setBreadStage(model, down, up)
+	for _, side in { "Down", "Up" } do
+		local group = model:FindFirstChild(side)
+		local skin = group and group:FindFirstChild("IngredientSkin")
+		if skin then skin:SetAttribute("Stage", side == "Down" and down or up) end
+	end
 end
 
 function ItemVisuals.isTwoSided(kind: string): boolean

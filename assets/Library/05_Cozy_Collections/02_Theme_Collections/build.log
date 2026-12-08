@@ -1,0 +1,9 @@
+01_Strawberry_Cafe {'objects': 99, 'triangles': 50624, 'bounds': [[-2.79, -1.5299999999999998, 0.0], [3.498, 1.7349999999999999, 2.2318000000000002]]}
+2026-12-08 15:20:13.741 (   0.659s) [    7F8A32D0C780]vtkXOpenGLRenderWindow.:1460  WARN| bad X server connection. DISPLAY=:0
+individual 01_Strawberry_Cafe 8 []
+02_Woodland_Cafe {'objects': 61, 'triangles': 42080, 'bounds': [[-2.84, -1.4, 0.0], [3.17, 1.77, 2.15]]}
+individual 02_Woodland_Cafe 7 []
+03_Butter_Bakery {'objects': 70, 'triangles': 66368, 'bounds': [[-2.84, -1.3699999999999999, 0.0], [3.6231999999999998, 1.7349999999999999, 1.525]]}
+individual 03_Butter_Bakery 7 []
+04_Garden_Patio {'objects': 88, 'triangles': 42456, 'bounds': [[-2.71, -1.92, 0.0], [3.31, 1.6, 2.79]]}
+individual 04_Garden_Patio 7 []

@@ -42,7 +42,16 @@ local function display(parent, cf, model)
 	end
 end
 
+local function preferCosmetic(model, slot, id)
+	for _, part in model:GetDescendants() do
+		if part:GetAttribute("CosmeticSlot") == slot then
+			part:SetAttribute("UseOriginal", id ~= nil)
+		end
+	end
+end
+
 function Visual.truck(model, origin, id)
+	preferCosmetic(model, "Truck", id)
 	local shell = asset(id, "World")
 	display(model, origin, shell)
 	local color = id and Catalog.items[id].color
@@ -70,6 +79,7 @@ function Visual.apron(character, id)
 end
 
 function Visual.uniform(model, id)
+	preferCosmetic(model, "Uniform", id)
 	local body = model:FindFirstChild("Body")
 	if not body or not body:IsA("BasePart") then return end
 	tint(body, id and Catalog.items[id].color)
@@ -77,6 +87,7 @@ function Visual.uniform(model, id)
 end
 
 function Visual.furniture(model, theme, id)
+	preferCosmetic(model, "Furniture", id)
 	local color = id and Catalog.items[id].color
 	display(model, theme.cf, asset(id, theme.kind))
 	for _, part in theme.parts do

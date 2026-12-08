@@ -5,12 +5,23 @@ local ChannelVisual = require(script.Parent.ChannelVisual)
 local Shop = require(Shared.Config.Shop)
 local Palette = require(Shared.Config.Palette)
 local Shapes = require(Shared.Visuals.Shapes)
+local Skin = require(Shared.Visuals.AssetSkin)
 local TruckBuilder = require(script.Parent.TruckBuilder)
 
 local Appearance = require(Shared.Visuals.CosmeticVisuals)
 
 local Builder = {}
 local FLOOR = 1.4
+local FURNITURE_SKINS = {
+	Table = { "table", Vector3.new(2.65, 2.69, 2.65) },
+	Chair = { "chair", Vector3.new(1.80, 2.48, 1.65) },
+	Bin = { "bin", Vector3.new(1.83, 2.38, 1.83) },
+	Light = { "lamp", Vector3.new(1.8, 4.5, 1.8) },
+	Plant = { "plant", Vector3.new(2, 2.7, 2) },
+	Counter = { "cashier", Vector3.new(5.65, 4.16, 2.55), 1.5 },
+	Pickup = { "pickup", Vector3.new(5.65, 2.72, 2.55), 1.5 },
+	Return = { "pickup", Vector3.new(5.65, 2.72, 2.55), 1.5 },
+}
 
 local function folder(parent, name)
 	local result = Instance.new("Folder")
@@ -102,6 +113,21 @@ function Builder.resize(refs, level)
 		part("Awning", 1.5, 0.2, 2.1, (i - 3.5) * 1.5, 8.05, front + 0.8,
 			i % 2 == 0 and Palette.CreamLight or Palette.ButterYellow)
 	end
+	-- Fit only the facade pieces with matching openings. The supplied solid
+	-- display facade would seal the playable doorway and dining room.
+	local windows = Skin.named(parent, { "StorefrontBase", "StorefrontGlass" })
+	for i, x in { -6.4, 6.4 } do
+		Skin.attach(parent, "cafe_window", L(x, FLOOR, front + 0.06), Vector3.new(8.6, 6.5, 0.52),
+			{ windows[(i - 1) * 2 + 1], windows[(i - 1) * 2 + 2] })
+	end
+	Skin.attach(parent, "cafe_awning", L(0, 7.85, front + 0.82), Vector3.new(9.2, 0.52, 2.08),
+		Skin.named(parent, { "Awning" }))
+	Skin.attach(parent, "cafe_roof", L(0, 10.16, mid), Vector3.new(22.1, 0.80, depth + 0.8),
+		Skin.named(parent, { "Roof" }))
+	Skin.attach(parent, "cafe_sign", L(0, 8.27, front + 0.21), Vector3.new(9.3, 1.7, 0.35), {})
+	Skin.attach(parent, "cafe_counter", L(1.325, FLOOR, 4.6) * CFrame.Angles(0, math.pi, 0),
+		Vector3.new(18.15, 2.55, 0.56), Skin.named(parent, { "ServiceCounter" }))
+
 	for i = 1, 3 do
 		local x = i + 3
 		refs.queue[i] = Builder.cell(refs, x, 1)
@@ -179,6 +205,12 @@ function Builder.renderFurniture(refs, furniture, clean)
 			local sign = Shapes.part({ size = Vector3.new(3.5, 0.65, 0.08), cf = cf * CFrame.new(1.5, 1.8, -1.13),
 				color = Palette.CreamLight, collide = false, parent = model })
 			Shapes.label(sign, Enum.NormalId.Front, string.upper(item.kind), Palette.BrownDeep, { ppu = 40 })
+		end
+		local visual = FURNITURE_SKINS[item.kind]
+		if visual then
+			local orientation = visual[3] and math.pi or 0
+			Skin.attach(model, visual[1], cf * CFrame.new(visual[3] or 0, 0, 0) * CFrame.Angles(0, orientation, 0),
+				visual[2], model:GetChildren(), { cosmeticSlot = "Furniture" })
 		end
 		refs.furnitureModels[id] = refs.furnitureModels[id] or { model = model }
 		if not Channels.Devices[item.kind] then

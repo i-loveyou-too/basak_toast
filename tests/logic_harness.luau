@@ -345,7 +345,7 @@ do
 	local ts = {
 		slots = {}, molds = 1, moldCapacity = 2, butter = 0,
 		refs = {
-			griddleParts = { part(), part(), part() }, trayParts = { part(), part() },
+			griddleSkin = part(), griddleParts = { part(), part(), part() }, trayParts = { part(), part() },
 			stations = { MoldRack = stand, PitcherHome = stand }, extraBoards = { part(), part() },
 		},
 	}
@@ -361,7 +361,7 @@ do
 	CookingService:handle(buyer, ts, ts.refs.extraBoards[1], "Board")
 	check("locked assembly board refuses input", selectedBoard == nil)
 	CookingService:applyEquipment("Park", restored.unlocks.equipment)
-	check("wide plate grows and exposes cooking slots", ts.refs.griddleParts[2].Size.X > 6.2
+	check("wide plate grows and exposes cooking slots", ts.refs.griddleParts[2].Size.X > 6.2 and ts.refs.griddleSkin.Size.X == 7.04
 		and ts.slots[7].part.CanQuery and ts.slots[8].part.CanQuery)
 	check("rack adds an available mold while one is in use", ts.molds == 2 and ts.moldCapacity == 3)
 	CookingService:handle(buyer, ts, ts.refs.extraBoards[1], "Board")

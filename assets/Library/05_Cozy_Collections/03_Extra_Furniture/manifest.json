@@ -1,0 +1,195 @@
+{
+  "collections": 3,
+  "individual_assets": 18,
+  "models": {
+    "08_Strawberry_Collection.glb": {
+      "objects": 129,
+      "triangles": 60992,
+      "size_xyz": [
+        6.050000190734863,
+        2.224400043487549,
+        3.509999990463257
+      ]
+    },
+    "09_Forest_Collection.glb": {
+      "objects": 65,
+      "triangles": 44112,
+      "size_xyz": [
+        6.1600000858306885,
+        2.0425000190734863,
+        3.6299999952316284
+      ]
+    },
+    "10_Cafe_Accessories.glb": {
+      "objects": 71,
+      "triangles": 41840,
+      "size_xyz": [
+        5.9049999713897705,
+        1.5304999714135192,
+        2.8550000190734863
+      ]
+    },
+    "individual/Cafe_Menu_Board.glb": {
+      "objects": 10,
+      "triangles": 9024,
+      "size_xyz": [
+        1.2599999904632568,
+        1.519999971613288,
+        0.2670000195503236
+      ]
+    },
+    "individual/Cash_Register.glb": {
+      "objects": 6,
+      "triangles": 6912,
+      "size_xyz": [
+        0.9799999967217445,
+        0.6500000264495611,
+        0.6500000357627869
+      ]
+    },
+    "individual/Counter_Plant.glb": {
+      "objects": 10,
+      "triangles": 2720,
+      "size_xyz": [
+        0.6487489938735962,
+        0.8924999833106995,
+        0.5460000038146973
+      ]
+    },
+    "individual/Espresso_Machine.glb": {
+      "objects": 11,
+      "triangles": 6320,
+      "size_xyz": [
+        1.5699999332427979,
+        1.315000008791685,
+        1.3349999785423279
+      ]
+    },
+    "individual/Forest_Bench.glb": {
+      "objects": 10,
+      "triangles": 10688,
+      "size_xyz": [
+        2.0,
+        1.4049999713897705,
+        0.8949999809265137
+      ]
+    },
+    "individual/Forest_Bookshelf.glb": {
+      "objects": 27,
+      "triangles": 15488,
+      "size_xyz": [
+        1.440000057220459,
+        2.0075000189244747,
+        0.6799999475479127
+      ]
+    },
+    "individual/Forest_Mushroom_Decor.glb": {
+      "objects": 8,
+      "triangles": 2400,
+      "size_xyz": [
+        0.9200000762939453,
+        0.8000000119209291,
+        0.9199999570846558
+      ]
+    },
+    "individual/Forest_Mushroom_Lamp.glb": {
+      "objects": 10,
+      "triangles": 2720,
+      "size_xyz": [
+        0.9800000041723251,
+        2.0199999809265137,
+        0.9799999594688414
+      ]
+    },
+    "individual/Forest_Stool.glb": {
+      "objects": 3,
+      "triangles": 800,
+      "size_xyz": [
+        1.040000081062317,
+        0.8000000026077032,
+        0.9599999934434891
+      ]
+    },
+    "individual/Forest_Table.glb": {
+      "objects": 7,
+      "triangles": 12016,
+      "size_xyz": [
+        1.5800000429153442,
+        1.312000036239624,
+        1.5800000131130219
+      ]
+    },
+    "individual/Latte_Cup.glb": {
+      "objects": 7,
+      "triangles": 1904,
+      "size_xyz": [
+        0.6649999618530273,
+        0.35549998929491267,
+        0.6200000047683716
+      ]
+    },
+    "individual/Pastry_Display.glb": {
+      "objects": 20,
+      "triangles": 13056,
+      "size_xyz": [
+        1.7599999904632568,
+        1.2499999720603228,
+        0.959999978542328
+      ]
+    },
+    "individual/Pink_Latte_Cup.glb": {
+      "objects": 7,
+      "triangles": 1904,
+      "size_xyz": [
+        0.6649999618530273,
+        0.35549998929491267,
+        0.6200000047683716
+      ]
+    },
+    "individual/Strawberry_Chair.glb": {
+      "objects": 14,
+      "triangles": 9472,
+      "size_xyz": [
+        0.9599999189376831,
+        1.7100000381469727,
+        0.8749999701976776
+      ]
+    },
+    "individual/Strawberry_Lamp.glb": {
+      "objects": 31,
+      "triangles": 10400,
+      "size_xyz": [
+        0.9800001382827759,
+        2.224400043487549,
+        0.9799999594688417
+      ]
+    },
+    "individual/Strawberry_Rug.glb": {
+      "objects": 13,
+      "triangles": 4160,
+      "size_xyz": [
+        1.839999958872795,
+        0.10899999737739566,
+        1.610000029206276
+      ]
+    },
+    "individual/Strawberry_Sofa.glb": {
+      "objects": 37,
+      "triangles": 20288,
+      "size_xyz": [
+        2.369999945163727,
+        1.475000023841858,
+        1.0299999713897705
+      ]
+    },
+    "individual/Strawberry_Table.glb": {
+      "objects": 34,
+      "triangles": 16672,
+      "size_xyz": [
+        1.7200000286102295,
+        1.5995999574661255,
+        1.379999965429306
+      ]
+    }
+  }
+}

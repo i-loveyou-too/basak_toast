@@ -6,6 +6,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Shapes = require(Shared.Visuals.Shapes)
+local Skin = require(Shared.Visuals.AssetSkin)
 local ItemVisuals = require(Shared.Visuals.ItemVisuals)
 local Palette = require(Shared.Config.Palette)
 local Cooking = require(Shared.Config.Cooking)
@@ -45,6 +46,10 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 	local function P(t)
 		t.parent = t.parent or body
 		return Shapes.part(t)
+	end
+
+	local function fit(parent, asset, cf, x, y, z, names, options)
+		return Skin.attach(parent, asset, cf, Vector3.new(x, y, z), Skin.named(parent, names), options)
 	end
 
 	local door
@@ -170,6 +175,18 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 
 	end
 
+	if not storefront then
+		fit(body, "truck_cab", L(11.1, 1.2, 0) * CFrame.Angles(0, math.pi, 0), 4.85, 5.7, 8.45,
+			{ "CabLower", "CabUpper", "Windshield", "SideWindow", "Headlight", "HeadlightRim", "Bumper", "Grille" })
+		fit(body, "truck_wheels", L(2.6, 0, 0), 17.95, 2, 9,
+			{ "Tire", "Hub", "Fender" })
+		fit(body, "truck_roof", L(0, 8.55, 0), 18.6, 0.85, 9.6, { "Roof" })
+		fit(body, "truck_wall", L(0, 1.2, -4.3), 17.6, 7.4, 0.41, { "WallBack", "BandBack", "TrimBack" }, { cosmeticSlot = "Truck" })
+		fit(body, "truck_awning", L(0, 7.22, 5.8), 11.6, 0.96, 2.95, { "Awning", "Scallop", "AwningArm" })
+		fit(body, "truck_sign", L(0.15, 9.25, 0.59), 11.1, 2.42, 0.52,
+			{ "SignFrame", "ToastIcon", "ToastIconEgg", "SignPost" })
+	end
+
 	---------------------------------------------------------------- 롤업 셔터 (영업창 개폐, GDD 6.1)
 	local shutterClosedSize = Vector3.new(12.6, 3.2, 0.12)
 	local shutterOpenSize = Vector3.new(12.6, 0.22, 0.12)
@@ -200,6 +217,13 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 	end
 	Shapes.cylinderY({ name = "Pot", height = 0.5, diameter = 0.6, cf = L(-3.1, 7.23, -3.65), color = Palette.TomatoRed, parent = interior })
 	Shapes.ball({ name = "Plant", size = Vector3.new(0.9, 0.9, 0.9), cf = L(-3.1, 7.75, -3.65), color = Palette.SageGreen, parent = interior })
+	-- 전시용 모델은 기존 재료 선택 대상 및 새 레시피에 포함되지 않는다.
+	if storefront then
+		Skin.attach(interior, "display_case", L(1.0, COUNTER_TOP, -3.72), Vector3.new(2.1, 2.3, 0.9), {})
+		Skin.attach(interior, "sandwich", L(3.0, COUNTER_TOP, -3.72), Vector3.new(1.3, 0.74, 0.86), {})
+		Skin.attach(interior, "lettuce", L(4.1, COUNTER_TOP, -3.72), Vector3.new(0.69, 0.08, 0.64), {})
+		Skin.attach(interior, "tomato", L(4.7, COUNTER_TOP, -3.72), Vector3.new(0.49, 0.09, 0.49), {})
+	end
 	-- 조명
 	local lampPart = Shapes.cylinderY({ name = "CeilingLamp", height = 0.2, diameter = 1.4, cf = L(0, 8.45, 0), color = Palette.CreamLight, collide = false, parent = interior })
 	local light = Instance.new("PointLight")
@@ -225,6 +249,15 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 	exitPrompt.Enabled = false -- 주방 안에 있는 클라이언트만 로컬에서 켠다 (CameraController)
 	exitPrompt.Parent = exitPart
 
+	local cabinetFallback = Skin.named(interior, { "FrontCabinet", "FrontTop", "CabinetLine" })
+	for unit = 1, 4 do
+		local x = cabinetX + (unit - 2.5) * cabinetWidth / 4
+		Skin.attach(interior, "prep_cabinet", L(x, FLOOR_TOP, 2.2) * CFrame.Angles(0, math.pi, 0),
+			Vector3.new(cabinetWidth / 4, COUNTER_TOP - FLOOR_TOP, 3.9), unit == 1 and cabinetFallback or {})
+	end
+	fit(interior, "fridge", L(7.6, FLOOR_TOP, -3.3), 2.0, 5.8, 1.8, { "Fridge", "FridgeDoor", "FridgeHandle" })
+	fit(interior, "bread_shelf", L(-4.4, 6.72, -3.70), 3.65, 1.28, 0.85, { "Shelf", "Jar", "Pot", "Plant" })
+
 	---------------------------------------------------------------- 철판 (3x2 슬롯)
 	local griddle = folder("Griddle", interior)
 	local griddleBody = P({ name = "GriddleBody", size = Vector3.new(6.4, 0.35, 3.4), cf = L(0, COUNTER_TOP + 0.175, 2.3), color = Palette.SteelDark, parent = griddle })
@@ -233,6 +266,8 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 	for i = -1, 1 do
 		Shapes.cylinderZ({ name = "Knob", length = 0.2, diameter = 0.28, cf = L(i * 1.6, COUNTER_TOP + 0.17, 0.55), color = Palette.ButterYellow, parent = griddle })
 	end
+	local griddleSkin = fit(griddle, "griddle", L(0, COUNTER_TOP, 2.3) * CFrame.Angles(0, math.pi, 0),
+		6.4, 0.454, 3.5, { "GriddleBody", "GriddlePlate", "Backsplash", "Knob" })
 	local slots = {}
 	for i = 1, Equipment.Items.Griddle.capacity do
 		-- 7번은 앞줄, 8번은 뒷줄의 확장 슬롯이다.
@@ -276,6 +311,7 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 		extra:SetAttribute("Interact", "Board")
 		extra:SetAttribute("TruckId", id)
 		extra:SetAttribute("BoardIndex", #holdingSlots + i)
+		Skin.attach(interior, "board", L(x, COUNTER_TOP + 0.12, -0.13), extra.Size, { extra })
 		extraBoards[i] = extra
 	end
 
@@ -308,6 +344,7 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 				parent = m,
 			})
 		end
+		Skin.attach(m, "bread_bin", L(-6.7, COUNTER_TOP, 1.2), Vector3.new(1.8, 1.12, 1.5), m:GetChildren())
 	end
 	-- 햄 트레이
 	do
@@ -316,12 +353,14 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 		for i = 0, 3 do
 			Shapes.cylinderY({ name = "Ham", height = 0.06, diameter = 1.0, cf = L(-5.15 + i * 0.07, COUNTER_TOP + 0.14 + i * 0.065, 1.2), color = Cooking.Colors.Ham.raw, parent = m })
 		end
+		Skin.attach(m, "ham_tray", L(-5.05, COUNTER_TOP, 1.2), Vector3.new(1.4, 0.34, 1.3), m:GetChildren())
 	end
 	-- 버터 접시
 	do
 		local m = station("ButterDish")
 		Shapes.cylinderY({ name = "Plate", height = 0.1, diameter = 1.0, cf = L(-3.85, COUNTER_TOP + 0.05, 1.1), color = Palette.CreamLight, parent = m })
 		Shapes.roundedSlab({ name = "Butter", size = Vector3.new(0.65, 0.35, 0.45), radius = 0.1, cf = L(-3.85, COUNTER_TOP + 0.28, 1.1), color = Palette.ButterYellow, parent = m })
+		Skin.attach(m, "butter", L(-3.85, COUNTER_TOP, 1.1), Vector3.new(1.0, 0.47, 1.0), m:GetChildren())
 	end
 	-- 계란 틀 거치대
 	do
@@ -362,12 +401,14 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 	board:SetAttribute("BoardIndex", 0)
 	board:SetAttribute("TruckId", id)
 	stations.Board = board
-	P({ name = "BoardEdge", size = Vector3.new(2.46, 0.1, 2.06), cf = L(4.75, COUNTER_TOP + 0.03, 1.4), color = Palette.WoodDark, collide = false, parent = interior })
+	Skin.attach(stationsFolder, "board", L(4.75, COUNTER_TOP, 1.4), board.Size, { board })
+
 	-- 포장대
 	do
 		local m = station("WrapStation")
 		Shapes.roundedSlab({ name = "PaperStack", size = Vector3.new(2.2, 0.18, 1.2), radius = 0.15, cf = L(4.75, COUNTER_TOP + 0.09, 3.3), color = Palette.MilkCream, parent = m })
 		Shapes.roundedSlab({ name = "PaperBand", size = Vector3.new(2.22, 0.05, 0.4), radius = 0.05, cf = L(4.75, COUNTER_TOP + 0.2, 3.3), color = Palette.ButterYellow, parent = m })
+		Skin.attach(m, "wrap_station", L(4.75, COUNTER_TOP, 3.3), Vector3.new(2.2, 0.48, 1.2), m:GetChildren())
 	end
 	-- 소스통
 	do
@@ -376,6 +417,7 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 		Shapes.ball({ name = "Shoulder", size = Vector3.new(0.55, 0.55, 0.55), cf = L(6.6, COUNTER_TOP + 1.0, 0.95), color = Palette.TomatoRed, parent = m })
 		Shapes.cylinderY({ name = "Cap", height = 0.3, diameter = 0.3, cf = L(6.6, COUNTER_TOP + 1.35, 0.95), color = Palette.CreamLight, parent = m })
 		Shapes.cylinderY({ name = "Nozzle", height = 0.25, diameter = 0.1, cf = L(6.6, COUNTER_TOP + 1.6, 0.95), color = Palette.CreamLight, parent = m })
+		Skin.attach(m, "sauce_bottle", L(6.6, COUNTER_TOP, 0.95), Vector3.new(0.6, 1.72, 0.6), m:GetChildren())
 	end
 	-- 치즈 트레이
 	do
@@ -391,6 +433,7 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 				parent = m,
 			})
 		end
+		Skin.attach(m, "cheese_tray", L(6.75, COUNTER_TOP, 2.3), Vector3.new(1.4, 0.34, 1.3), m:GetChildren())
 	end
 	-- 왼쪽 바닥 쓰레기통: 조리대 뒤쪽 통로 가장자리라 손과 재료를 가리지 않는다.
 	-- 보이는 본체와 큰 뚜껑 전체가 클릭 대상이며, 충돌은 꺼서 이동을 막지 않는다.
@@ -400,6 +443,7 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 		Shapes.cylinderY({ name = "Bin", height = 3.0, diameter = 2.0, cf = L(x, FLOOR_TOP + 1.5, z), color = Palette.SageGreen, collide = false, parent = m })
 		Shapes.cylinderY({ name = "Rim", height = 0.18, diameter = 2.25, cf = L(x, FLOOR_TOP + 3.07, z), color = Palette.CreamLight, collide = false, parent = m })
 		Shapes.cylinderY({ name = "Opening", height = 0.04, diameter = 1.75, cf = L(x, FLOOR_TOP + 3.18, z), color = Palette.BrownDeep, collide = false, parent = m })
+		Skin.attach(m, "bin", L(x, FLOOR_TOP, z), Vector3.new(2.2, 3.2, 2.0), m:GetChildren())
 		local sign = P({ name = "TrashSign", size = Vector3.new(1.3, 0.48, 0.08), cf = L(x, FLOOR_TOP + 2.1, z - 1.02), color = Palette.CreamLight, collide = false, parent = m })
 		Shapes.label(sign, Enum.NormalId.Front, Localize.get("ko", "ui.trashBin"), Palette.ToastBrown, { ppu = 32, padding = 0.05 })
 	end
@@ -444,6 +488,7 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 		itemsFolder = items,
 		slots = slots,
 		griddleParts = { griddleBody, griddlePlate, backsplash },
+		griddleSkin = griddleSkin,
 		trayParts = { trayShelf, trayBase },
 		extraBoards = extraBoards,
 		holdingSlots = holdingSlots,
