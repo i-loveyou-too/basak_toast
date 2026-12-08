@@ -9,12 +9,14 @@ local ViewModelController = require(Controllers.ViewModelController)
 local InteractionController = require(Controllers.InteractionController)
 local AudioController = require(Controllers.AudioController)
 local EffectsController = require(Controllers.EffectsController)
+local CookGaugeController = require(Controllers.CookGaugeController)
 
 HUD.init()
 CameraController.init(HUD.pointerOverUI)
 ViewModelController.init()
 AudioController.init()
 EffectsController.init()
+CookGaugeController.init()
 InteractionController.init({
 	HUD = HUD,
 	ViewModel = ViewModelController,

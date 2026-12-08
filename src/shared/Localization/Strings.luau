@@ -1,7 +1,7 @@
 --!nonstrict
 -- 한국어/영어 문구. 모든 UI 문구는 이 key로만 참조한다. (GDD 18장)
 
-return {
+local Strings = {
 	ko = {
 		["ui.shiftFees"] = "배달 수수료",
 		["shop.Kiosk"] = "셀프 주문 키오스크",
@@ -20,6 +20,12 @@ return {
 		["channel.Kiosk"] = "키오스크",
 		["channel.Delivery"] = "토스트 대시",
 		["channel.prepaid"] = "선결제",
+		["order.dine"] = "식사",
+		["order.takeout"] = "포장",
+		["order.delivery"] = "배달",
+		["menu.short.BasakEgg"] = "에그",
+		["menu.short.BasakHamCheese"] = "햄치즈",
+		["menu.short.BasakBacon"] = "베이컨",
 		["status.AwaitingPickup"] = "기사 대기",
 		["status.Rejected"] = "거절",
 		["bubble.kioskQueue"] = "키오스크 대기 중",
@@ -397,7 +403,7 @@ return {
 		["bank.close"] = "닫기",
 		["bank.terms"] = "이자와 상환 기한이 없어요.",
 		["bank.invalidAmount"] = "상환할 수 있는 금액을 입력해 주세요.",
-		["bank.insufficientCash"] = "보유금이 부족해요.",
+		["bank.insufficientCash"] = "보유금이 부족해요. 재료비로 {reserve}원은 남겨 둬야 해요.",
 		["bank.updated"] = "잔액이 바뀌었어요. 금액을 다시 확인해 주세요.",
 		["bank.unavailable"] = "상환할 대출이 없어요.",
 		["bank.tooFar"] = "은행 창구에서 상환해 주세요.",
@@ -456,6 +462,12 @@ return {
 		["channel.Kiosk"] = "Kiosk",
 		["channel.Delivery"] = "Toast Dash",
 		["channel.prepaid"] = "Prepaid",
+		["order.dine"] = "Dine",
+		["order.takeout"] = "To go",
+		["order.delivery"] = "Dash",
+		["menu.short.BasakEgg"] = "Egg",
+		["menu.short.BasakHamCheese"] = "Ham & Cheese",
+		["menu.short.BasakBacon"] = "Bacon",
 		["status.AwaitingPickup"] = "Courier on the way",
 		["status.Rejected"] = "Declined",
 		["bubble.kioskQueue"] = "Waiting for the kiosk",
@@ -824,7 +836,7 @@ return {
 		["bank.close"] = "Close",
 		["bank.terms"] = "No interest or repayment deadline.",
 		["bank.invalidAmount"] = "Enter a valid payment amount.",
-		["bank.insufficientCash"] = "You don’t have enough cash.",
+		["bank.insufficientCash"] = "Not enough cash. Keep at least ₩{reserve} for ingredients.",
 		["bank.updated"] = "Your balance changed. Check the amount and try again.",
 		["bank.unavailable"] = "There is no balance to repay.",
 		["bank.tooFar"] = "Return to the bank to make a payment.",
@@ -863,3 +875,12 @@ return {
 		["zone.School"] = "School",
 	},
 }
+
+-- UI/UX 리뉴얼 문구를 병합한다 (같은 키는 StringsUX가 우선).
+for lang, entries in require(script.Parent.StringsUX) do
+	for key, value in entries do
+		Strings[lang][key] = value
+	end
+end
+
+return Strings

@@ -116,9 +116,11 @@ for _ = 1, 300 do seen[Menu.pickRandom(rng)] = true end
 check("menu picks enabled only", seen.BasakBacon == nil)
 check("menu picks both enabled", seen.BasakEgg and seen.BasakHamCheese)
 local unlockedMenus = { BasakEgg = true, BasakHamCheese = true }
-local newlyUnlocked = Menu.applyServedUnlocks(5, unlockedMenus)
-check("bacon unlock at five sales", #newlyUnlocked == 1 and newlyUnlocked[1] == "BasakBacon" and unlockedMenus.BasakBacon)
-check("unlock is one time", #Menu.applyServedUnlocks(6, unlockedMenus) == 0)
+check("no menu unlocks at level 1", #Menu.applyLevelUnlocks(1, unlockedMenus) == 0)
+local newlyUnlocked = Menu.applyLevelUnlocks(4, unlockedMenus)
+check("level 4 unlocks ham egg then bacon in display order", #newlyUnlocked == 2 and newlyUnlocked[1] == "BasakHamEgg"
+	and newlyUnlocked[2] == "BasakBacon" and unlockedMenus.BasakBacon and not unlockedMenus.BasakDeluxe)
+check("unlock is one time", #Menu.applyLevelUnlocks(4, unlockedMenus) == 0)
 local unlockedSeen = {}
 for _ = 1, 300 do unlockedSeen[Menu.pickRandom(rng, unlockedMenus)] = true end
 check("unlocked menu enters orders", unlockedSeen.BasakBacon == true)
@@ -150,8 +152,9 @@ check("cannot serve before accept", OrderService:serve(player, t1, toast(hc, 1))
 OrderService:accept(t1, serverTime + 120, 120)
 serverTime += 30
 local r1 = OrderService:serve(player, t1, toast(hc, 1))
-check("perfect pay", r1 and r1.pay == 3200, r1 and r1.pay)
-check("perfect tip", r1 and r1.tip == 1280, r1 and r1.tip)
+local hcPrice = Menu.Items.BasakHamCheese.price
+check("perfect pay", r1 and r1.pay == hcPrice, r1 and r1.pay)
+check("perfect tip", r1 and r1.tip == math.floor(hcPrice * 0.4 / 10) * 10, r1 and r1.tip)
 check("perfect stars", r1 and r1.stars == 5)
 check("double serve blocked", OrderService:serve(player, t1, toast(hc, 1)) == nil)
 check("paid once", #earned == 1)
@@ -162,7 +165,20 @@ check("missing sauce lowers accuracy", Menu.accuracy(hc, { "Bread", "Ham", "Chee
 local tOrder = OrderService:create(7, 20, "BasakHamCheese", serverTime + 60, 60)
 OrderService:accept(tOrder, serverTime + 120, 120)
 local rOrder = OrderService:serve(player, tOrder, toast(reordered, 1))
-check("reordered ingredients receive full pay", rOrder and rOrder.accuracy == 1 and rOrder.pay == 3200)
+check("reordered ingredients receive full pay", rOrder and rOrder.accuracy == 1 and rOrder.pay == hcPrice)
+do
+	local Progression = vrequire(shared.Config.Progression)
+	local tRaw = OrderService:create(7, 21, "BasakHamCheese", serverTime + 60, 60)
+	OrderService:accept(tRaw, serverTime + 120, 120)
+	local rRaw = OrderService:serve(player, tRaw, toast(hc, 0.2))
+	check("raw or burnt toast earns less than a perfect one", rRaw and rRaw.pay < hcPrice
+		and rRaw.pay == Progression.qualityPay(hcPrice, 0.2) and rRaw.pay >= hcPrice * Progression.QualityPay.Min - 10, rRaw and rRaw.pay)
+	local tTut = OrderService:create(7, 22, "BasakEgg", nil, nil)
+	tTut.tutorial = true
+	OrderService:accept(tTut, nil, nil)
+	local rTut = OrderService:serve(player, tTut, toast(Menu.Items.BasakEgg.layers, 0.2))
+	check("tutorial order is never reduced by cooking quality", rTut and rTut.pay == Menu.Items.BasakEgg.price)
+end
 
 local t2 = OrderService:create(7, 2, "BasakHamCheese", serverTime + 60, 60)
 OrderService:accept(t2, serverTime + 120, 120)
@@ -230,7 +246,7 @@ do
 	}
 	local profile = PlayerDataService:load(buyer)
 	check("schema 3 keeps progress and starts with stock equipment",
-		profile.data.schema == 8 and profile.data.unlocks.menus.BasakBacon
+		profile.data.schema == 9 and profile.data.unlocks.menus.BasakBacon
 		and profile.data.stats.served == 5 and profile.data.tutorial.done
 		and attributes.EquipmentGriddle == false)
 	check("older truck tutorial progress does not complete the shop tutorial",
@@ -285,7 +301,15 @@ do
 	check("duplicate purchase never charges twice", EquipmentService:buy(buyer, "Griddle") == "owned"
 		and profile.data.cash == 3050)
 
-	profile.data.cash = 30000
+	local Reserve = vrequire(shared.Config.Economy).OperatingReserve
+	profile.data.cash = 12000 + Reserve - 1
+	check("optional purchase keeps the operating reserve", EquipmentService:buy(buyer, "EggMolds") == "noCash"
+		and profile.data.cash == 12000 + Reserve - 1)
+	check("ingredients may still use the last of the cash", EconomyService:spend(buyer, profile.data.cash, "ingredient")
+		and profile.data.cash == 0)
+	EconomyService:beginShift(buyer)
+	EconomyService:closeShift(buyer)
+	profile.data.cash = 30000 + Reserve
 	empty = false
 	check("equipment that preserves occupied slots installs independently",
 		EquipmentService:buy(buyer, "EggMolds") == "purchased" and applied.EggMolds == 3
@@ -295,7 +319,7 @@ do
 	check("purchased equipment saves through player data", PlayerDataService:save(buyer))
 	PlayerDataService.profiles[buyer] = nil
 	local restored = PlayerDataService:load(buyer).data
-	check("purchased equipment and balance restored", restored.cash == 0
+	check("purchased equipment and balance restored", restored.cash == Reserve
 		and attributes.EquipmentGriddle and attributes.EquipmentEggMolds and attributes.EquipmentAssembly)
 	check("restored capacities", Equipment.capacity(restored.unlocks.equipment, "Griddle") == 8
 		and Equipment.capacity(restored.unlocks.equipment, "EggMolds") == 3
@@ -910,7 +934,7 @@ do
 	Orders:Init(core)
 	EconomyService:Init(core)
 	check("schema 5 retains venue and stats and adds independent empty staff rosters",
-		data.schema == 8 and data.shop.level == 1 and data.stats.served == 7
+		data.schema == 9 and data.shop.level == 1 and data.stats.served == 7
 		and #data.staff.Truck.workers == 0 and #data.staff.Shop.workers == 0)
 	check("staff caps depend on shop expansion and support server-side entitlements",
 		Staff.capacity(false, 0, 0) == 2 and Staff.capacity(true, 1, 0) == 3
@@ -1209,15 +1233,24 @@ do
 	Orders:staffStatus(late, "Cooking")
 	Orders:staffStatus(late, "Ready")
 	check("linked staff meal uses the same courier drop-off", Delivery.stage(S, owner, refs, late, staffFood, false))
-	serverTime = deadline
-	store.nextDelivery = deadline + 1
+	check("staging stops the delivery clock so the courier walk cannot fail the order",
+		late.deadline == nil and late.readyAt == serverTime)
+	serverTime = deadline + 30
+	store.nextDelivery = serverTime + 1
 	Delivery.tick(S, refs, store, serverTime)
+	check("a staged delivery is not expired while the courier walks", late.status == "AwaitingPickup" and store.delivery ~= nil)
 	pendingPickup()
-	check("delivery expiry discards staged food and cancels payment even if pickup resumes",
-		late.status == "Cancelled" and not late.prepaid and not store.delivery and destroyed == staffFood and data.stats.served == 2)
+	local lateFee = math.floor(Menu.Items[late.menuId].price * Channels.Delivery.FeeRate + 0.5)
+	check("courier completes the staged delivery after the old deadline", late.status == "Served"
+		and data.stats.served == 3 and not store.delivery)
+	local expiring = Orders:create(owner.UserId, nil, "BasakEgg", serverTime + 10, 10, "Takeout", "Delivery")
+	Orders:accept(expiring, serverTime + 10, 10)
+	serverTime += 11
+	Delivery.tick(S, refs, store, serverTime)
+	check("an accepted delivery that was never staged still expires", expiring.status == "Cancelled" and not expiring.prepaid)
 	local receipt = Economy:closeShift(owner)
 	check("delivery fees reconcile cash, receipt, net profit and saved history",
-		receipt.fees == fee and receipt.net == data.cash and data.stats.fees == fee and receipt.wasted == 1)
+		receipt.fees == fee + lateFee and receipt.net == data.cash and data.stats.fees == fee + lateFee)
 	G.task.spawn = spawn
 	serverTime = baseTime
 end
@@ -1264,16 +1297,21 @@ do
 	data = PlayerData:load(borrower).data
 	check("cash and repayment reload together", data.cash == cash - 1000 and data.loan.repaid == 1000
 		and Economy:repayLoan(borrower, 1000, 0) == "updated")
+	local Reserve = vrequire(shared.Config.Economy).OperatingReserve
 	Economy:earnSale(borrower, Loan.Principal - cash, 0)
-	check("payoff unlocks the reward at exact cash balance",
+	check("repayment cannot spend the operating reserve",
+		Economy:repayLoan(borrower, Loan.Principal - 1000, 1000) == "insufficientCash"
+		and data.cash == Loan.Principal - 1000 and data.loan.repaid == 1000)
+	Economy:earnSale(borrower, Reserve, 0)
+	check("payoff unlocks the reward and leaves ingredient money",
 		Economy:repayLoan(borrower, Loan.Principal - 1000, 1000) == "paidOff"
-		and data.cash == 0 and attributes.LoanPaidOff and attributes.LoanRemaining == 0)
+		and data.cash == Reserve and attributes.LoanPaidOff and attributes.LoanRemaining == 0)
 	check("payoff saves", PlayerData:save(borrower))
 	check("an overlapping session cannot overwrite the saved cash or payoff",
 		Economy:repayLoan(otherSession, 1000, 0) == "repaid" and not PlayerData:save(otherSession))
 	data = PlayerData:load(borrower).data
 	check("payoff reward persists and cannot be earned twice", attributes.LoanPaidOff
-		and Economy:repayLoan(borrower, 1, data.loan.repaid) == "unavailable" and data.cash == 0)
+		and Economy:repayLoan(borrower, 1, data.loan.repaid) == "unavailable" and data.cash == Reserve)
 
 	saved = { schema = 7, cash = 500 }
 	check("existing player without loan keeps cash and owes nothing",
@@ -1291,7 +1329,7 @@ end
 do
 	local buyer = { UserId = 241, Parent = services.Players, SetAttribute = function() end, GetAttribute = function() end }
 	local dataService = vrequire(serverRoot.Services.PlayerDataService)
-	local saved = { schema = 7, cash = 6000 }
+	local saved = { schema = 7, cash = 6500 } -- 꾸미기 구매 후 최소 영업 자금 1,500원이 남는다
 	dataService.store = {
 		GetAsync = function() return dataService.copy(saved) end,
 		UpdateAsync = function(_, _, transform) saved = transform(dataService.copy(saved)) or saved end,
@@ -1325,12 +1363,12 @@ do
 	check("unowned cosmetics cannot be equipped", cosmetics:manage(buyer, session, "equip", "SageTruck") == "unowned")
 	check("missing pass ID disables purchase", cosmetics:manage(buyer, session, "buy", "StaffSlot") == "disabled" and prompts == 0)
 	check("cash purchase is charged once", cosmetics:manage(buyer, session, "buy", "SageTruck") == "purchased"
-		and cosmetics:manage(buyer, session, "buy", "SageTruck") == "owned" and state.cash == 1000)
+		and cosmetics:manage(buyer, session, "buy", "SageTruck") == "owned" and state.cash == 1500)
 	check("stale profile cannot overwrite a cash purchase", not dataService:save(stale))
 	check("cannot afford furniture theme", cosmetics:manage(buyer, session, "buy", "SageFurniture") == "noCash")
 	cosmetics:manage(buyer, session, "equip", "SageTruck")
 	state = dataService:load(buyer).data
-	check("purchase and equipped skin survive reload", state.cash == 1000 and state.cosmetics.cash.SageTruck.price == 5000
+	check("purchase and equipped skin survive reload", state.cash == 1500 and state.cosmetics.cash.SageTruck.price == 5000
 		and state.cosmetics.equipped.Truck == "SageTruck")
 	cosmetics:manage(buyer, session, "unequip", "SageTruck")
 	check("unequip survives reload", dataService:load(buyer).data.cosmetics.equipped.Truck == nil)
@@ -1413,6 +1451,107 @@ do
 	services.RunService.IsStudio = function() return false end
 	cache[modulePath] = dataService
 
+end
+
+-------------------------------------------------- Progression (UX renewal)
+do
+	local Progression = vrequire(shared.Config.Progression)
+	local Settings = vrequire(shared.Config.Settings)
+	local Equipment = vrequire(shared.Config.Equipment)
+	local Channels = vrequire(shared.Config.OrderChannels)
+	check("level 1 starts with zero xp", Progression.levelFromXp(0) == 1)
+	local l, rest, nextXp = Progression.levelFromXp(Progression.XpToNext[1] + 5)
+	check("first threshold reaches level 2 with remainder", l == 2 and rest == 5 and nextXp == Progression.XpToNext[2])
+	local total = 0
+	for _, need in Progression.XpToNext do total += need end
+	local maxLevel, _, maxNext = Progression.levelFromXp(total + 99999)
+	check("level caps at max with no next requirement", maxLevel == Progression.MaxLevel and maxNext == nil)
+	local increasing = true
+	for i = 2, #Progression.XpToNext do
+		if Progression.XpToNext[i] <= Progression.XpToNext[i - 1] then increasing = false end
+	end
+	check("xp curve gets longer every level", increasing)
+	local perfect = Progression.saleXp(1, 1, Menu.Items.BasakHamCheese.layers)
+	local sloppy = Progression.saleXp(0.3, 1, Menu.Items.BasakHamCheese.layers)
+	local simple = Progression.saleXp(1, 1, Menu.Items.BasakEgg.layers)
+	check("better cooking and harder menus give more xp", perfect > sloppy and perfect > simple and sloppy > 0)
+	check("wrong order still gives a little xp", Progression.saleXp(1, 0.4, hc) == Progression.Xp.WrongOrder)
+	check("quality pay is full price at full quality and never below the minimum",
+		Progression.qualityPay(3000, 1) == 3000 and Progression.qualityPay(3000, Progression.QualityPay.Full) == 3000
+		and Progression.qualityPay(3000, 0) == math.floor(3000 * Progression.QualityPay.Min / 10 + 0.5) * 10)
+	for _, id in Menu.DisplayOrder do
+		local item = Menu.Items[id]
+		local cost = 0
+		for _, kind in item.layers do cost += vrequire(shared.Config.Cooking).IngredientCost[kind] or 0 end
+		check("worst quality " .. id .. " still covers ingredient cost", Progression.qualityPay(item.price, 0) > cost)
+	end
+	check("start reputation gives neutral tips and spawn rate",
+		math.abs(Progression.tipMultiplier(nil) - 1) < 1e-6 and math.abs(Progression.spawnMultiplier(nil) - 1) < 1e-6)
+	check("high reputation increases tips and visits", Progression.tipMultiplier(5) > 1 and Progression.spawnMultiplier(5) < 1)
+	check("reputation moves toward new stars and stays in range",
+		Progression.nextReputation(3, 5) > 3 and Progression.nextReputation(1, 1) == 1 and Progression.nextReputation(5, 5) == 5)
+	for level, reward in Progression.Rewards do
+		if reward.menu then
+			check("menu reward " .. reward.menu .. " matches menu unlock level", Menu.Items[reward.menu].unlockLevel == level)
+		end
+		if reward.feature then
+			check("feature reward " .. reward.feature .. " matches feature level", Progression.Features[reward.feature] == level)
+		end
+	end
+	for id in Equipment.Items do check("equipment " .. id .. " has a level gate", Progression.Features[id] ~= nil) end
+	for id in Channels.Devices do check("device " .. id .. " has a level gate", Progression.Features[id] ~= nil) end
+	check("tutorial uses the simplest menu", #Menu.Items[Progression.TutorialMenu].layers
+		<= #Menu.Items.BasakHamCheese.layers and Menu.Items[Progression.TutorialMenu].enabled)
+	for _, key in { "Staff", "EggMolds", "Shop", "Assembly", "Kiosk", "Griddle", "DeliveryTablet" } do
+		check("feature label " .. key, Strings.ko["feature." .. key] ~= nil)
+	end
+
+	local clean = Settings.sanitize({ sensitivity = 1.5, invertX = true, invertY = "yes", zoom = 3, extra = 1 })
+	check("settings keep valid values and drop invalid ones", clean.sensitivity == 1.5 and clean.invertX == true
+		and clean.invertY == false and clean.zoom == 3 and clean.extra == nil)
+	check("settings reject unknown sensitivity and fractional zoom",
+		Settings.sanitize({ sensitivity = 7, zoom = 1.5 }).sensitivity == 1 and Settings.sanitize({ zoom = 1.5 }).zoom == 2)
+	check("settings reject non tables", Settings.sanitize("x").zoom == 2)
+
+	local ProgressionService = vrequire(serverRoot.Services.ProgressionService)
+	local Net = vrequire(shared.Constants.Net)
+	local fired = {}
+	local realGet = Net.get
+	Net.get = function(name) return { FireClient = function(_, _, kind, payload) table.insert(fired, { name, kind, payload }) end } end
+	local attrs = {}
+	local p = { UserId = 501, SetAttribute = function(_, k, v) attrs[k] = v end, GetAttribute = function(_, k) return attrs[k] end }
+	local pdata = { cash = 5000, stats = { served = 0 }, unlocks = { menus = { BasakEgg = true, BasakHamCheese = true } },
+		tutorial = { done = true, coachAuto = true } }
+	ProgressionService:Init({ PlayerDataService = { get = function() return pdata end, markDirty = function() end } })
+	ProgressionService.migrate(pdata)
+	check("new progress starts at zero xp", pdata.progress.xp == 0 and pdata.progress.reputation == Progression.Reputation.Start)
+	attrs.CoachEnabled = true
+	local gained, levels = ProgressionService:award(p, { quality = 1, accuracy = 1, stars = 5 }, "BasakHamCheese")
+	check("sale awards xp and publishes level attributes", gained > 0 and attrs.Level == 1 and attrs.LevelXp == gained)
+	for _ = 1, 5 do
+		gained, levels = ProgressionService:award(p, { quality = 1, accuracy = 1, stars = 5 }, "BasakHamCheese")
+		if #levels > 0 then break end
+	end
+	check("level up pays reward and unlocks the level 2 menu", #levels == 1 and levels[1] == 2
+		and pdata.cash == 5000 + Progression.Rewards[2].cash and pdata.unlocks.menus.BasakHamEgg == true)
+	check("level up is announced once", #fired == 1 and fired[1][2] == "levelUp" and fired[1][3].level == 2)
+	for _ = 1, Progression.CoachPracticeSales do
+		ProgressionService:award(p, { quality = 1, accuracy = 1, stars = 5 }, "BasakEgg")
+	end
+	check("practice coach turns off after configured sales", pdata.tutorial.coachAuto == false and attrs.CoachEnabled == false)
+	check("high stars raise reputation", pdata.progress.reputation > Progression.Reputation.Start)
+	local veteran = { stats = { served = 40 }, unlocks = { menus = { BasakEgg = true } } }
+	ProgressionService.migrate(veteran)
+	local vLevel = Progression.levelFromXp(veteran.progress.xp)
+	check("legacy players get xp from past sales and matching menu unlocks", vLevel > 3
+		and veteran.unlocks.menus.BasakHamEgg == true and (vLevel < 4 or veteran.unlocks.menus.BasakBacon == true))
+	check("idle owner detection", (function()
+		ProgressionService:touch(p)
+		local fresh = not ProgressionService:isIdle(p)
+		ProgressionService.lastActive[p] = os.clock() - Progression.Idle.Seconds - 1
+		return fresh and ProgressionService:isIdle(p) and attrs.OwnerAway == true
+	end)())
+	Net.get = realGet
 end
 
 print(string.format("logic tests: %d passed, %d failed", passed, failed))

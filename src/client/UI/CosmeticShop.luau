@@ -9,19 +9,20 @@ local Appearance = require(Shared.Visuals.CosmeticVisuals)
 local Shop = {}
 
 local messages = {
-	purchased = { "구매 완료", "Purchased" },
-	owned = { "이미 보유 중", "Already owned" },
-	noCash = { "게임머니가 부족합니다", "Not enough game cash" },
-	offline = { "저장소에 연결되면 구매할 수 있습니다", "Purchases require a data connection" },
-	disabled = { "로벅스 판매 준비 중", "Robux sales unavailable" },
-	verify = { "구매 확인 중입니다. 잠시 후 다시 열어 주세요", "Verification pending. Reopen the shop shortly." },
-	savePending = { "저장 재시도 대기 중", "Waiting to retry save" },
+	purchased = "cosmetic.msg.purchased",
+	owned = "cosmetic.msg.owned",
+	noCash = "cosmetic.msg.noCash",
+	offline = "cosmetic.msg.offline",
+	disabled = "cosmetic.msg.disabled",
+	verify = "cosmetic.msg.verify",
+	savePending = "cosmetic.msg.savePending",
 }
 
+local Kit = require(script.Parent.Kit)
+local Theme = require(script.Parent.Theme)
+
 local function rounded(object, radius)
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, radius)
-	corner.Parent = object
+	Kit.corner(object, UDim.new(0, radius + 2))
 end
 
 local function control(class, parent, pos, size, textSize)
@@ -34,7 +35,12 @@ local function control(class, parent, pos, size, textSize)
 	gui.BackgroundTransparency = class == "TextLabel" and 1 or 0
 	gui.BackgroundColor3 = Palette.CreamShade
 	gui.Parent = parent
-	if class == "TextButton" then rounded(gui, 8) end
+	if class == "TextButton" then
+		rounded(gui, 10)
+		Kit.stroke(gui, 0.72)
+		Kit.press(gui)
+		gui.AutoButtonColor = false
+	end
 	return gui
 end
 
@@ -42,13 +48,16 @@ function Shop.mount(parent, player)
 	local function tr(ko, en)
 		return player:GetAttribute("Language") == "en" and en or ko
 	end
+	local function T(key, args)
+		return Localize.get(player:GetAttribute("Language") or "ko", key, args)
+	end
 
 	local remote = Net.get("Cosmetics")
 	local shade = Instance.new("Frame")
 	shade.Name = "CosmeticShop"
 	shade.Size = UDim2.fromScale(1, 1)
-	shade.BackgroundColor3 = Palette.ToastBrown
-	shade.BackgroundTransparency = 0.35
+	shade.BackgroundColor3 = Theme.Color.Overlay
+	shade.BackgroundTransparency = 0.45
 	shade.ZIndex = 30
 	shade.Active = true
 	shade.Visible = false
@@ -133,26 +142,26 @@ function Shop.mount(parent, player)
 
 	local function currentAction(id)
 		local item = Catalog.items[id]
-		if not state then return nil, tr("불러오는 중", "Loading…") end
+		if not state then return nil, T("cosmetic.loading") end
 		if state.cash[id] or state.passes[id] then
-			if not item.slot then return nil, tr("보유 중", "Owned") end
-			if state.equipped[item.slot] == id then return "unequip", tr("해제", "Unequip") end
-			return "equip", tr("장착", "Equip")
+			if not item.slot then return nil, T("cosmetic.owned") end
+			if state.equipped[item.slot] == id then return "unequip", T("cosmetic.unequip") end
+			return "equip", T("cosmetic.equip")
 		end
 		if item.cash then
-			local price = "₩" .. Localize.money(item.cash)
-			return "buy", tr(price .. " 구매", "Buy · " .. price)
+			local price = Localize.money(item.cash)
+			return "buy", T("cosmetic.buy", { price = price })
 		end
-		if mockRobux then return "buy", tr("무료 모의 구매", "Simulate purchase") end
-		if not passes[id] then return nil, tr("판매 준비 중", "Unavailable") end
-		if prompting then return nil, tr("결제 창 확인", "Purchase open") end
-		return "buy", tr("Robux 가격 확인", "View Robux price")
+		if mockRobux then return "buy", T("cosmetic.simulate") end
+		if not passes[id] then return nil, T("cosmetic.unavailable") end
+		if prompting then return nil, T("cosmetic.purchaseOpen") end
+		return "buy", T("cosmetic.viewRobux")
 	end
 
 	render = function()
-		title.Text = tr("꾸미기 상점", "Cosmetic shop")
-		cash.Text = tr("게임머니", "Game cash")
-		robux.Text = tr("로벅스", "Robux")
+		title.Text = T("cosmetic.shopRow")
+		cash.Text = T("cosmetic.cash")
+		robux.Text = T("cosmetic.robux")
 		cash.BackgroundColor3 = useCash and Palette.ButterYellow or Palette.CreamShade
 		robux.BackgroundColor3 = useCash and Palette.CreamShade or Palette.ButterYellow
 		for _, id in Catalog.order do
@@ -165,7 +174,7 @@ function Shop.mount(parent, player)
 		end
 		local item = Catalog.items[selected]
 		caption.Text = item.slot and tr(item.ko, item.en)
-			or tr("트럭과 매장에 고용 한도 +1", "+1 hiring slot per venue")
+			or T("cosmetic.staffSlot")
 		if shown ~= selected then
 			shown = selected
 			scene:ClearAllChildren()
@@ -179,8 +188,8 @@ function Shop.mount(parent, player)
 		action.Interactable = verb ~= nil
 		action.BackgroundColor3 = verb and Palette.ButterYellow or Palette.CreamShade
 		local message = messages[response]
-		status.Text = message and tr(message[1], message[2])
-			or tr("보유 게임머니", "Game cash") .. "  ₩" .. Localize.money(player:GetAttribute("Cash") or 0)
+		status.Text = message and T(message)
+			or T("cosmetic.balance") .. "  ₩" .. Localize.money(player:GetAttribute("Cash") or 0)
 	end
 
 	local function selectCurrency(isCash)
@@ -202,7 +211,10 @@ function Shop.mount(parent, player)
 	end)
 	remote.OnClientEvent:Connect(function(data, ids, promptOpen, result, simulation)
 		state, passes, prompting, response, mockRobux = data, ids, promptOpen, result, simulation
-		if shade.Visible then render() end
+		if shade.Visible then
+			render()
+			if result == "purchased" then Kit.pop(detail, 1.05) elseif result == "noCash" then Kit.shake(panel) end
+		end
 	end)
 	for _, name in { "Cash", "Language" } do
 		player:GetAttributeChangedSignal(name):Connect(function()
@@ -211,7 +223,7 @@ function Shop.mount(parent, player)
 	end
 
 	return function()
-		shade.Visible = true
+		if not shade.Visible then Kit.open(shade, panel) end
 		player:SetAttribute("CosmeticShopOpen", true)
 		player:SetAttribute("ProgressionOpen", true)
 		response = nil

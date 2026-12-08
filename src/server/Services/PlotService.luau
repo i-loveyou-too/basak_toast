@@ -270,7 +270,7 @@ function PlotService:enterKitchen(player: Player)
 	end
 	local root = character:FindFirstChild("HumanoidRootPart")
 	if not root then return end
-	if refs.isShop and (root.Position - refs.kitchenEntrance.Position).Magnitude > refs.enterPrompt.MaxActivationDistance + 1 then
+	if refs.isShop and (root.Position - refs.kitchenEntrance.Position).Magnitude > math.max(World.ShopEnterRange, refs.enterPrompt.MaxActivationDistance + 1) then
 		return
 	end
 	character:PivotTo(refs.standCFrame)

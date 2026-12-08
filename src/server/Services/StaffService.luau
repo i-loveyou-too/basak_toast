@@ -95,6 +95,7 @@ function Service:manage(player, refs, action, id, role, enabled)
 	if action == "hire" then
 		if open then return "closeFirst" end
 		if #roster.workers >= capacity then return "limit" end
+		if self.S.ProgressionService and self.S.ProgressionService:lockReason(player, "Staff") then return "locked" end
 		if not self.S.EconomyService:spend(player, Staff.HireCost, "hire") then return "noCash" end
 		account.nextId += 1
 		table.insert(roster.workers, { id = account.nextId, roles = { Order = true }, xp = {} })
@@ -142,6 +143,10 @@ function Service:pay(state, roster)
 		state.workers[record.id] = { record = record, model = model, index = index }
 	end
 	local onDuty = next(state.workers) ~= nil
+	if fullyPaid and onDuty then
+		state.paidUntil = os.clock() + Staff.ShiftMinutes * 60
+		state.owner:SetAttribute("StaffPaidUntil", workspace:GetServerTimeNow() + Staff.ShiftMinutes * 60)
+	end
 	self:showHandoff(state.refs.staffHandoff, onDuty)
 	state.owner:SetAttribute("StaffOnDuty", onDuty)
 	return fullyPaid
@@ -166,6 +171,7 @@ function Service:close(id)
 	for _, worker in state.workers do worker.model:Destroy() end
 	self:showHandoff(state.refs.staffHandoff, false)
 	state.owner:SetAttribute("StaffOnDuty", false)
+	state.owner:SetAttribute("StaffPaidUntil", nil)
 	self:publish(state.owner, state.refs)
 end
 
@@ -439,7 +445,33 @@ function Service:tickWorker(state, worker)
 	return "noAcceptedOrder"
 end
 
+-- 급여 시간이 끝나면: 사장님이 활동 중이면 자동 연장, 자리를 비웠거나 돈이 부족하면 직원이 쉬러 간다.
+function Service:renewWages(state)
+	if not state.paidUntil or os.clock() < state.paidUntil or not next(state.workers) then return end
+	local owner = state.owner
+	local progression = self.S.ProgressionService
+	local away = progression and progression:isIdle(owner)
+	local count = 0
+	for _ in state.workers do count += 1 end
+	if not away and self.S.EconomyService:spend(owner, Staff.ShiftWage * count, "wage") then
+		state.paidUntil = os.clock() + Staff.ShiftMinutes * 60
+		owner:SetAttribute("StaffPaidUntil", workspace:GetServerTimeNow() + Staff.ShiftMinutes * 60)
+		Feedback.notify(owner, "staff.wageRenewed", { wage = Staff.ShiftWage * count }, "info")
+		return
+	end
+	Kitchen.discard(self.S, state)
+	for _, worker in state.workers do worker.model:Destroy() end
+	table.clear(state.workers)
+	state.paidUntil = nil
+	owner:SetAttribute("StaffPaidUntil", nil)
+	self:showHandoff(state.refs.staffHandoff, false)
+	owner:SetAttribute("StaffOnDuty", false)
+	Feedback.notify(owner, away and "staff.wentHomeAway" or "staff.wentHomeCash", nil, "info")
+	self:publish(owner, state.refs)
+end
+
 function Service:tick(state)
+	self:renewWages(state)
 	if state.job and not Kitchen.live(state.job.ticket) then Kitchen.discard(self.S, state) end
 	local changed = false
 	for _, worker in state.workers do

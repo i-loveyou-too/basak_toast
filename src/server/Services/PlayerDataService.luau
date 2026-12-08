@@ -9,12 +9,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Equipment = require(ReplicatedStorage:WaitForChild("Shared").Config.Equipment)
 local Loan = require(ReplicatedStorage:WaitForChild("Shared").Config.Loan)
+local Progression = require(ReplicatedStorage:WaitForChild("Shared").Config.Progression)
+local Settings = require(ReplicatedStorage:WaitForChild("Shared").Config.Settings)
+local Menu = require(ReplicatedStorage:WaitForChild("Shared").Recipes.Menu)
 local Feedback = require(script.Parent.Parent.Util.Feedback)
 
 local PlayerDataService = {}
 
 local STORE_NAME = "BasakToast_PlayerData"
-local SCHEMA_VERSION = 8
+local SCHEMA_VERSION = 9
 local AUTOSAVE_INTERVAL = 120
 local RETRIES = 3
 local IS_STUDIO = game:GetService("RunService"):IsStudio()
@@ -66,7 +69,13 @@ local DEFAULT_DATA = {
 		done = false,
 		skipped = false,
 		shopDone = false,
+		seen = {}, -- 상황별 첫 이용 안내(은행·직원·매장 등)와 설비 소개를 본 기록
+		coachAuto = true, -- 튜토리얼 후 연습 판매 동안 코치를 켜 두고, 끝나면 자동으로 끈다
 	},
+	-- 스키마 9: 레벨·경험치·평판 (Config/Progression)
+	progress = { xp = 0, reputation = Progression.Reputation.Start },
+	-- 스키마 9: 카메라·조작 설정 (Config/Settings)
+	settings = { sensitivity = 1, invertX = false, invertY = false, zoom = 2 },
 }
 
 local function deepCopy(t)
@@ -97,8 +106,16 @@ local function migrate(data)
 	if not data.loan or (data.schema < 8 and (data.loan.repaid or 0) == 0) then
 		data.loan = false
 	end
+	-- 스키마 9: 레벨 데이터가 없던 저장은 누적 판매량으로 경험치를 추정한다(fillDefaults보다 먼저).
+	if type(data.progress) ~= "table" then
+		local served = type(data.stats) == "table" and data.stats.served or 0
+		data.progress = { xp = (served or 0) * Progression.MigrationXpPerServed, reputation = Progression.Reputation.Start }
+	end
 	-- 스키마 2: 영업 정산 누적값은 다음 마감부터 0에서 시작한다.
 	fillDefaults(data, DEFAULT_DATA)
+	data.settings = Settings.sanitize(data.settings)
+	local level = Progression.levelFromXp(data.progress.xp)
+	Menu.applyLevelUnlocks(level, data.unlocks.menus)
 	if data.schema < 3 then
 		-- 스키마 3: 튜토리얼 상태. 이미 판매 경험이 있는 플레이어는 튜토리얼을 완료한 것으로 본다.
 		if not hadTutorial and (data.stats.served or 0) > 0 then
@@ -116,6 +133,11 @@ local function migrate(data)
 		data.schema = 6 -- 기존 매장·트럭에 빈 직원 명단을 추가한다.
 	end
 	if data.schema < 8 then data.schema = 8 end
+	if data.schema < 9 then
+		-- 스키마 9: 이미 튜토리얼을 마친 플레이어는 연습 코치를 다시 켜지 않는다.
+		if data.tutorial.done then data.tutorial.coachAuto = false end
+		data.schema = 9
+	end
 	return data
 end
 
@@ -154,6 +176,16 @@ function PlayerDataService:Start()
 		local data = self:get(player)
 		if not data then return end
 		data.language = language
+		self:markDirty(player)
+	end)
+	Net.get("Settings").OnServerEvent:Connect(function(player, settings)
+		local data = self:get(player)
+		if not data or type(settings) ~= "table" then return end
+		local t = os.clock()
+		local profile = self.profiles[player]
+		if profile.nextSettings and t < profile.nextSettings then return end
+		profile.nextSettings = t + 0.2
+		data.settings = Settings.sanitize(settings)
 		self:markDirty(player)
 	end)
 	Players.PlayerRemoving:Connect(function(player)
@@ -218,6 +250,12 @@ function PlayerDataService:load(player: Player)
 		savedCosmeticRevision = data.cosmetics.revision,
 	}
 	self.profiles[player] = profile
+	-- 설정은 접속할 때 한 번만 내려보낸다(이후에는 클라이언트가 바꾸고 서버에 저장만 한다).
+	local settings = data.settings
+	player:SetAttribute("CameraSensitivity", settings.sensitivity)
+	player:SetAttribute("CameraInvertX", settings.invertX)
+	player:SetAttribute("CameraInvertY", settings.invertY)
+	player:SetAttribute("CameraZoom", settings.zoom)
 	self:publish(player)
 	return profile
 end
@@ -257,8 +295,16 @@ function PlayerDataService:publish(player: Player)
 	for _, id in Equipment.Order do
 		player:SetAttribute("Equipment" .. id, equipment[id] == true)
 	end
+	local seen = {}
+	for id, value in data.tutorial.seen do
+		if value == true then table.insert(seen, id) end
+	end
+	table.sort(seen)
+	player:SetAttribute("TipsSeen", table.concat(seen, ","))
+	if self.S and self.S.ProgressionService then self.S.ProgressionService:publish(player) end
 	player:SetAttribute("TutorialDone", data.tutorial.done == true)
 	player:SetAttribute("ShopTutorialDone", data.tutorial.shopDone == true)
+	player:SetAttribute("ShopOwned", (data.shop and data.shop.level or 0) > 0)
 	if player:GetAttribute("CoachEnabled") == nil then
 		local done = player:GetAttribute(player:GetAttribute("VenueType") == "Shop" and "ShopTutorialDone" or "TutorialDone")
 		player:SetAttribute("CoachEnabled", done ~= true)

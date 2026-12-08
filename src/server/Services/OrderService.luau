@@ -9,7 +9,7 @@ local Menu = require(Shared.Recipes.Menu)
 local Cooking = require(Shared.Config.Cooking)
 local Channels = require(Shared.Config.OrderChannels)
 local Net = require(Shared.Constants.Net)
-local Localize = require(Shared.Localization.Localize)
+local Progression = require(Shared.Config.Progression)
 
 local OrderService = {}
 
@@ -225,6 +225,9 @@ function OrderService:stageDelivery(player, ticket, toast)
 		return false
 	end
 	ticket.status = "AwaitingPickup"
+	-- 픽업대에 올린 순간 플레이어의 일은 끝났다. 기사 이동 시간 때문에 실패하지 않도록 마감 시계를 멈춘다(감사 F-07).
+	ticket.readyAt = now()
+	ticket.deadline = nil
 	ticket.deliveryFood = toast
 	ticket.staffClaim = nil
 	toast.deliveryTicket = ticket.id
@@ -261,37 +264,39 @@ function OrderService:serve(player: Player, ticket, toast)
 	end
 	local quality = qCount > 0 and qSum / qCount or 0
 	local accuracy = Menu.accuracy(menu.layers, actual)
-	local elapsed = now() - (ticket.acceptedAt or now())
+	local finishedAt = ticket.readyAt or now()
+	local elapsed = finishedAt - (ticket.acceptedAt or finishedAt)
 	local timeScore = 1
 	if elapsed > Cooking.TargetServeTime then
 		timeScore = math.max(0.4, 1 - (elapsed - Cooking.TargetServeTime) / 90)
 	end
 	local final = quality * 0.5 + accuracy * 0.35 + timeScore * 0.15
 
+	-- 기본 판매가: 재료가 틀리면 정확도만큼, 재료가 맞으면 조리 품질만큼 받는다(감사 F-02).
+	-- 튜토리얼 주문은 품질 감액을 하지 않는다.
 	local pay = menu.price
 	if accuracy < 0.75 then
 		pay = math.floor(menu.price * accuracy / 100) * 100
+	elseif not ticket.tutorial then
+		pay = Progression.qualityPay(menu.price, quality)
 	end
+	local data = self.S.PlayerDataService:get(player)
+	local reputation = data and data.progress and data.progress.reputation or nil
 	local tip = 0
 	if final >= 0.75 then
-		tip = math.floor(menu.price * 0.4 * (final - 0.75) / 0.25 / 10) * 10
+		tip = math.floor(menu.price * 0.4 * (final - 0.75) / 0.25 * Progression.tipMultiplier(reputation) / 10) * 10
 	end
 	local stars = math.clamp(math.floor(final * 5 + 0.5), 1, 5)
 
 	local fee = delivery and math.floor(pay * Channels.Delivery.FeeRate + 0.5) or 0
 	ticket.prepaid = nil
 	self.S.EconomyService:earnSale(player, pay, tip, fee)
-	local data = self.S.PlayerDataService:get(player)
-	local served = data and data.stats and data.stats.served or 0
-	local unlockedMenus = data and data.unlocks and data.unlocks.menus
-	if unlockedMenus then
-		for _, menuId in Menu.applyServedUnlocks(served, unlockedMenus) do
-			self.S.PlayerDataService:markDirty(player)
-			Net.get("Notify"):FireClient(player, "notify.menuUnlocked", { menu = Localize.get((player:GetAttribute("Language") or "ko"), Menu.Items[menuId].nameKey) }, "good")
-		end
-	end
 	if data and quality >= 0.95 then
 		data.stats.perfectToasts += 1
+	end
+	local xp = 0
+	if self.S.ProgressionService then
+		xp = self.S.ProgressionService:award(player, { quality = quality, accuracy = accuracy, stars = stars }, ticket.menuId)
 	end
 	self:broadcast(player.UserId)
 	self:removeLater(ticket)
@@ -305,6 +310,8 @@ function OrderService:serve(player: Player, ticket, toast)
 		accuracy = accuracy,
 		timeScore = timeScore,
 		final = final,
+		xp = xp,
+		basePrice = menu.price,
 		correct = accuracy >= 0.75,
 	}
 end

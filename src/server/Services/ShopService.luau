@@ -16,6 +16,12 @@ function ShopService:Init(S)
 end
 
 function ShopService:Start()
+	Net.get("Ops").OnServerEvent:Connect(function(player, action)
+		if action == "cleanAll" then
+			if self.S.ProgressionService then self.S.ProgressionService:touch(player) end
+			self:cleanAll(player)
+		end
+	end)
 	local remote = Net.get("Shop")
 	remote.OnServerEvent:Connect(function(player, action, id, x, z)
 		if type(action) ~= "string" then return end
@@ -33,6 +39,7 @@ function ShopService:Start()
 end
 
 function ShopService:publish(player, refs, data, result, action)
+	player:SetAttribute("ShopOwned", data.level > 0)
 	Net.get("Shop"):FireClient(player, data.level, data.furniture, #refs.plan.seats, result, action)
 end
 
@@ -83,6 +90,7 @@ function ShopService:manage(player, refs, data, action, id, x, z)
 	end
 	if action == "purchase" then
 		if data.level > 0 then return "owned" end
+		if S.ProgressionService and S.ProgressionService:lockReason(player, "Shop") then return "locked" end
 		if not S.EconomyService:spend(player, Shop.Price, "shop") then return "noCash" end
 		data.level = 1
 		Builder.setOwned(refs, true)
@@ -154,6 +162,48 @@ function ShopService:refreshTable(refs, id)
 			break
 		end
 	end
+	self:publishDirty(refs)
+end
+
+-- 주방 밖 운영 패널에 "치울 테이블 n개"를 보여 주기 위한 속성
+function ShopService:publishDirty(refs)
+	local owner = refs.owner
+	if not owner or not owner.SetAttribute then return end
+	local count = 0
+	for tableId in refs.dirty do
+		local ref = refs.furnitureModels[tableId]
+		if ref and ref.prompt.Enabled then count += 1 end
+	end
+	owner:SetAttribute("DirtyTables", count)
+end
+
+-- 운영 패널의 [테이블 정리]: 사장님이 직접 걸어가지 않아도 한 테이블씩 시간을 들여 정리한다.
+-- (주방 출입을 반복하는 동선을 줄이되, 청소 직원의 가치가 사라지지 않도록 테이블마다 시간이 걸린다)
+ShopService.CleanSeconds = 1.6
+function ShopService:cleanAll(player)
+	local refs = self.S.PlotService:getTruck(player)
+	if not refs or not refs.isShop or refs.owner ~= player or refs.opsCleaning then return end
+	local queue = {}
+	for id in refs.dirty do
+		local ref = refs.furnitureModels[id]
+		if ref and ref.prompt.Enabled then table.insert(queue, id) end
+	end
+	if #queue == 0 then return Feedback.notify(player, "ops.nothingToClean", nil, "info") end
+	refs.opsCleaning = true
+	player:SetAttribute("OpsCleaning", true)
+	task.spawn(function()
+		local cleaned = 0
+		for _, id in queue do
+			task.wait(ShopService.CleanSeconds)
+			if not player.Parent or self.S.PlotService:getTruck(player) ~= refs then break end
+			if self:cleanTable(player, refs, id) then cleaned += 1 end
+		end
+		refs.opsCleaning = nil
+		if player.Parent then
+			player:SetAttribute("OpsCleaning", false)
+			if cleaned > 0 then Feedback.notify(player, "ops.cleaned", { count = cleaned }, "good") end
+		end
+	end)
 end
 
 function ShopService:releaseSeat(refs, customer)

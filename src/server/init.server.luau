@@ -15,6 +15,7 @@ Net.setup()
 local S = {
 	PlayerDataService = require(Services.PlayerDataService),
 	EconomyService = require(Services.EconomyService),
+	ProgressionService = require(Services.ProgressionService),
 	LoanService = require(Services.LoanService),
 	EquipmentService = require(Services.EquipmentService),
 	ItemService = require(Services.ItemService),
@@ -33,6 +34,7 @@ local S = {
 local ORDER = {
 	"PlayerDataService",
 	"EconomyService",
+	"ProgressionService",
 	"LoanService",
 	"ItemService",
 	"PlotService", -- 트럭 생성 (CookingService/CustomerService가 Start에서 사용)

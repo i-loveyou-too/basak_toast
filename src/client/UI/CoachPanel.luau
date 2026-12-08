@@ -15,6 +15,9 @@ local Palette = require(Shared.Config.Palette)
 local Menu = require(Shared.Recipes.Menu)
 local Localize = require(Shared.Localization.Localize)
 local Net = require(Shared.Constants.Net)
+local Theme = require(script.Parent.Theme)
+local Kit = require(script.Parent.Kit)
+local CameraController = require(script.Parent.Parent.Controllers.CameraController)
 
 local player = Players.LocalPlayer
 local function locale() return player:GetAttribute("Language") or "ko" end
@@ -30,12 +33,30 @@ local current = { key = nil, args = {}, targets = {}, flags = {} }
 local tourPage = 0
 local shownByVenue, touredByVenue = {}, {}
 local venue
-local truckTour = {
-	{ key = "tutorial.tour1", kinds = { "GriddleSlot", "BreadBin", "ButterDish" } },
-	{ key = "tutorial.tour2", kinds = { "MoldRack", "PitcherHome", "HamTray" } },
-	{ key = "tutorial.tour3", kinds = { "CheeseTray", "SauceBottle", "HoldingSlot" } },
-	{ key = "tutorial.tour4", kinds = { "Board", "WrapStation", "Trash" } },
+-- 푸드트럭은 설명 페이지를 넘기는 둘러보기 대신, 설비를 처음 쓸 때 그 자리에서 소개한다(행동 중심).
+local truckTour = {}
+
+-- 튜토리얼 단계: 코치 문구 키를 5개 묶음으로 나눠 진행도를 보여 준다(한 번 오른 단계는 내려가지 않음).
+local PHASES = {
+	{ name = "phase.open", keys = { "coach.enterTruck", "coach.openWindow", "coach.waitCustomers", "coach.takeOrder" } },
+	{ name = "phase.bread", keys = { "coach.takeButter", "coach.applyButter", "coach.take", "coach.placeOnGriddle", "coach.flip", "coach.flipBurnt" } },
+	{ name = "phase.egg", keys = { "coach.takeMold", "coach.placeMold", "coach.takePitcher", "coach.pour", "coach.liftMold" } },
+	{ name = "phase.build", keys = { "coach.pickUp", "coach.stack", "coach.sauce", "coach.sauceHere", "coach.takeFromTray", "coach.fixBoard", "coach.takeToast" } },
+	{ name = "phase.serve", keys = { "coach.wrap", "coach.takeWrapped", "coach.serve", "shop.coachPickup", "shop.coachDine" } },
 }
+local phaseOf = {}
+for index, phase in PHASES do
+	for _, key in phase.keys do phaseOf[key] = index end
+end
+local phaseReached = 0
+-- 설비 소개: 코치가 처음 가리키는 설비에 한 줄 설명을 덧붙이고 카메라를 돌려 보여 준다.
+local INTRO_KINDS = {
+	Window = true, Customer = true, BreadBin = true, ButterDish = true, GriddleSlot = true, MoldRack = true,
+	PitcherHome = true, HamTray = true, BaconTray = true, CheeseTray = true, Board = true, SauceBottle = true,
+	HoldingSlot = true, WrapStation = true, Trash = true, ShopPickup = true,
+}
+local introKind = nil -- 지금 소개 중인 설비
+local introSeenLocal = {}
 local shopTour = {
 	{ key = "tutorial.shopTour1", kinds = { "Window" } },
 	{ key = "tutorial.shopTour2", kinds = { "ShopPickup", "WrapStation" } },
@@ -174,14 +195,53 @@ local function applyTargets()
 	end
 end
 
+local function introSeen(kind)
+	if introSeenLocal[kind] then return true end
+	for id in string.gmatch(player:GetAttribute("TipsSeen") or "", "[^,]+") do
+		if id == "intro." .. kind then return true end
+	end
+	return false
+end
+
+local function targetKind(inst)
+	if typeof(inst) ~= "Instance" then return nil end
+	local kind = inst:GetAttribute("Interact")
+	if kind == "Item" then
+		local itemKind = inst:GetAttribute("Kind")
+		return itemKind == "EggMold" and "GriddleSlot" or nil
+	end
+	return kind
+end
+
+-- 튜토리얼 중 새 설비가 대상이 되면 소개 문구를 고른다. 이전 소개는 플레이어가 행동해 문구가 바뀌면 본 것으로 저장.
+local function updateIntro(previousKey)
+	if introKind and current.key ~= previousKey then
+		introSeenLocal[introKind] = true
+		Net.get("Tutorial"):FireServer("seen", "intro." .. introKind)
+		introKind = nil
+	end
+	if tutorialDone() ~= false or current.flags.passive then return end
+	local kind = targetKind(current.targets[1])
+	if kind and INTRO_KINDS[kind] and not introSeen(kind) then
+		introKind = kind
+	end
+end
+
 local function render()
 	local show = visible()
 	refs.panel.Visible = show
 	if show then
 		refs.text.Text = tourPage > 0 and T(tour[tourPage].key) or T(current.key, localizeArgs(current.args))
 		local tutorial = tutorialDone() == false
-		refs.badge.Visible = tutorial and (not refs.mobile or tourPage > 0)
-		refs.badge.Text = tourPage > 0 and T("tutorial.tourProgress", { current = tourPage, total = #tour }) or (tutorial and T(venue == "Shop" and "tutorial.shopBadge" or "tutorial.badge") or T("ui.nextStep"))
+		refs.intro.Visible = tourPage == 0 and introKind ~= nil
+		if introKind then refs.intro.Text = "✨ " .. T("intro." .. introKind) end
+		refs.badge.Visible = tutorial and (not refs.mobile or tourPage > 0 or venue ~= "Shop")
+		local phaseText
+		if tutorial and venue ~= "Shop" and phaseReached > 0 then
+			phaseText = T("tutorial.badge", { step = phaseReached, total = #PHASES }) .. " · " .. T(PHASES[phaseReached].name)
+		end
+		refs.badge.Text = tourPage > 0 and T("tutorial.tourProgress", { current = tourPage, total = #tour })
+			or phaseText or (tutorial and T("tutorial.shopBadge") or T("ui.nextStep"))
 		refs.panelStroke.Color = tourPage == 0 and current.flags.urgent and URGENT or GUIDE
 		refs.panelStroke.Thickness = tourPage == 0 and current.flags.urgent and 3 or 2
 	end
@@ -194,19 +254,46 @@ local function render()
 end
 
 local function maybeStartTour()
-	if touredByVenue[venue] or tourPage > 0 or tutorialDone() ~= false then return end
+	if #tour == 0 or touredByVenue[venue] or tourPage > 0 or tutorialDone() ~= false then return end
 	if player:GetAttribute("InKitchen") ~= true or (refs.welcome and refs.welcome.Visible) then return end
 	tourPage = 1
 	render()
 end
 
+local function celebrateStep()
+	local done = refs.stepDone
+	done.Text = "✓ " .. T("tutorial.stepDone")
+	done.Visible = true
+	done.TextTransparency = 0
+	done.BackgroundTransparency = 0
+	Kit.pop(done, 1.25)
+	local token = (done:GetAttribute("Token") or 0) + 1
+	done:SetAttribute("Token", token)
+	task.delay(1.1, function()
+		if done:GetAttribute("Token") ~= token then return end
+		TweenService:Create(done, TweenInfo.new(0.25), { TextTransparency = 1, BackgroundTransparency = 1 }):Play()
+		task.wait(0.26)
+		if done:GetAttribute("Token") == token then done.Visible = false end
+	end)
+end
+
 local function onCoach(key, args, targets, flags)
+	local previousKey = current.key
+	local wasPassive = current.flags and current.flags.passive
 	local changed = key ~= current.key
 	current = { key = key, args = args or {}, targets = targets or {}, flags = flags or {} }
+	local tutorial = tutorialDone() == false
+	if tutorial and phaseOf[key] then phaseReached = math.max(phaseReached, phaseOf[key]) end
+	updateIntro(previousKey)
 	render()
-	if changed and refs.panel.Visible and not refs.mobile then
+	if changed and refs.panel.Visible then
 		refs.scale.Scale = 0.92
 		TweenService:Create(refs.scale, TweenInfo.new(0.22, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+		-- 튜토리얼: 행동이 성공해 다음 단계로 넘어가면 짧게 칭찬하고, 새 대상이 화면 밖이면 시점을 돌려 보여 준다.
+		if tutorial and previousKey and not wasPassive and previousKey ~= "coach.waitCustomers" then celebrateStep() end
+		if tutorial and not current.flags.passive and typeof(current.targets[1]) == "Instance" then
+			CameraController.focus(current.targets[1])
+		end
 	end
 end
 
@@ -311,6 +398,41 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	textLimit.Parent = text
 	refs.text = text
 	refs.panel = panel
+	-- 설비 소개 한 줄 (지금 할 일 위)
+	local intro = Instance.new("TextLabel")
+	intro.Name = "Intro"
+	intro.LayoutOrder = 2
+	intro.BackgroundColor3 = Theme.Color.SuccessSoft
+	intro.Font = Theme.Font.Body
+	intro.TextSize = mobile and 12 or 15
+	intro.TextColor3 = Theme.Color.SuccessText
+	intro.TextWrapped = true
+	intro.AutomaticSize = Enum.AutomaticSize.Y
+	intro.Size = UDim2.fromScale(1, 0)
+	intro.Visible = false
+	intro.Parent = panel
+	Kit.corner(intro, Theme.Radius.Medium)
+	Kit.pad(intro, 10, 4)
+	refs.intro = intro
+	text.LayoutOrder = 3
+	-- 단계 성공 표시 (패널 오른쪽 위에 잠깐)
+	local stepDone = Instance.new("TextLabel")
+	stepDone.Name = "StepDone"
+	stepDone.AnchorPoint = Vector2.new(1, 1)
+	stepDone.Position = UDim2.new(1, 4, 0, -2)
+	stepDone.AutomaticSize = Enum.AutomaticSize.XY
+	stepDone.Size = UDim2.fromOffset(0, 0)
+	stepDone.BackgroundColor3 = Theme.Color.Guide
+	stepDone.TextColor3 = Theme.Color.TextOnDark
+	stepDone.Font = Theme.Font.Display
+	stepDone.TextSize = mobile and 13 or 16
+	stepDone.Visible = false
+	stepDone.ZIndex = 3
+	stepDone.Parent = text -- 패널의 목록 배치에 끼지 않도록 문구 라벨 위에 겹쳐 둔다
+	Kit.corner(stepDone, Theme.Radius.Pill)
+	Kit.pad(stepDone, 10, 3)
+	refs.stepDone = stepDone
+
 	local tourParent = panel
 	if mobile then
 		text.TextSize = 14
@@ -318,7 +440,7 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 		local actions = Instance.new("Frame")
 		actions.Name = "TourActions"
 		actions.Size = UDim2.new(1, 0, 0, 44)
-		actions.LayoutOrder = 3
+		actions.LayoutOrder = 4
 		actions.BackgroundTransparency = 1
 		actions.Visible = false
 		actions.Parent = panel
@@ -327,14 +449,14 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	end
 	local tourNext = button(tourParent, "", Palette.ButterYellow)
 	tourNext.Name = "TourNext"
-	tourNext.LayoutOrder = 3
+	tourNext.LayoutOrder = 4
 	tourNext.Size = UDim2.fromOffset(160, 34)
 	tourNext.TextSize = 16
 	tourNext.Visible = false
 	refs.tourNext = tourNext
 	local tourSkip = button(tourParent, "", Palette.CreamShade)
 	tourSkip.Name = "TourSkip"
-	tourSkip.LayoutOrder = 4
+	tourSkip.LayoutOrder = 5
 	tourSkip.Size = UDim2.fromOffset(160, 30)
 	tourSkip.TextSize = 14
 	tourSkip.Visible = false
@@ -583,6 +705,9 @@ function CoachPanel.restartTutorial()
 	shownByVenue[venue] = nil
 	touredByVenue[venue] = nil
 	tourPage = 0
+	phaseReached = 0
+	introKind = nil
+	table.clear(introSeenLocal)
 	Net.get("Tutorial"):FireServer("restart")
 	maybeShowWelcome()
 end

@@ -278,6 +278,10 @@ end
 
 function CookingService:updateBoard(board)
 	board.part:SetAttribute("Count", #board.layers)
+	-- 클라이언트 주문 카드가 '조립 진행도'를 보여 줄 수 있게 쌓인 순서를 공개한다 (표시 전용)
+	local kinds = table.create(#board.layers)
+	for i, layer in board.layers do kinds[i] = layer.kind end
+	board.part:SetAttribute("Stack", table.concat(kinds, ","))
 	board.part:SetAttribute("Complete", self:boardComplete(board))
 	local top = board.layers[#board.layers]
 	board.part:SetAttribute("Top", top and top.kind or "")
@@ -340,12 +344,42 @@ function CookingService:step(dt: number)
 	end
 end
 
+-- 클라이언트 조리 게이지용 속성. 면이 바뀔 때만 (기준 시간, 시작 시각)을 보내고 클라이언트가 보간한다.
+function CookingService:publishGauge(ts, item)
+	local cook = item.cook
+	local model = item.model
+	local side = cook.down
+	if item.gaugeSide ~= side or item.gaugeFlips ~= cook.flips or not item.gaugeOn then
+		item.gaugeSide, item.gaugeFlips, item.gaugeOn = side, cook.flips, true
+		model:SetAttribute("CookSide", side)
+		model:SetAttribute("CookFlips", cook.flips)
+		model:SetAttribute("CookBase", cook[side])
+		model:SetAttribute("CookOther", cook[side == "a" and "b" or "a"])
+		model:SetAttribute("CookSince", workspace:GetServerTimeNow())
+	end
+	ts.gauged[item] = true
+end
+
+function CookingService:clearGauges(ts, seen)
+	for item in ts.gauged do
+		if not seen[item] then
+			ts.gauged[item] = nil
+			item.gaugeOn = nil
+			if item.model and item.model.Parent then item.model:SetAttribute("CookSince", nil) end
+		end
+	end
+end
+
 function CookingService:refresh()
 	for _, ts in self.trucks do
 		local owner = ts.refs.owner
+		ts.gauged = ts.gauged or {}
+		local seen = {}
 		for _, slot in ts.slots do
 			local item = slot.item
 			if item and item.cook then
+				seen[item] = true
+				self:publishGauge(ts, item)
 				self:applyVisual(item)
 				local side = item.cook.down
 				local state = item.model:GetAttribute("DownState")
@@ -370,6 +404,7 @@ function CookingService:refresh()
 				end
 			end
 		end
+		self:clearGauges(ts, seen)
 	end
 end
 
@@ -467,8 +502,17 @@ function CookingService:placeMold(ts, slot, mold, player)
 	Feedback.fx(player, "Place", slot.part.Position)
 end
 
+-- 튜토리얼 중에는 재료비를 받지 않는다(실수해도 경제적 손실이 없게). 환불도 실제로 낸 금액만 돌려준다.
+function CookingService:ingredientCost(player, ts, kind): number
+	local refs = ts and ts.refs
+	if refs and self.S.CustomerService and self.S.CustomerService.inTutorial and self.S.CustomerService.inTutorial(refs) then
+		return 0
+	end
+	return Cooking.IngredientCost[kind] or 0
+end
+
 function CookingService:pour(player, ts, slot)
-	if not self.S.EconomyService:spend(player, Cooking.IngredientCost.Egg, "ingredient") then
+	if not self.S.EconomyService:spend(player, self:ingredientCost(player, ts, "Egg"), "ingredient") then
 		return Feedback.notify(player, "notify.noMoney", nil, "bad")
 	end
 	local egg = IS:create("Egg", player, ts.id)
@@ -533,13 +577,13 @@ end
 local function source(self, player, ts, target)
 	local kind = SOURCE_KIND[target:GetAttribute("Interact")]
 	local held = IS:getHeld(player)
-	local cost = Cooking.IngredientCost[kind] or 0
+	local cost = self:ingredientCost(player, ts, kind)
 	if held then
 		local untouched = held.kind == kind and (not held.cook or (held.cook.a == 0 and held.cook.b == 0))
 		if untouched then
 			IS:release(player)
 			IS:destroy(held)
-			self.S.EconomyService:refund(player, cost)
+			self.S.EconomyService:refund(player, held.paid or Cooking.IngredientCost[kind] or 0)
 			Feedback.fx(player, "Place")
 			return
 		end
@@ -548,7 +592,9 @@ local function source(self, player, ts, target)
 	if not self.S.EconomyService:spend(player, cost, "ingredient") then
 		return Feedback.notify(player, "notify.noMoney", nil, "bad")
 	end
-	IS:hold(player, IS:create(kind, player, ts.id))
+	local item = IS:create(kind, player, ts.id)
+	item.paid = cost
+	IS:hold(player, item)
 	Feedback.fx(player, "Pick")
 end
 
@@ -884,7 +930,9 @@ H.WrapStation = function(self, player, ts)
 	if not held or held.kind ~= "Toast" then
 		return Feedback.notify(player, "notify.needToast", nil, "bad")
 	end
-	if ts.wrapBusy then
+	-- 포장대에 찾아가지 않은 토스트가 있으면 새 포장을 시작하지 않는다.
+	-- (그대로 덮어쓰면 먼저 포장한 토스트가 포장대 위에 남은 채 집을 수 없게 된다)
+	if ts.wrapBusy or ts.wrapWaiting then
 		return Feedback.notify(player, "notify.wrapBusy", nil, "info")
 	end
 	ts.wrapBusy = true
