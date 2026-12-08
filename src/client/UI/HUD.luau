@@ -836,7 +836,23 @@ local function mountTopHUD(safe, cash, status, mobile)
 	return guide
 end
 
-local ORDER_GAP = 6
+-- 주문 카드 규격 (PC 기준 고정 크기). 모바일/작은 화면은 목록 전체에 UIScale을 걸어 비율을 유지한 채 줄인다.
+local CARD_W, CARD_H = 110, 150
+local ACTION_H, ACTION_GAP = 24, 4
+local ORDER_GAP = 10
+local LIST_PAD = 3
+local MIN_ORDER_SCALE = 0.7
+
+-- 조상까지 모두 보이는 GUI인지 확인 (숨겨진 버튼은 배치 계산에서 뺀다)
+local function shownOnScreen(object)
+	if not object or not object.Parent then return false end
+	local node = object
+	while node and node:IsA("GuiObject") do
+		if not node.Visible then return false end
+		node = node.Parent
+	end
+	return node ~= nil and (not node:IsA("ScreenGui") or node.Enabled)
+end
 
 local function orderSideControls(cash, status)
 	return {
@@ -849,6 +865,7 @@ local function mountOrders(gui, guide, cash, status)
 	local layer = Instance.new("ScreenGui")
 	layer.Name = "BasakOrders"
 	layer.ResetOnSpawn = false
+	-- CoreUISafeInsets: 로블록스 기본 메뉴(상단 바)와 노치 영역을 자동으로 피한다.
 	layer.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	layer.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
 	layer.DisplayOrder = -1
@@ -866,62 +883,104 @@ local function mountOrders(gui, guide, cash, status)
 	list.AnchorPoint = Vector2.new(0.5, 0)
 	list.AutomaticCanvasSize = Enum.AutomaticSize.X
 	list.CanvasSize = UDim2.fromOffset(0, 0)
-	list.ScrollBarThickness = 3
-	list.ScrollBarImageColor3 = Palette.ToastBrown
+	list.ScrollBarThickness = 4
+	list.ScrollBarImageColor3 = Palette.BrownSoft
 	list.ScrollingDirection = Enum.ScrollingDirection.X
+	list.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
 	list.Visible = false
 	list.Parent = area
+	local listPadding = Instance.new("UIPadding")
+	for _, side in { "PaddingLeft", "PaddingRight", "PaddingTop", "PaddingBottom" } do
+		listPadding[side] = UDim.new(0, LIST_PAD)
+	end
+	listPadding.Parent = list
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection = Enum.FillDirection.Horizontal
+	layout.VerticalAlignment = Enum.VerticalAlignment.Top
 	layout.Padding = UDim.new(0, ORDER_GAP)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = list
+	local listScale = Instance.new("UIScale")
+	listScale.Parent = list
 	refs.orderList = list
 
 	local blockers = orderSideControls(cash, status)
+
 	local function resize()
 		local width, height = area.AbsoluteSize.X, area.AbsoluteSize.Y
 		if width <= 0 or height <= 0 then return end
-		local compact = height < 430
-		local cardWidth = compact and 88 or (width < 650 and 100 or 116)
-		local cardHeight = compact and 118 or (width < 650 and 136 or 154)
 		local origin = area.AbsolutePosition
-		local y = math.max(8, guide.AbsolutePosition.Y + guide.AbsoluteSize.Y - origin.Y + 6)
-		local side = 12
-		for _ = 1, #blockers do
-			side = 12
-			local lowest = y
-			local top = origin.Y + y
+		local count, hasActions = 0, false
+		for _, slot in list:GetChildren() do
+			if slot:IsA("Frame") then
+				count += 1
+				hasActions = hasActions or slot.Actions.Visible
+			end
+		end
+		local slotHeight = CARD_H + (hasActions and ACTION_GAP + ACTION_H or 0)
+		for _, slot in list:GetChildren() do
+			if slot:IsA("Frame") then slot.Size = UDim2.fromOffset(CARD_W, slotHeight) end
+		end
+		local designHeight = slotHeight + LIST_PAD * 2
+		-- 카드 줄이 화면 높이의 30%를 넘지 않게 해 조리 시야를 지킨다.
+		local scale = math.clamp(height * 0.3 / designHeight, MIN_ORDER_SCALE, 1)
+
+		-- 주문 카드가 화면 맨 위 중앙을 차지하고, 튜토리얼 안내(guide)는 카드 바로 아래로 내린다.
+		-- 좁은 화면에서 보유금/상태가 안내 아래로 쌓인 경우에만 기존처럼 그 아래에 카드를 둔다.
+		local stacked = cash.Position.Y.Offset > 0
+		local y = 8
+		if stacked then
+			y = math.max(8, cash.AbsolutePosition.Y + cash.AbsoluteSize.Y - origin.Y + 6)
+		end
+
+		local edge = refs.mobile and 4 or 12
+		local available = width - edge * 2
+		for _ = 1, 4 do
+			local top, bottom = origin.Y + y, origin.Y + y + designHeight * scale
+			local left, right, lowest = edge, edge, nil
 			for _, blocker in blockers do
-				if blocker.Visible then
-					local position, size = blocker.AbsolutePosition, blocker.AbsoluteSize
-					if position.Y < top + cardHeight + 31 and position.Y + size.Y > top then
-						local left = position.X - origin.X
-						local edge = left + size.X / 2 < width / 2 and left + size.X or width - left
-						side = math.max(side, edge + 8)
-						lowest = math.max(lowest, position.Y + size.Y - origin.Y + 6)
+				if shownOnScreen(blocker) then
+					local p, s = blocker.AbsolutePosition, blocker.AbsoluteSize
+					if s.X > 0 and s.Y > 0 and p.Y < bottom and p.Y + s.Y > top then
+						if p.X + s.X / 2 < origin.X + width / 2 then
+							left = math.max(left, p.X + s.X - origin.X + 8)
+						else
+							right = math.max(right, origin.X + width - p.X + 8)
+						end
+						lowest = math.max(lowest or 0, p.Y + s.Y - origin.Y + 6)
 					end
 				end
 			end
-			if width - side * 2 >= cardWidth or lowest == y then break end
+			-- 화면 상단 중앙 정렬을 유지하기 위해 좌우 여백은 큰 쪽에 맞춘다.
+			available = width - 2 * math.max(left, right)
+			if refs.mobile then
+				-- 모바일: 카드 3장이 한 화면에 들어오도록 비율을 유지하며 축소
+				local three = 3 * CARD_W + 2 * ORDER_GAP + 2 * LIST_PAD
+				scale = math.clamp(math.min(scale, available / three), MIN_ORDER_SCALE, 1)
+			end
+			if available >= (CARD_W + 2 * LIST_PAD) * scale or not lowest then break end
+			-- 양옆 요소 때문에 카드 한 장도 못 들어가면 그 요소들 아래로 내린다.
 			y = lowest
 		end
 
-		local actions = false
-		for _, slot in list:GetChildren() do
-			if slot:IsA("Frame") then
-				slot.Size = UDim2.fromOffset(cardWidth, cardHeight + 27)
-				slot.Card.Size = UDim2.new(1, 0, 0, cardHeight)
-				slot.Actions.Position = UDim2.fromOffset(0, cardHeight + 3)
-				actions = actions or slot.Actions.Visible
-			end
-		end
-		local contentWidth = #orders * (cardWidth + ORDER_GAP) - ORDER_GAP
-		local available = math.min(726, math.max(cardWidth, width - side * 2))
+		local contentWidth = count * CARD_W + math.max(0, count - 1) * ORDER_GAP + 2 * LIST_PAD
+		local maxWidth = math.max(CARD_W + 2 * LIST_PAD, available / scale)
+		local overflow = contentWidth > maxWidth
+		listScale.Scale = scale
 		list.Position = UDim2.new(0.5, 0, 0, y)
-		list.Size = UDim2.fromOffset(math.clamp(contentWidth, 0, available), cardHeight + (actions and 27 or 0) + 4)
-		list.Visible = #orders > 0
+		-- 넘치면 가로 스크롤 (스크롤바 자리를 카드 아래에 따로 둔다)
+		list.Size = UDim2.fromOffset(math.min(contentWidth, maxWidth), designHeight + (overflow and 6 or 0))
+		list.Visible = count > 0
+
+		local guideY = 0
+		if not stacked and count > 0 then
+			local listBottom = origin.Y + y + (designHeight + (overflow and 6 or 0)) * scale
+			local parentTop = guide.AbsolutePosition.Y - guide.Position.Y.Offset
+			guideY = math.max(0, math.floor(listBottom + 8 - parentTop))
+		end
+		if guide.Position.Y.Offset ~= guideY then guide.Position = UDim2.new(0.5, 0, 0, guideY) end
 	end
+
 	local queued = false
 	local function schedule()
 		if queued then return end
@@ -931,11 +990,14 @@ local function mountOrders(gui, guide, cash, status)
 			resize()
 		end)
 	end
-	table.insert(blockers, area)
-	table.insert(blockers, guide)
-	for _, object in blockers do
-		for _, property in { "AbsoluteSize", "AbsolutePosition", "Visible" } do
-			object:GetPropertyChangedSignal(property):Connect(schedule)
+	local watched = { area, guide }
+	cash:GetPropertyChangedSignal("Position"):Connect(schedule)
+	for _, blocker in blockers do table.insert(watched, blocker) end
+	for _, object in watched do
+		if object then
+			object:GetPropertyChangedSignal("AbsoluteSize"):Connect(schedule)
+			object:GetPropertyChangedSignal("AbsolutePosition"):Connect(schedule)
+			object:GetPropertyChangedSignal("Visible"):Connect(schedule)
 		end
 	end
 	refs.layoutOrders = resize
@@ -1766,19 +1828,61 @@ function HUD.notify(text: string, tone: string?)
 end
 
 ----------------------------------------------------------------------------- 주문 카드
+-- 세로형 미니 카드 110×150 (PC 기준). 모든 요소는 고정 오프셋으로 배치해 글자가 영역을 벗어나지 않게 한다.
+--  상단 4~22   : 주문번호 · (키오스크 표시) · 식사/포장 배지
+--  중앙 26~104 : 3D 토스트 분해도
+--  하단 106~146: 메뉴명 / 수량 · 남은 시간 / 시간 게이지
+
+local CARD_PAD = 7
+local VIEW_TOP, VIEW_H = 26, 78
+local VIEW_W = CARD_W - 12
+local VIEW_FOV = 30
+local VIEW_FILL = 0.94 -- 분해도가 미리보기 칸을 채우는 비율
+local VIEW_DIR = Vector3.new(0.42, 0.62, 1).Unit -- 앞쪽 위에서 비스듬히 내려다보는 시점
+local LAYER_GAP = 0.34 -- 재료 사이 간격 (층 구분이 확실히 보이도록)
+local LAYER_YAW = math.rad(28)
+local URGENT_SECONDS = 30
+
+local TIME_OK_BG, TIME_OK_TEXT = Color3.fromHex("E3EAD9"), Color3.fromHex("5F7A52")
+local TIME_URGENT_BG, TIME_URGENT_TEXT = Color3.fromHex("F7DCD2"), Color3.fromHex("B5523A")
+local VIEW_BG = Color3.fromHex("F1E6D5")
+
+-- 모델 BoundingBox의 8개 꼭짓점이 모두 화면 안에 들어오는 최소 거리로 카메라를 둔다.
+local function fitCamera(camera: Camera, bounds: CFrame, size: Vector3, aspect: number)
+	local look = CFrame.lookAt(VIEW_DIR, Vector3.zero)
+	local right, up, forward = look.RightVector, look.UpVector, look.LookVector
+	local tanV = math.tan(math.rad(camera.FieldOfView / 2)) * VIEW_FILL
+	local tanH = tanV * aspect
+	local half = size / 2
+	local distance = 0
+	for _, sx in { -1, 1 } do
+		for _, sy in { -1, 1 } do
+			for _, sz in { -1, 1 } do
+				local corner = bounds:VectorToWorldSpace(Vector3.new(sx * half.X, sy * half.Y, sz * half.Z))
+				local depth = corner:Dot(forward)
+				distance = math.max(distance,
+					math.abs(corner:Dot(up)) / tanV - depth,
+					math.abs(corner:Dot(right)) / tanH - depth)
+			end
+		end
+	end
+	camera.CFrame = CFrame.lookAt(bounds.Position + VIEW_DIR * distance, bounds.Position)
+end
 
 local function explodedPreview(parent: Instance, layers: { any })
 	local view = Instance.new("ViewportFrame")
 	view.Name = "ExplodedView"
-	view.Position = UDim2.fromScale(0.035, 0.145)
-	view.Size = UDim2.fromScale(0.93, 0.71)
+	view.Position = UDim2.fromOffset((CARD_W - VIEW_W) / 2, VIEW_TOP)
+	view.Size = UDim2.fromOffset(VIEW_W, VIEW_H)
 	view.BorderSizePixel = 0
-	view.BackgroundColor3 = Palette.CreamShade
-	view.Ambient = Color3.fromRGB(133, 120, 107)
-	view.LightColor = Color3.fromRGB(187, 181, 169)
-	view.LightDirection = Vector3.new(-1, -2, -1)
+	view.BackgroundColor3 = VIEW_BG
+	-- 이전 값(Ambient 133 + Light 187)은 윗면이 하얗게 날아갔다. 합이 255 근처가 되도록 낮추고
+	-- 빛을 카메라 쪽 위에서 비춰 윗면/옆면 명암 차이로 층이 구분되게 한다.
+	view.Ambient = Color3.fromRGB(110, 102, 96)
+	view.LightColor = Color3.fromRGB(196, 188, 178)
+	view.LightDirection = Vector3.new(-0.5, -1, -0.7)
 	view.Parent = parent
-	corner(view, UDim.new(0, 5))
+	corner(view, UDim.new(0, 8))
 
 	local world = Instance.new("WorldModel")
 	world.Parent = view
@@ -1789,39 +1893,46 @@ local function explodedPreview(parent: Instance, layers: { any })
 		local kind = type(layer) == "table" and layer.kind or layer
 		local food = ItemVisuals.build(kind)
 		food.Parent = stack
-		food:PivotTo(CFrame.new(0, y, 0))
-		y += (Cooking.LayerHeight[kind] or 0.12) + 0.24
+		food:PivotTo(CFrame.new(0, y, 0) * CFrame.Angles(0, LAYER_YAW, 0))
+		y += (Cooking.LayerHeight[kind] or 0.12) + LAYER_GAP
 		local cooked = Cooking.Colors[kind]
-		if cooked then
-			for _, part in food:GetDescendants() do
-				if part:IsA("BasePart") and not part:GetAttribute("KeepColor") and part.Transparency < 1 then
+		for _, part in food:GetDescendants() do
+			if part:IsA("BasePart") then
+				part.CastShadow = false
+				if cooked and not part:GetAttribute("KeepColor") and part.Transparency < 1 then
 					part.Color = cooked.perfect
 				end
 			end
 		end
 	end
 
-	local bounds, size = stack:GetBoundingBox()
 	local camera = Instance.new("Camera")
-	camera.FieldOfView = 34
-	local direction = Vector3.new(0.29, 0.23, 1).Unit
-	local distance = (size.Y + 0.38) / (2 * math.tan(math.rad(camera.FieldOfView / 2))) + 0.65
-	camera.CFrame = CFrame.lookAt(bounds.Position + direction * distance, bounds.Position)
+	camera.FieldOfView = VIEW_FOV
+	local bounds, size = stack:GetBoundingBox()
+	fitCamera(camera, bounds, size, VIEW_W / VIEW_H)
 	camera.Parent = view
 	view.CurrentCamera = camera
 end
 
-local function cardLabel(card, name, size, x, y, width, height, alignment)
-	local text = label(card, "", size, Palette.BrownDeep)
+local function cardText(parent, name, size, x, y, width, height, alignment, color)
+	local text = Instance.new("TextLabel")
 	text.Name = name
-	text.AutomaticSize = Enum.AutomaticSize.None
-	text.Position = UDim2.fromScale(x, y)
-	text.Size = UDim2.fromScale(width, height)
-	text.TextXAlignment = alignment
+	text.BackgroundTransparency = 1
+	text.Font = FONT
+	text.Text = ""
+	text.TextColor3 = color or Palette.BrownDeep
+	text.Position = UDim2.fromOffset(x, y)
+	text.Size = UDim2.fromOffset(width, height)
+	text.TextXAlignment = alignment or Enum.TextXAlignment.Left
+	text.TextYAlignment = Enum.TextYAlignment.Center
+	-- 한 줄 고정: 칸보다 길면 글자 크기를 줄여 맞춘다 (칸 밖으로 넘치지 않음)
+	text.TextWrapped = false
 	text.TextScaled = true
 	local limit = Instance.new("UITextSizeConstraint")
 	limit.MaxTextSize = size
+	limit.MinTextSize = 8
 	limit.Parent = text
+	text.Parent = parent
 	return text
 end
 
@@ -1829,42 +1940,105 @@ local function makeCard(t)
 	local slot = Instance.new("Frame")
 	slot.Name = "Order" .. t.id
 	slot.BackgroundTransparency = 1
+	slot.Size = UDim2.fromOffset(CARD_W, CARD_H)
 	slot:SetAttribute("Language", locale())
 	slot.Parent = refs.orderList
+
 	local card = Instance.new("Frame")
 	card.Name = "Card"
-	card.Size = UDim2.fromScale(1, 1)
+	card.Size = UDim2.fromOffset(CARD_W, CARD_H)
 	card.BackgroundColor3 = Palette.CreamLight
+	card.ClipsDescendants = true
 	card.Parent = slot
-	corner(card, UDim.new(0, 9))
-	stroke(card, 0.73).Thickness = 1
+	corner(card, UDim.new(0, 12))
+	local edge = stroke(card, 0.45)
+	edge.Name = "Edge"
+	edge.Thickness = 1.5
+	edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
-	local left, right = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
-	cardLabel(card, "Number", 14, 0.065, 0.025, 0.32, 0.10, left).Text = "#" .. t.number
-	cardLabel(card, "Fulfilment", 12, 0.40, 0.025, 0.535, 0.10, right)
-	cardLabel(card, "Title", 14, 0.065, 0.865, 0.68, 0.095, left)
-	cardLabel(card, "Quantity", 14, 0.76, 0.865, 0.175, 0.095, right)
-	if t.channel == "Delivery" then
-		local timer = cardLabel(card, "DeliveryTimer", 12, 0.065, 0.765, 0.87, 0.09, right)
-		timer.BackgroundColor3 = Palette.CreamLight
-		timer.BackgroundTransparency = 0.12
-		corner(timer, UDim.new(0, 4))
+	-- 상단: 주문번호 (+ 키오스크 표시)
+	local head = Instance.new("Frame")
+	head.Name = "Head"
+	head.BackgroundTransparency = 1
+	head.Position = UDim2.fromOffset(CARD_PAD, 4)
+	head.Size = UDim2.fromOffset(44, 18)
+	head.Parent = card
+	local headLayout = Instance.new("UIListLayout")
+	headLayout.FillDirection = Enum.FillDirection.Horizontal
+	headLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	headLayout.Padding = UDim.new(0, 3)
+	headLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	headLayout.Parent = head
+	local number = label(head, "#" .. t.number, 15, Palette.BrownDeep)
+	number.Name = "Number"
+	number.LayoutOrder = 1
+	if t.channel == "Kiosk" then
+		local mark = label(head, Channels.Devices.Kiosk.mark, 10, Palette.CreamLight)
+		mark.Name = "ChannelMark"
+		mark.LayoutOrder = 2
+		mark.AutomaticSize = Enum.AutomaticSize.None
+		mark.Size = UDim2.fromOffset(13, 13)
+		mark.BackgroundTransparency = 0
+		mark.BackgroundColor3 = Palette.BrownSoft
+		corner(mark, UDim.new(0, 4))
 	end
+
+	-- 상단 오른쪽: 식사/포장/배달 배지 (아이콘 + 짧은 글자)
+	local badge = Instance.new("Frame")
+	badge.Name = "FulfilmentBadge"
+	badge.AnchorPoint = Vector2.new(1, 0)
+	badge.Position = UDim2.new(1, -6, 0, 5)
+	badge.Size = UDim2.fromOffset(52, 17)
+	badge.BackgroundColor3 = Palette.MilkCream
+	badge.Parent = card
+	corner(badge, UDim.new(1, 0))
+	cardText(badge, "Fulfilment", 11, 3, 0, 46, 17, Enum.TextXAlignment.Center)
+
 	local menu = Menu.Items[t.menuId]
 	if menu then explodedPreview(card, menu.layers) end
 
-	-- Keep order actions below the ticket so every recipe preview stays the same size.
+	-- 하단: 메뉴명 / 수량 · 남은 시간 / 게이지
+	local inner = CARD_W - CARD_PAD * 2
+	cardText(card, "Title", 14, CARD_PAD, 106, inner, 16)
+	cardText(card, "Quantity", 14, CARD_PAD, 124, 34, 15)
+	local timePill = Instance.new("Frame")
+	timePill.Name = "TimePill"
+	timePill.AnchorPoint = Vector2.new(1, 0)
+	timePill.Position = UDim2.new(1, -CARD_PAD + 1, 0, 123)
+	timePill.Size = UDim2.fromOffset(52, 17)
+	timePill.BackgroundColor3 = TIME_OK_BG
+	timePill.Parent = card
+	corner(timePill, UDim.new(1, 0))
+	cardText(timePill, "Time", 12, 3, 0, 46, 17, Enum.TextXAlignment.Center, TIME_OK_TEXT)
+
+	local barBack = Instance.new("Frame")
+	barBack.Name = "BarBack"
+	barBack.BackgroundColor3 = Palette.CreamShade
+	barBack.Position = UDim2.fromOffset(CARD_PAD, CARD_H - 8)
+	barBack.Size = UDim2.fromOffset(inner, 4)
+	barBack.Parent = card
+	corner(barBack, UDim.new(1, 0))
+	local bar = Instance.new("Frame")
+	bar.Name = "Bar"
+	bar.BorderSizePixel = 0
+	bar.BackgroundColor3 = Palette.SageGreen
+	bar.Size = UDim2.fromScale(1, 1)
+	bar.Parent = barBack
+	corner(bar, UDim.new(1, 0))
+
+	-- 주문 버튼은 카드 아래 별도 줄에 두어 모든 카드의 미리보기 크기를 같게 유지한다.
 	local actions = Instance.new("Frame")
 	actions.Name = "Actions"
 	actions.BackgroundTransparency = 1
-	actions.Size = UDim2.new(1, 0, 0, 24)
+	actions.Position = UDim2.fromOffset(0, CARD_H + ACTION_GAP)
+	actions.Size = UDim2.fromOffset(CARD_W, ACTION_H)
 	actions.Visible = false
 	actions.Parent = slot
 	local actionLayout = Instance.new("UIListLayout")
 	actionLayout.FillDirection = Enum.FillDirection.Horizontal
 	actionLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	actionLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	actionLayout.Padding = UDim.new(0, 3)
+	actionLayout.Padding = UDim.new(0, 4)
 	actionLayout.Parent = actions
 	local function actionButton(name, caption, color)
 		local button = Instance.new("TextButton")
@@ -1876,12 +2050,16 @@ local function makeCard(t)
 		button.Font = FONT
 		button.Text = caption
 		button.TextScaled = true
+		button.TextWrapped = false
+		button.AutoButtonColor = true
 		button.Parent = actions
 		local limit = Instance.new("UITextSizeConstraint")
 		limit.MaxTextSize = 12
+		limit.MinTextSize = 8
 		limit.Parent = button
 		pad(button, 4, 0)
-		corner(button, UDim.new(0, 6))
+		corner(button, UDim.new(0, 7))
+		stroke(button, 0.75).Thickness = 1
 		return button
 	end
 
@@ -1919,21 +2097,21 @@ local function makeCard(t)
 		if shelf then Net.get("Interact"):FireServer(shelf, nil, t.id) end
 	end)
 
-	local barBack = Instance.new("Frame")
-	barBack.Name = "BarBack"
-	barBack.BackgroundColor3 = Palette.CreamShade
-	barBack.Position = UDim2.new(0.065, 0, 1, -5)
-	barBack.Size = UDim2.new(0.87, 0, 0, 3)
-	barBack.Parent = card
-	corner(barBack, UDim.new(1, 0))
-	local bar = Instance.new("Frame")
-	bar.Name = "Bar"
-	bar.BackgroundColor3 = Palette.SageGreen
-	bar.Size = UDim2.fromScale(1, 1)
-	bar.Parent = barBack
-	corner(bar, UDim.new(1, 0))
+	-- 새 주문이 들어오면 살짝 튀어나오며 눈에 띄게 한다.
+	local pop = Instance.new("UIScale")
+	pop.Scale = 0.85
+	pop.Parent = card
+	TweenService:Create(pop, TweenInfo.new(0.22, Enum.EasingStyle.Back), { Scale = 1 }):Play()
 
 	return slot
+end
+
+local function shortMenuName(menuId)
+	local key = "menu.short." .. menuId
+	local short = T(key)
+	if short ~= key then return short end
+	local menu = Menu.Items[menuId]
+	return menu and T(menu.nameKey) or menuId
 end
 
 function HUD.setOrders(list)
@@ -1952,15 +2130,20 @@ function HUD.setOrders(list)
 		slot.LayoutOrder = i
 
 		local card = slot.Card
-		local menu = Menu.Items[t.menuId]
 		local delivery = t.channel == "Delivery"
 		local dineIn = t.fulfilment == "DineIn"
-		card.Title.Text = menu and T(menu.nameKey) or t.menuId
+		card.Title.Text = shortMenuName(t.menuId)
 		card.Quantity.Text = "×" .. (t.quantity or 1)
-		if delivery or t.channel == "Kiosk" then
-			card.Fulfilment.Text = T("channel." .. t.channel)
+		local badge = card.FulfilmentBadge
+		if delivery then
+			badge.Fulfilment.Text = "🛵 " .. T("order.delivery")
+			badge.BackgroundColor3 = Palette.ButterYellow
+		elseif dineIn then
+			badge.Fulfilment.Text = "🍴 " .. T("order.dine")
+			badge.BackgroundColor3 = Palette.MilkCream
 		else
-			card.Fulfilment.Text = dineIn and (T("shop.DineIn"):match("^(.-) ·") or T("shop.DineIn")) or T("shop.Takeout")
+			badge.Fulfilment.Text = "🛍 " .. T("order.takeout")
+			badge.BackgroundColor3 = Palette.MilkCream
 		end
 		card:SetAttribute("Deadline", t.deadline)
 		card:SetAttribute("Total", t.patienceTotal)
@@ -2004,23 +2187,39 @@ function HUD.updateTimers()
 			local total = card:GetAttribute("Total")
 			local status = card:GetAttribute("Status")
 			local bar = card.BarBack.Bar
-			local timer = card:FindFirstChild("DeliveryTimer")
+			local pill = card.TimePill
+			local edge = card.Edge
 			local timed = deadline and total and status ~= "Served" and status ~= "Cancelled" and status ~= "Rejected"
-			if timer then
-				local left = deadline and math.max(0, math.ceil(deadline - now)) or 0
-				timer.Text = timed and string.format("%s  %d:%02d", T("status." .. status), math.floor(left / 60), left % 60)
-					or T("status." .. status)
+			local left = timed and math.max(0, math.ceil(deadline - now)) or 0
+			local urgent = timed and left <= URGENT_SECONDS
+			if timed and status ~= "AwaitingPickup" then
+				pill.Time.Text = string.format("%02d:%02d", math.floor(left / 60), left % 60)
+			else
+				-- 시간 제한이 없는 주문(튜토리얼)·기사 대기 등은 상태를 보여 준다.
+				pill.Time.Text = status and T("status." .. status) or ""
 			end
+			pill.BackgroundColor3 = urgent and TIME_URGENT_BG or TIME_OK_BG
+			pill.Time.TextColor3 = urgent and TIME_URGENT_TEXT or TIME_OK_TEXT
+
 			if timed then
 				local f = math.clamp((deadline - now) / total, 0, 1)
 				bar.Size = UDim2.fromScale(f, 1)
-				bar.BackgroundColor3 = f > 0.35 and Palette.SageGreen or Palette.TomatoRed
+				bar.BackgroundColor3 = urgent and Palette.TomatoRed or (f > 0.35 and Palette.SageGreen or Palette.ButterDeep)
 			elseif status ~= "Cancelled" and status ~= "Rejected" then
 				-- 시간 제한 없는 주문(튜토리얼)과 완료 주문은 가득 찬 막대
 				bar.Size = UDim2.fromScale(1, 1)
 				bar.BackgroundColor3 = Palette.SageGreen
 			else
 				bar.Size = UDim2.fromScale(0, 1)
+			end
+
+			-- 30초 이하: 빨간 테두리 / 완성: 초록 테두리
+			if urgent then
+				edge.Color, edge.Thickness, edge.Transparency = Palette.TomatoRed, 2.5, 0
+			elseif status == "Ready" then
+				edge.Color, edge.Thickness, edge.Transparency = Palette.SageGreen, 2.5, 0
+			else
+				edge.Color, edge.Thickness, edge.Transparency = Palette.ToastBrown, 1.5, 0.45
 			end
 		end
 	end
