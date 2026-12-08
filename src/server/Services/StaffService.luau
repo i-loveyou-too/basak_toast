@@ -143,7 +143,7 @@ function Service:pay(state, roster)
 		state.workers[record.id] = { record = record, model = model, index = index }
 	end
 	local onDuty = next(state.workers) ~= nil
-	if fullyPaid and onDuty then
+	if onDuty and not state.paidUntil then
 		state.paidUntil = os.clock() + Staff.ShiftMinutes * 60
 		state.owner:SetAttribute("StaffPaidUntil", workspace:GetServerTimeNow() + Staff.ShiftMinutes * 60)
 	end

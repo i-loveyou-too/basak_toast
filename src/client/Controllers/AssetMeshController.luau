@@ -10,6 +10,8 @@ local Geometry = Shared.Visuals.AssetGeometry
 local Controller = {}
 local cache = {}
 local active = {}
+local fallbackOwners = {}
+local occluderFades = {}
 local queued = {}
 local working = false
 local disabled = false
@@ -71,12 +73,47 @@ local function getTemplate(id)
 	return result
 end
 
+local function updateMeshFade(entry)
+	local modifier = 0
+	for fallback in entry.fallback do
+		local fade = occluderFades[fallback]
+		if fade then modifier = math.max(modifier, fade.modifier) end
+	end
+	entry.part.LocalTransparencyModifier = modifier
+end
+
+-- The camera raycasts against the original geometry. Keep it hidden when a
+-- skin is loaded and fade the visible mesh instead.
+function Controller.setOccluderFade(fallback, modifier)
+	local entry = fallbackOwners[fallback]
+	local fade = occluderFades[fallback]
+	if modifier then
+		if not fade then
+			fade = { previous = entry and entry.fallback[fallback] or fallback.LocalTransparencyModifier }
+			occluderFades[fallback] = fade
+		end
+		fade.modifier = modifier
+	elseif fade then
+		occluderFades[fallback] = nil
+		modifier = fade.previous
+	end
+	if entry then
+		updateMeshFade(entry)
+	elseif modifier and fallback.Parent then
+		fallback.LocalTransparencyModifier = modifier
+	end
+end
+
 local function remove(anchor)
 	local entry = active[anchor]
 	if not entry then return end
 	for _, connection in entry.connections do connection:Disconnect() end
 	if entry.part then entry.part:Destroy() end
-	for fallback, modifier in entry.fallback do fallback.LocalTransparencyModifier = modifier end
+	for fallback, modifier in entry.fallback do
+		fallbackOwners[fallback] = nil
+		local fade = occluderFades[fallback]
+		fallback.LocalTransparencyModifier = fade and fade.modifier or modifier
+	end
 	active[anchor] = nil
 end
 
@@ -143,8 +180,11 @@ local function attach(anchor)
 				return
 			end
 			if entry.fallback[original] == nil then
-				entry.fallback[original] = original.LocalTransparencyModifier
+				local fade = occluderFades[original]
+				entry.fallback[original] = fade and fade.previous or original.LocalTransparencyModifier
+				fallbackOwners[original] = entry
 				original.LocalTransparencyModifier = 1
+				if fade then updateMeshFade(entry) end
 			end
 			if ref.Name == "PrimaryVisual" and not primary then
 				primary = original

@@ -956,10 +956,14 @@ do
 	local state = Service.shifts[refs.id]
 	check("open pays affordable workers once and leaves others off duty",
 		data.cash == 0 and state.workers[1] ~= nil and state.workers[2] == nil and attributes.StaffOnDuty)
+	check("partial payment starts a paid period",
+		state.paidUntil and state.paidUntil > os.clock() and attributes.StaffPaidUntil == serverTime + Staff.ShiftMinutes * 60)
+	local paidUntil = state.paidUntil
 	check("no mid-shift dismissal", Service:manage(owner, refs, "fire", 2) == "closeFirst")
 	data.cash = Staff.ShiftWage * 2
 	check("pay retries unpaid workers only", Service:manage(owner, refs, "pay") == "paid"
 		and Service:manage(owner, refs, "pay") == "paid" and data.cash == Staff.ShiftWage)
+	check("retrying payment keeps the paid period deadline", state.paidUntil == paidUntil)
 	local worker = state.workers[1]
 	for _ = 1, 6 do Service:run(state, worker, "Grill", nil, nil, function(valid) return valid() end) end
 	Service:run(state, worker, "Grill", nil, nil, function() return false end)

@@ -12,6 +12,7 @@ local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local ContextActionService = game:GetService("ContextActionService")
 
+local AssetMeshController = require(script.Parent.AssetMeshController)
 local Net = require(ReplicatedStorage:WaitForChild("Shared").Constants.Net)
 
 local player = Players.LocalPlayer
@@ -370,15 +371,15 @@ end
 
 function CameraController.updateOccluders(cam, anchor, enabled)
 	if not enabled or not cam or not anchor then
-		for part, old in faded do
-			if part.Parent then part.LocalTransparencyModifier = old end
+		for part in faded do
+			AssetMeshController.setOccluderFade(part, nil)
 		end
 		table.clear(faded)
 		return
 	end
 	local t = os.clock()
 	if t - lastOccluderScan < 0.15 then
-		for part in faded do part.LocalTransparencyModifier = OCCLUDER_FADE end
+		for part in faded do AssetMeshController.setOccluderFade(part, OCCLUDER_FADE) end
 		return
 	end
 	lastOccluderScan = t
@@ -406,16 +407,15 @@ function CameraController.updateOccluders(cam, anchor, enabled)
 			table.insert(exclude, part)
 		end
 	end
-	for part, old in faded do
+	for part in faded do
 		if not hits[part] then
-			if part.Parent then part.LocalTransparencyModifier = old end
-			faded[part] = nil
+			AssetMeshController.setOccluderFade(part, nil)
 		end
 	end
 	for part in hits do
-		if faded[part] == nil then faded[part] = part.LocalTransparencyModifier end
-		part.LocalTransparencyModifier = OCCLUDER_FADE
+		AssetMeshController.setOccluderFade(part, OCCLUDER_FADE)
 	end
+	faded = hits
 end
 
 ----------------------------------------------------------------------------- 시점 단계·대상 보여 주기
