@@ -134,7 +134,8 @@ function Service:pay(state, roster)
 		local z = -1.95 - math.floor((index - 1) / 2) * 0.55
 		local name = Staff.Names[(record.id - 1) % #Staff.Names + 1] .. " #" .. record.id
 		local model = Visual.build(name, record.id, state.refs.model, state.refs.local_(x, 1.4, z))
-		Appearance.uniform(model, self.S.CosmeticService:equipped(state.owner, "Uniform"))
+		local uniform = self.S.PlayerDataService:get(state.owner).cosmetics.equipped.Uniform
+		if uniform then Appearance.uniform(model, uniform) end
 		model:SetAttribute("StaffId", record.id)
 		state.workers[record.id] = { record = record, model = model, index = index }
 	end

@@ -222,6 +222,7 @@ function PlayerDataService:load(player: Player)
 	local profile = {
 		data = data, canSave = canSave, key = key, dirty = false,
 		savedLoanRevision = loanRevision(data),
+		savedCosmeticRevision = data.cosmetics.revision,
 	}
 	self.profiles[player] = profile
 	self:publish(player)
@@ -284,15 +285,21 @@ function PlayerDataService:save(player: Player, final: boolean?)
 	snapshot.schema = SCHEMA_VERSION
 	snapshot.savedAt = os.time()
 	local revision = loanRevision(snapshot)
+	local cosmeticRevision = snapshot.cosmetics.revision
 	local conflicted = false
 	local ok, err = withRetry(function()
 		self.store:UpdateAsync(profile.key, function(stored)
 			local storedRevision = loanRevision(stored)
 			-- Reject a stale session. The snapshot revision also recognizes a retried write.
 			conflicted = storedRevision ~= profile.savedLoanRevision and storedRevision ~= revision
+			local previousCosmetics = stored and stored.cosmetics
+			local storedCosmeticRevision = previousCosmetics and previousCosmetics.revision
+			if storedCosmeticRevision ~= profile.savedCosmeticRevision and storedCosmeticRevision ~= cosmeticRevision then
+				conflicted = true
+			end
 			if conflicted then return nil end
 			-- Pass grants can arrive while an older server is still saving.
-			local previous = stored and stored.cosmetics and stored.cosmetics.passes
+			local previous = previousCosmetics and previousCosmetics.passes
 			if previous then
 				for id, purchase in previous do
 					snapshot.cosmetics.passes[id] = purchase
@@ -304,9 +311,10 @@ function PlayerDataService:save(player: Player, final: boolean?)
 	profile.saving = false
 	if ok and not conflicted then
 		profile.savedLoanRevision = revision
-		profile.dirty = loanRevision(profile.data) ~= revision
+		profile.savedCosmeticRevision = cosmeticRevision
+		profile.dirty = loanRevision(profile.data) ~= revision or profile.data.cosmetics.revision ~= cosmeticRevision
 	elseif conflicted then
-		warn("[PlayerData] 다른 세션의 대출 상환이 먼저 저장되었습니다:", player.Name)
+		warn("[PlayerData] 다른 세션의 데이터가 먼저 저장되었습니다:", player.Name)
 	else
 		warn("[PlayerData] 저장 실패:", player.Name, err)
 	end

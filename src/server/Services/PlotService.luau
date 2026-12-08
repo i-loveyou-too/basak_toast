@@ -155,6 +155,7 @@ function PlotService:onPlayerAdded(player: Player)
 			local shop = profile.data.shop
 			refs.owner = player
 			refs.shop.owner = player
+			refs.shop.cosmeticFurniture = profile.data.cosmetics.equipped.Furniture
 			self.S.ShopService:restore(refs.shop, shop)
 			self.S.CosmeticService:apply(player, "Truck", profile.data.cosmetics.equipped.Truck)
 			self.S.CookingService:applyEquipment(id, profile.data.unlocks.equipment)
@@ -193,7 +194,10 @@ function PlotService:release(player: Player)
 			refs.owner = nil
 			refs.ownerTag.Enabled = false
 			if not refs.isShop then refs.ownerSignAnchor.Color = Palette.CreamLight end
-			if refs.isShop then self.S.ShopService:restore(refs, { level = 0, furniture = {} }) end
+			if refs.isShop then
+				refs.cosmeticFurniture = nil
+				self.S.ShopService:restore(refs, { level = 0, furniture = {} })
+			end
 		end
 	end
 	self.S.OrderService:clearOwner(player.UserId)

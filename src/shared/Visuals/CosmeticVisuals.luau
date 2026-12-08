@@ -5,6 +5,7 @@ local Palette = require(script.Parent.Parent.Config.Palette)
 local Shapes = require(script.Parent.Shapes)
 local Items = require(script.Parent.ItemVisuals)
 local Visual = {}
+local fallback
 
 local function asset(id, variant)
 	local folder = ReplicatedStorage:FindFirstChild("CosmeticAssets")
@@ -55,7 +56,7 @@ end
 function Visual.apron(character, id)
 	local torso = character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")
 	if not torso then return end
-	local model = id and (asset(id, "World") or Visual.preview(id))
+	local model = id and (asset(id, "World") or fallback(id))
 	local cf = torso.CFrame * CFrame.new(0, -torso.Size.Y * 0.30, -torso.Size.Z / 2 - 0.07)
 	display(character, cf, model)
 	if model then
@@ -93,10 +94,8 @@ function Visual.wrap(height, id)
 	return wrap
 end
 
-function Visual.preview(id)
+fallback = function(id)
 	local item = Catalog.items[id]
-	local preview = asset(id, "Preview")
-	if preview then return preview end
 	if item.slot == "Wrap" then return Visual.wrap(1, id) end
 	local model = Instance.new("Model")
 	local function block(size, position, color)
@@ -128,6 +127,10 @@ function Visual.preview(id)
 	end
 	model.WorldPivot = CFrame.identity
 	return model
+end
+
+function Visual.preview(id)
+	return asset(id, "Preview") or fallback(id)
 end
 
 return Visual

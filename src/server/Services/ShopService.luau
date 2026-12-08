@@ -66,10 +66,6 @@ end
 function ShopService:render(refs, level)
 	refs.plan = Layout.plan(level, refs.layout)
 	Builder.renderFurniture(refs, refs.layout, function(player, id, part) self:clean(player, refs, id, part) end)
-	if refs.owner then
-		local cosmetics = self.S.CosmeticService
-		cosmetics:apply(refs.owner, "Furniture", cosmetics:equipped(refs.owner, "Furniture"))
-	end
 end
 
 function ShopService:manage(player, refs, data, action, id, x, z)

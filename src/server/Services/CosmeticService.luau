@@ -1,4 +1,5 @@
 --!nonstrict
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local Marketplace = game:GetService("MarketplaceService")
 local RunService = game:GetService("RunService")
@@ -76,10 +77,17 @@ end
 function Service:save(player)
 	local profiles = self.S.PlayerDataService
 	profiles:markDirty(player)
+	local session = self.sessions[player]
+	if not session then return end
+	session.saveRequested = true
+	if session.saving then return end
+	session.saving = true
 	task.defer(function()
-		if player.Parent == Players and not profiles:save(player, true) then
-			self:publish(player, "savePending")
+		while session.saveRequested and self.sessions[player] == session and player.Parent == Players do
+			session.saveRequested = false
+			if not profiles:save(player, true) then self:publish(player, "savePending") end
 		end
+		session.saving = false
 	end)
 end
 
@@ -88,10 +96,11 @@ function Service:verifyPass(player, session, id)
 	if not data or not self.passIds[id] then return nil end
 	if data.cosmetics.passes[id] then return true end
 	local ok, ownership = pcall(function()
-		return Marketplace:GetPassOwnershipAsync(player.UserId, self.passIds[id])
+		return Marketplace:GetPassOwnershipAsync(player, self.passIds[id])
 	end)
 	if not ok or self.sessions[player] ~= session or player.Parent ~= Players
 		or self.S.PlayerDataService:get(player) ~= data then return nil end
+	if type(ownership) ~= "table" then return nil end
 	if ownership.Owned ~= true then return false end
 	if not data.cosmetics.passes[id] then
 		data.cosmetics.passes[id] = { at = os.time(), passId = self.passIds[id] }
@@ -124,13 +133,18 @@ function Service:load(player)
 	local function apply(character)
 		Appearance.apron(character, self:equipped(player, "Apron"))
 	end
-	player.CharacterAdded:Connect(function(character)
+	local function watchCharacter(character)
 		task.spawn(function()
-			local torso = character:WaitForChild("UpperTorso", 5) or character:FindFirstChild("Torso")
+			local humanoid = character:WaitForChild("Humanoid", 5)
+			if not humanoid then return end
+			local torsoName = humanoid.RigType == Enum.HumanoidRigType.R6 and "Torso" or "UpperTorso"
+			local torso = character:WaitForChild(torsoName, 5)
 			if torso and player.Character == character then apply(character) end
 		end)
-	end)
-	if player.Character then apply(player.Character) end
+	end
+	player.CharacterAdded:Connect(watchCharacter)
+	if player.Character then watchCharacter(player.Character) end
+	self:publish(player)
 	self:refreshPasses(player)
 end
 
@@ -147,6 +161,7 @@ function Service:apply(player, slot, id)
 	elseif slot == "Apron" and player.Character then
 		Appearance.apron(player.Character, id)
 	elseif slot == "Furniture" and shop then
+		shop.cosmeticFurniture = id
 		for _, entry in shop.furnitureModels do
 			if entry.theme then Appearance.furniture(entry.model, entry.theme, id) end
 		end
@@ -172,6 +187,7 @@ function Service:manage(player, session, action, id)
 		local equipped = action == "equip" and id or nil
 		if state.equipped[item.slot] == equipped then return end
 		state.equipped[item.slot] = equipped
+		state.revision = HttpService:GenerateGUID(false)
 		self:save(player)
 		self:apply(player, item.slot, equipped)
 	elseif action == "buy" then
@@ -180,6 +196,7 @@ function Service:manage(player, session, action, id)
 		if item.cash then
 			if not self.S.EconomyService:spend(player, item.cash, "cosmetic") then return "noCash" end
 			state.cash[id] = { at = os.time(), price = item.cash }
+			state.revision = HttpService:GenerateGUID(false)
 			self:save(player)
 			return "purchased"
 		end

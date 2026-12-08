@@ -7,6 +7,8 @@ local Palette = require(Shared.Config.Palette)
 local Shapes = require(Shared.Visuals.Shapes)
 local TruckBuilder = require(script.Parent.TruckBuilder)
 
+local Appearance = require(Shared.Visuals.CosmeticVisuals)
+
 local Builder = {}
 local FLOOR = 1.4
 
@@ -175,7 +177,9 @@ function Builder.renderFurniture(refs, furniture, clean)
 					table.insert(parts, part)
 				end
 			end)
-			refs.furnitureModels[id].theme = { cf = cf, kind = item.kind, parts = parts }
+			local theme = { cf = cf, kind = item.kind, parts = parts }
+			refs.furnitureModels[id].theme = theme
+			if refs.cosmeticFurniture then Appearance.furniture(model, theme, refs.cosmeticFurniture) end
 		end
 		model.Parent = refs.furniture
 	end

@@ -5,6 +5,10 @@
     "ReplicatedStorage": {
       "Shared": {
         "$path": "src/shared"
+      },
+      "CosmeticAssets": {
+        "$className": "Folder",
+        "$path": "assets/Cosmetics"
       }
     },
     "ServerScriptService": {

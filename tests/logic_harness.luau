@@ -1285,5 +1285,81 @@ do
 		PlayerData:load(borrower).data.loan.repaid == 100 and attributes.LoanRemaining == 109900)
 end
 
+-------------------------------------------------- Cosmetics
+do
+	local buyer = { UserId = 241, Parent = services.Players, SetAttribute = function() end, GetAttribute = function() end }
+	local dataService = vrequire(serverRoot.Services.PlayerDataService)
+	local saved = { schema = 7, cash = 6000 }
+	dataService.store = {
+		GetAsync = function() return dataService.copy(saved) end,
+		UpdateAsync = function(_, _, transform) saved = transform(dataService.copy(saved)) or saved end,
+	}
+	local economy = vrequire(serverRoot.Services.EconomyService)
+	economy:Init({ PlayerDataService = dataService })
+	local ownership, prompts = { Active = true, Owned = false }, 0
+	services.MarketplaceService = {
+		GetPassOwnershipAsync = function(_, player, pass)
+			assert(player == buyer and pass == 2410)
+			return ownership
+		end,
+		PromptGamePassPurchase = function(_, player, pass)
+			assert(player == buyer and pass == 2410)
+			prompts += 1
+		end,
+	}
+	G.task.defer = function(fn) fn() end
+	local cosmetics = setmetatable({ publish = function() end }, { __index = vrequire(serverRoot.Services.CosmeticService) })
+	cosmetics:Init({
+		PlayerDataService = dataService,
+		EconomyService = economy,
+		PlotService = { assignments = {}, getShopPlot = function() end, getTruck = function() end },
+	})
+	local session = {}
+	cosmetics.sessions[buyer] = session
+	local state = dataService:load(buyer).data
+	local stale = table.clone(buyer)
+	dataService:load(stale)
+	check("legacy profile gets empty cosmetic history", next(state.cosmetics.cash) == nil and next(state.cosmetics.equipped) == nil)
+	check("unowned cosmetics cannot be equipped", cosmetics:manage(buyer, session, "equip", "SageTruck") == "unowned")
+	check("missing pass ID disables purchase", cosmetics:manage(buyer, session, "buy", "StaffSlot") == "disabled" and prompts == 0)
+	check("cash purchase is charged once", cosmetics:manage(buyer, session, "buy", "SageTruck") == "purchased"
+		and cosmetics:manage(buyer, session, "buy", "SageTruck") == "owned" and state.cash == 1000)
+	check("stale profile cannot overwrite a cash purchase", not dataService:save(stale))
+	check("cannot afford furniture theme", cosmetics:manage(buyer, session, "buy", "SageFurniture") == "noCash")
+	cosmetics:manage(buyer, session, "equip", "SageTruck")
+	state = dataService:load(buyer).data
+	check("purchase and equipped skin survive reload", state.cash == 1000 and state.cosmetics.cash.SageTruck.price == 5000
+		and state.cosmetics.equipped.Truck == "SageTruck")
+	cosmetics:manage(buyer, session, "unequip", "SageTruck")
+	check("unequip survives reload", dataService:load(buyer).data.cosmetics.equipped.Truck == nil)
+
+	cosmetics.passIds.StaffSlot = 2410
+	cosmetics.sessions[stale] = {}
+	dataService.profiles[stale].canSave = false
+	check("data outage blocks purchase prompts", cosmetics:manage(stale, cosmetics.sessions[stale], "buy", "StaffSlot") == "offline"
+		and prompts == 0)
+	check("trial alone cannot grant staff slot", cosmetics:verifyPass(buyer, session, "StaffSlot") == false
+		and dataService:get(buyer).cosmetics.passes.StaffSlot == nil)
+	cosmetics:manage(buyer, session, "buy", "StaffSlot")
+	check("open purchase prompt blocks repeated prompts", cosmetics:manage(buyer, session, "buy", "StaffSlot") == "pending" and prompts == 1)
+	ownership = { Owned = true, Active = true }
+	check("verified pass grants permanent staff slot", cosmetics:verifyPass(buyer, session, "StaffSlot") == true)
+	local grant = dataService:get(buyer).cosmetics.passes.StaffSlot
+	check("repeated verification preserves the same grant", cosmetics:verifyPass(buyer, session, "StaffSlot") == true
+		and dataService:get(buyer).cosmetics.passes.StaffSlot == grant)
+	state = dataService:load(buyer).data
+	check("verified pass persists", state.cosmetics.passes.StaffSlot.passId == 2410)
+	state.cosmetics.passes.StaffSlot = nil
+	dataService:save(buyer)
+	state = dataService:load(buyer).data
+	check("stale profile save preserves verified pass history", state.cosmetics.passes.StaffSlot.passId == 2410)
+
+	local staff = setmetatable({ S = { PlayerDataService = dataService } }, { __index = vrequire(serverRoot.Services.StaffService) })
+	local _, truckCap = staff:roster(buyer, {})
+	state.shop.level = 1
+	local _, shopCap = staff:roster(buyer, { isShop = true })
+	check("staff pass adds exactly one slot per venue", truckCap == 3 and shopCap == 4)
+end
+
 print(string.format("logic tests: %d passed, %d failed", passed, failed))
 return failed
