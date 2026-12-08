@@ -195,6 +195,10 @@ function PlayerDataService:Start()
 	end)
 end
 
+local function loanRevision(data)
+	return data and data.loan and data.loan.revision or nil
+end
+
 function PlayerDataService:load(player: Player)
 	local key = (IS_STUDIO and "studio_player_" or "player_") .. player.UserId
 	local data, canSave = nil, false
@@ -215,7 +219,10 @@ function PlayerDataService:load(player: Player)
 		Feedback.notify(player, "notify.dataOffline", nil, "bad")
 	end
 	data = migrate(data)
-	local profile = { data = data, canSave = canSave, key = key, dirty = false }
+	local profile = {
+		data = data, canSave = canSave, key = key, dirty = false,
+		savedLoanRevision = loanRevision(data),
+	}
 	self.profiles[player] = profile
 	self:publish(player)
 	return profile
@@ -276,8 +283,14 @@ function PlayerDataService:save(player: Player, final: boolean?)
 	local snapshot = deepCopy(profile.data)
 	snapshot.schema = SCHEMA_VERSION
 	snapshot.savedAt = os.time()
+	local revision = loanRevision(snapshot)
+	local conflicted = false
 	local ok, err = withRetry(function()
 		self.store:UpdateAsync(profile.key, function(stored)
+			local storedRevision = loanRevision(stored)
+			-- Reject a stale session. The snapshot revision also recognizes a retried write.
+			conflicted = storedRevision ~= profile.savedLoanRevision and storedRevision ~= revision
+			if conflicted then return nil end
 			-- Pass grants can arrive while an older server is still saving.
 			local previous = stored and stored.cosmetics and stored.cosmetics.passes
 			if previous then
@@ -289,12 +302,15 @@ function PlayerDataService:save(player: Player, final: boolean?)
 		end)
 	end)
 	profile.saving = false
-	if ok then
-		profile.dirty = false
+	if ok and not conflicted then
+		profile.savedLoanRevision = revision
+		profile.dirty = loanRevision(profile.data) ~= revision
+	elseif conflicted then
+		warn("[PlayerData] 다른 세션의 대출 상환이 먼저 저장되었습니다:", player.Name)
 	else
 		warn("[PlayerData] 저장 실패:", player.Name, err)
 	end
-	return ok
+	return ok and not conflicted
 end
 
 return PlayerDataService

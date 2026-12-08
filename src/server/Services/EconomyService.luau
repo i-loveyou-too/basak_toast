@@ -2,6 +2,8 @@
 -- 게임 내 가상 화폐 관리. 모든 돈의 증감은 서버의 이 서비스만 거친다. (GDD 13장)
 -- 순이익 = 판매 매출 + 팁 − 순재료비 − 급여 − 배달 수수료
 
+local HttpService = game:GetService("HttpService")
+
 local EconomyService = {}
 
 EconomyService.ledgers = {}
@@ -118,6 +120,7 @@ function EconomyService:repayLoan(player: Player, amount: number, expectedRepaid
 
 	-- Cash and the repayment are published and saved together in the same profile.
 	loan.repaid += amount
+	loan.revision = HttpService:GenerateGUID(false)
 	self.S.PlayerDataService:markDirty(player)
 	return loan.repaid == loan.principal and "paidOff" or "repaid"
 end

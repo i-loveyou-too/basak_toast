@@ -50,7 +50,7 @@ local function vrequire(n)
 	assert(src, "module not found: " .. p)
 	local fn = compile(src, p)
 	local env = setmetatable({ script = n, require = vrequire, game = G.game, workspace = G.workspace,
-		Color3 = Color3, Random = G.Random, Vector3 = G.Vector3, CFrame = G.CFrame, Enum = G.Enum, task = G.task }, { __index = BASE })
+		warn = print, Color3 = Color3, Random = G.Random, Vector3 = G.Vector3, CFrame = G.CFrame, Enum = G.Enum, task = G.task }, { __index = BASE })
 	setfenv(fn, env)
 	local result = fn()
 	cache[p] = result
@@ -63,7 +63,12 @@ local serverRoot = node(ROOT .. "/src/server", nil, "Server")
 -- game 목
 local serverTime = 1000
 G.workspace = { GetServerTimeNow = function() return serverTime end }
+local nextGuid = 0
 local services = {
+	HttpService = { GenerateGUID = function()
+		nextGuid += 1
+		return tostring(nextGuid)
+	end },
 	ReplicatedStorage = { WaitForChild = function(_, name) assert(name == "Shared"); return shared end },
 	Players = { GetPlayerByUserId = function() return nil end, PlayerRemoving = { Connect = function() end } },
 	RunService = { IsServer = function() return true end, IsStudio = function() return false end },
@@ -611,6 +616,7 @@ do
 	local S = {
 		PlayerDataService = PlayerDataService,
 		ShopService = ShopService,
+		CosmeticService = { apply = function() end, equipped = function() return nil end },
 		EconomyService = EconomyService,
 		PlotService = {
 			trucks = { [refs.id] = refs },
@@ -860,7 +866,12 @@ do
 	local Orders = vrequire(serverRoot.Services.OrderService)
 	cache[ROOT .. "/src/server/World/StaffVisual.luau"] = {
 		build = function()
-			return { Parent = true, SetAttribute = function() end, Destroy = function(model) model.Parent = nil end }
+			return {
+				Parent = true,
+				FindFirstChild = function() return nil end,
+				SetAttribute = function() end,
+				Destroy = function(model) model.Parent = nil end,
+			}
 		end,
 	}
 	local Service = vrequire(serverRoot.Services.StaffService)
@@ -888,6 +899,7 @@ do
 		PlayerDataService = PlayerDataService,
 		PlotService = { getTruck = function() return active end },
 		CustomerService = { isOpen = function() return opened end },
+		CosmeticService = { equipped = function() return nil end },
 		EconomyService = EconomyService,
 		CookingService = CookingService,
 		OrderService = Orders,
@@ -1228,12 +1240,14 @@ do
 			if type(saved.loan) == "table" then loaded.loan = table.clone(saved.loan) end
 			return loaded
 		end,
-		UpdateAsync = function(_, _, apply) saved = apply(saved) end,
+		UpdateAsync = function(_, _, apply) saved = apply(saved) or saved end,
 	}
 
 	local data = PlayerData:load(borrower).data
 	check("new profiles start with configured principal", data.loan.principal == Loan.Principal
 		and data.loan.repaid == 0 and attributes.LoanRemaining == Loan.Principal)
+	local otherSession = table.clone(borrower)
+	PlayerData:load(otherSession)
 	local cash = data.cash
 	for _, invalid in { "1", 0, -1, 1.5, 0/0, math.huge, Loan.Principal + 1 } do
 		check("invalid loan payment amount", Economy:repayLoan(borrower, invalid, 0) == "invalidAmount")
@@ -1253,6 +1267,8 @@ do
 		Economy:repayLoan(borrower, Loan.Principal - 1000, 1000) == "paidOff"
 		and data.cash == 0 and attributes.LoanPaidOff and attributes.LoanRemaining == 0)
 	check("payoff saves", PlayerData:save(borrower))
+	check("an overlapping session cannot overwrite the saved cash or payoff",
+		Economy:repayLoan(otherSession, 1000, 0) == "repaid" and not PlayerData:save(otherSession))
 	data = PlayerData:load(borrower).data
 	check("payoff reward persists and cannot be earned twice", attributes.LoanPaidOff
 		and Economy:repayLoan(borrower, 1, data.loan.repaid) == "unavailable" and data.cash == 0)
