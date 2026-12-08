@@ -3,6 +3,8 @@
 -- 순이익 = 판매 매출 + 팁 − 순재료비 − 급여 − 배달 수수료
 
 local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Economy = require(ReplicatedStorage:WaitForChild("Shared").Config.Economy)
 
 local EconomyService = {}
 
@@ -86,10 +88,19 @@ function EconomyService:getCash(player: Player): number
 	return data and data.cash or 0
 end
 
-local function debit(data, amount)
-	if not data or data.cash < amount then return false end
+local function debit(data, amount, reserve)
+	if not data or data.cash - amount < (reserve or 0) then return false end
 	data.cash -= amount
 	return true
+end
+
+-- 선택 지출 후에도 최소 영업 자금이 남는지 (재료를 못 사서 진행이 막히는 상황 방지)
+function EconomyService.reserveFor(reason: string?): number
+	return reason and Economy.OperatingReasons[reason] and 0 or Economy.OperatingReserve
+end
+
+function EconomyService:canAfford(player: Player, amount: number, reason: string?): boolean
+	return self:getCash(player) - amount >= EconomyService.reserveFor(reason)
 end
 
 function EconomyService:spend(player: Player, amount: number, reason: string): boolean
@@ -97,7 +108,7 @@ function EconomyService:spend(player: Player, amount: number, reason: string): b
 		return true
 	end
 	local data = self.S.PlayerDataService:get(player)
-	if not debit(data, amount) then return false end
+	if not debit(data, amount, EconomyService.reserveFor(reason)) then return false end
 	if reason == "ingredient" then
 		self:ledger(player).ingredients += amount
 	elseif reason == "wage" then
@@ -116,7 +127,7 @@ function EconomyService:repayLoan(player: Player, amount: number, expectedRepaid
 		or amount % 1 ~= 0 then
 		return "invalidAmount"
 	end
-	if not debit(data, amount) then return "insufficientCash" end
+	if not debit(data, amount, Economy.OperatingReserve) then return "insufficientCash" end
 
 	-- Cash and the repayment are published and saved together in the same profile.
 	loan.repaid += amount

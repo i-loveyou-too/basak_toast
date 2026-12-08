@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Loan = require(Shared.Config.Loan)
+local Economy = require(Shared.Config.Economy)
 local Palette = require(Shared.Config.Palette)
 local Localize = require(Shared.Localization.Localize)
 local Net = require(Shared.Constants.Net)
@@ -111,13 +112,15 @@ function BankPanel.mount(parent)
 				cosmetic = Localize.get(lang, Loan.Reward.CosmeticKey),
 			})
 		else
-			status.Text = T(result)
+			status.Text = T(result, { reserve = Localize.money(Economy.OperatingReserve) })
 		end
 	end
 
 	close.Activated:Connect(function() overlay.Visible = false end)
 	max.Activated:Connect(function()
-		amount.Text = tostring(math.min(principal - repaid, player:GetAttribute("Cash") or 0))
+		-- 재료를 살 최소 영업 자금은 남긴다 (서버도 같은 규칙으로 검증)
+		local spendable = math.max(0, (player:GetAttribute("Cash") or 0) - Economy.OperatingReserve)
+		amount.Text = tostring(math.min(principal - repaid, spendable))
 	end)
 	pay.Activated:Connect(function()
 		if pending or principal <= repaid then return end

@@ -884,7 +884,9 @@ H.WrapStation = function(self, player, ts)
 	if not held or held.kind ~= "Toast" then
 		return Feedback.notify(player, "notify.needToast", nil, "bad")
 	end
-	if ts.wrapBusy then
+	-- 포장대에 찾아가지 않은 토스트가 있으면 새 포장을 시작하지 않는다.
+	-- (그대로 덮어쓰면 먼저 포장한 토스트가 포장대 위에 남은 채 집을 수 없게 된다)
+	if ts.wrapBusy or ts.wrapWaiting then
 		return Feedback.notify(player, "notify.wrapBusy", nil, "info")
 	end
 	ts.wrapBusy = true
