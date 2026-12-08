@@ -32,6 +32,7 @@ local CameraController = require(script.Parent.Parent.Controllers.CameraControll
 local Theme = require(script.Parent.Theme)
 local Kit = require(script.Parent.Kit)
 local Tips = require(script.Parent.Tips)
+local ProgressHUD = require(script.Parent.ProgressHUD)
 local Economy = require(Shared.Config.Economy)
 local Progression = require(Shared.Config.Progression)
 local Settings = require(Shared.Config.Settings)
@@ -969,6 +970,7 @@ local function mountTopHUD(safe, cash, status, mobile)
 		local meterY = stacked and guide.AbsoluteSize.Y + 4 or 0
 		cash.Position = UDim2.fromOffset(0, meterY)
 		status.Position = UDim2.new(1, 0, 0, meterY)
+		ProgressHUD.layout(0, meterY + METER_HEIGHT + 4)
 		local railY = meterY + METER_HEIGHT + 4
 		local rows = math.min(#buttons, math.max(1, math.floor((height - railY) / ICON_HIT)))
 		for i, button in buttons do
@@ -1017,6 +1019,7 @@ local function orderSideControls(cash, status)
 	return {
 		cash, status, refs.recipeButton, refs.settingsButton, refs.help, refs.shopButton,
 		refs.venueButton, refs.exit, refs.devButton, refs.panLeft, refs.panRight,
+		refs.levelBadge, refs.opsPanel,
 	}
 end
 
@@ -1732,6 +1735,16 @@ function HUD.init()
 		renderRecipe(selectedRecipe)
 	end)
 	local closeProgression = mountProgression(safe, book, refs.settingsPanel)
+	refs.levelBadge, refs.opsPanel, refs.goalsSheet = ProgressHUD.mount(safe, gui, { mobile = mobile, showProgression = refs.showProgression })
+	-- 매장 모드: 주방 근처에 오면 '주방 들어가기' 버튼을 띄운다 (멀리서 찾아 헤매지 않게)
+	task.spawn(function()
+		while true do
+			task.wait(0.4)
+			if refs.enter and player:GetAttribute("VenueType") == "Shop" and player:GetAttribute("InKitchen") ~= true then
+				refs.enter.Visible = player:GetAttribute("TruckId") ~= nil and ProgressHUD.nearShopKitchen()
+			end
+		end
+	end)
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if refs.progression.Visible then
 			if input.KeyCode == Enum.KeyCode.Escape then closeProgression() end
@@ -1930,7 +1943,9 @@ function HUD.refreshKitchen()
 			slot.Actions.StaffHandoff.Interactable = inKitchen
 		end
 	end
-	refs.enter.Visible = not inKitchen and player:GetAttribute("TruckId") ~= nil and player:GetAttribute("VenueType") ~= "Shop"
+	refs.enter.Visible = not inKitchen and player:GetAttribute("TruckId") ~= nil
+		and (player:GetAttribute("VenueType") ~= "Shop" or ProgressHUD.nearShopKitchen())
+	ProgressHUD.refreshOps()
 	refs.controls.Visible = inKitchen and not refs.mobile
 	if refs.mobile then
 		refs.panLeft.Visible = inKitchen
@@ -1959,6 +1974,7 @@ function HUD.pointerOverUI(point: Vector2, fromMouse: boolean?): boolean
 	if fromMouse then point -= GuiService:GetGuiInset() end
 	if refs.bankPanel.Visible then return true end
 	if player:GetAttribute("CosmeticShopOpen") then return true end
+	if refs.goalsSheet and refs.goalsSheet.Visible then return true end
 	if refs.progression.Visible or refs.recipeBook.Visible or refs.settingsPanel.Visible or CoachPanel.welcomeOpen() then return true end
 	for _, gui in refs.gui.Parent:GetGuiObjectsAtPosition(point.X, point.Y) do
 		if gui == refs.orderList or (gui:IsA("GuiButton") and gui:IsDescendantOf(refs.gui)) then
@@ -2377,6 +2393,7 @@ end
 
 function HUD.setOrders(list)
 	orders = list or {}
+	ProgressHUD.setOrderCount(#orders)
 	local alive = {}
 	for i, t in orders do
 		local name = "Order" .. t.id

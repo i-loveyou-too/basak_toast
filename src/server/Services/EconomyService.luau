@@ -41,11 +41,17 @@ function EconomyService:clear(player: Player)
 	self.venues[player] = nil
 end
 
+-- 주방 밖 운영 패널의 "오늘 매출" 표시용
+local function publishSales(player, l)
+	if player and player.SetAttribute then player:SetAttribute("ShiftSales", l and (l.revenue + l.tips) or 0) end
+end
+
 function EconomyService:beginShift(player: Player)
 	local l = self:ledger(player)
 	if l.active then return end
 	l.openedAt = os.time()
 	l.active = true
+	publishSales(player, l)
 end
 
 function EconomyService:closeShift(player: Player)
@@ -80,6 +86,7 @@ function EconomyService:closeShift(player: Player)
 		self.S.PlayerDataService:markDirty(player)
 	end
 	ledgers[venue] = nil
+	publishSales(player, nil)
 	return summary
 end
 
@@ -165,6 +172,7 @@ function EconomyService:earnSale(player: Player, price: number, tip: number, fee
 	l.tips += tip
 	l.fees += fee
 	l.served += 1
+	publishSales(player, l)
 	self.S.PlayerDataService:markDirty(player)
 end
 

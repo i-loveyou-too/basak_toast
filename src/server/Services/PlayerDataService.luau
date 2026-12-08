@@ -304,6 +304,7 @@ function PlayerDataService:publish(player: Player)
 	if self.S and self.S.ProgressionService then self.S.ProgressionService:publish(player) end
 	player:SetAttribute("TutorialDone", data.tutorial.done == true)
 	player:SetAttribute("ShopTutorialDone", data.tutorial.shopDone == true)
+	player:SetAttribute("ShopOwned", (data.shop and data.shop.level or 0) > 0)
 	if player:GetAttribute("CoachEnabled") == nil then
 		local done = player:GetAttribute(player:GetAttribute("VenueType") == "Shop" and "ShopTutorialDone" or "TutorialDone")
 		player:SetAttribute("CoachEnabled", done ~= true)

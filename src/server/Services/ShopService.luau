@@ -39,6 +39,7 @@ function ShopService:Start()
 end
 
 function ShopService:publish(player, refs, data, result, action)
+	player:SetAttribute("ShopOwned", data.level > 0)
 	Net.get("Shop"):FireClient(player, data.level, data.furniture, #refs.plan.seats, result, action)
 end
 
