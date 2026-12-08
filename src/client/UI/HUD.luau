@@ -2490,6 +2490,10 @@ end
 function HUD.setOrders(list)
 	orders = list or {}
 	ProgressHUD.setOrderCount(#orders)
+	for _, t in orders do
+		-- 처음 보는 주문 채널이면 짧은 사용 팁을 한 번만 띄운다
+		if t.channel == "Delivery" then Tips.show("delivery") elseif t.channel == "Kiosk" then Tips.show("kiosk") end
+	end
 	local alive = {}
 	for i, t in orders do
 		local name = "Order" .. t.id
