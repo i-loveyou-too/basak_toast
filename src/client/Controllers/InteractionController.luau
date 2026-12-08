@@ -208,6 +208,73 @@ local function send(target: Instance?, mode: string?)
 	end
 end
 
+----------------------------------------------------------------------------- 상황별 행동
+
+local COOKABLE = { Bread = true, Egg = true, Ham = true, Bacon = true }
+local TRAYABLE = { Bread = true, Egg = true, Ham = true, Bacon = true, Cheese = true, Toast = true, WrappedToast = true }
+
+local stationCache = {}
+local function myStations(kind: string)
+	local truckId = player:GetAttribute("TruckId")
+	local cache = stationCache[kind]
+	if cache and cache.truckId == truckId and os.clock() - cache.at < 2 then return cache.list end
+	local list = {}
+	local trucks = workspace:FindFirstChild("Trucks")
+	local venue = trucks and truckId and (trucks:FindFirstChild("FoodTruck_" .. truckId) or trucks:FindFirstChild("Shop_" .. truckId))
+	if venue then
+		for _, d in venue:GetDescendants() do
+			if d:GetAttribute("Interact") == kind and d:GetAttribute("TruckId") == truckId then table.insert(list, d) end
+		end
+		table.sort(list, function(x, y) return (x:GetAttribute("HoldingIndex") or 0) < (y:GetAttribute("HoldingIndex") or 0) end)
+	end
+	stationCache[kind] = { truckId = truckId, at = os.clock(), list = list }
+	return list
+end
+
+local function freeTray(): Instance?
+	for _, tray in myStations("HoldingSlot") do
+		if not tray:GetAttribute("Occupied") and (tray:GetAttribute("Count") or 0) == 0 then return tray end
+	end
+	return nil
+end
+
+-- 지금 들고 있는 것과 마지막으로 가리킨 대상에 따라 바로 쓸 수 있는 행동만 보여 준다.
+local function contextActions(focus: Instance?)
+	local actions = {}
+	local held = player:GetAttribute("Held") or ""
+	if player:GetAttribute("SauceReady") == true then
+		local bottle = myStations("SauceBottle")[1]
+		if bottle then
+			table.insert(actions, { id = "cancelSauce", text = T("action.cancelSauce"), key = "X", variant = "danger",
+				run = function() InteractionController.send(bottle) end })
+		end
+		return actions
+	end
+	if focus and focus.Parent and focus:GetAttribute("Interact") == "Item" and focus:GetAttribute("Flipped")
+		and not focus:GetAttribute("InMold") and focus:GetAttribute("CookSince") ~= nil then
+		table.insert(actions, { id = "flipAgain", text = T("action.flipAgain"), key = "F", variant = "primary",
+			run = function() InteractionController.send(focus, "flip") end })
+	end
+	if held ~= "" then
+		local tray = TRAYABLE[held] and freeTray()
+		if tray then
+			table.insert(actions, { id = "store", text = T("action.store"), key = "C",
+				run = function() InteractionController.send(freeTray()) end })
+		end
+		local trash = myStations("Trash")[1]
+		if trash then
+			table.insert(actions, { id = "trash", text = T("action.trash"), key = "X", variant = "danger",
+				run = function() InteractionController.send(trash) end })
+		end
+	end
+	return actions
+end
+InteractionController.contextActions = contextActions
+
+function InteractionController.send(target: Instance?, mode: string?)
+	send(target, mode)
+end
+
 function InteractionController.init(dependencies)
 	deps = dependencies
 
@@ -220,19 +287,35 @@ function InteractionController.init(dependencies)
 	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
 	highlight.Parent = workspace.CurrentCamera
 
+	-- 모바일에는 호버가 없으므로 손가락을 댄 대상을 미리 강조하고, 마지막으로 누른 대상을 잠시 기억해
+	-- 그 대상의 안내 문구와 "다시 뒤집기" 같은 행동 버튼을 보여 준다.
+	local touchFocus: Instance? = nil
+	local touchFocusUntil = 0
+	local lastActionsAt = 0
+
+	local function blocked(): boolean
+		return player:GetAttribute("RecipeBookOpen") == true or player:GetAttribute("CameraSettingsOpen") == true
+			or player:GetAttribute("ProgressionOpen") == true
+	end
+
 	RunService.RenderStepped:Connect(function()
 		if player:GetAttribute("InKitchen") ~= true then
 			current = nil
+			touchFocus = nil
 			highlight.Adornee = nil
 			deps.HUD.setHint(nil)
+			deps.HUD.setActions({})
 			return
 		end
 		local target = nil
-		if player:GetAttribute("RecipeBookOpen") ~= true and player:GetAttribute("CameraSettingsOpen") ~= true and UserInputService.MouseEnabled then
+		if not blocked() and UserInputService.MouseEnabled and not deps.HUD.isMobile() then
 			local point = UserInputService:GetMouseLocation()
 			if not deps.HUD.pointerOverUI(point, true) then
 				target = raycast(cursorRay())
 			end
+		end
+		if not target and touchFocus and os.clock() < touchFocusUntil and touchFocus.Parent then
+			target = touchFocus
 		end
 		current = target
 		highlight.Adornee = target
@@ -245,7 +328,22 @@ function InteractionController.init(dependencies)
 			highlight.Parent = workspace.CurrentCamera
 		end
 		deps.HUD.setHint(target and hintFor(target) or (player:GetAttribute("SauceReady") == true and T("notify.sauceChooseBoard") or nil))
+		local t = os.clock()
+		if t - lastActionsAt > 0.1 then
+			lastActionsAt = t
+			deps.HUD.setActions(blocked() and {} or contextActions(target))
+		end
 	end)
+
+	local function runAction(id)
+		for _, action in contextActions(current) do
+			if action.id == id then
+				action.run()
+				return true
+			end
+		end
+		return false
+	end
 
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if player:GetAttribute("InKitchen") ~= true then
@@ -256,26 +354,49 @@ function InteractionController.init(dependencies)
 			-- Studio/Roblox 기본 입력이 클릭을 processed로 표시할 수 있다.
 			-- 실제 UI와 텍스트 입력 여부를 직접 검사해 3D 대상 클릭을 놓치지 않는다.
 			if UserInputService:GetFocusedTextBox() or (processed and point.Y < 80) then return end
-			if player:GetAttribute("RecipeBookOpen") ~= true and player:GetAttribute("CameraSettingsOpen") ~= true and not deps.HUD.pointerOverUI(point, true) then
+			if not blocked() and not deps.HUD.pointerOverUI(point, true) then
 				local flip = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
 				send(raycast(cursorRay()), flip and "flip" or nil)
 			end
-		elseif input.KeyCode == Enum.KeyCode.F and not processed and current then
+		elseif processed or UserInputService:GetFocusedTextBox() then
+			return
+		elseif input.KeyCode == Enum.KeyCode.F and current then
 			send(current, "flip")
+		elseif input.KeyCode == Enum.KeyCode.C then
+			runAction("store")
+		elseif input.KeyCode == Enum.KeyCode.X then
+			if not runAction("cancelSauce") then runAction("trash") end
 		end
 	end)
 
-	-- 모바일: 터치한 위치의 3D 오브젝트와 상호작용
+	-- 모바일: 손가락을 대는 순간 대상을 강조(무엇을 누르는지 미리 보임), 떼면(탭) 바로 실행한다.
+	-- 반복 조리 속도를 위해 탭 한 번 = 행동 한 번. 실수는 되돌리기(같은 통에 다시 탭 = 환불)와 행동 버튼으로 복구한다.
+	UserInputService.TouchStarted:Connect(function(input, processed)
+		if processed or player:GetAttribute("InKitchen") ~= true or blocked() then return end
+		local p = Vector2.new(input.Position.X, input.Position.Y)
+		if deps.HUD.pointerOverUI(p) then return end
+		local target = raycast(workspace.CurrentCamera:ScreenPointToRay(p.X, p.Y))
+		if target then
+			touchFocus = target
+			touchFocusUntil = os.clock() + 0.6
+		end
+	end)
 	UserInputService.TouchTap:Connect(function(positions, processed)
 		if processed or player:GetAttribute("InKitchen") ~= true or #positions == 0 then
 			return
 		end
 		local camera = workspace.CurrentCamera
 		local p = positions[1]
-		if player:GetAttribute("RecipeBookOpen") ~= true and player:GetAttribute("CameraSettingsOpen") ~= true and not deps.HUD.pointerOverUI(p) then
-			send(raycast(camera:ScreenPointToRay(p.X, p.Y)))
+		if not blocked() and not deps.HUD.pointerOverUI(p) then
+			local target = raycast(camera:ScreenPointToRay(p.X, p.Y))
+			if target then
+				touchFocus = target
+				touchFocusUntil = os.clock() + 3
+			end
+			send(target)
 		end
 	end)
+	-- 길게 누르기는 보조 수단으로만 남긴다(다시 뒤집기는 행동 버튼으로도 가능)
 	UserInputService.TouchLongPress:Connect(function(positions, state, processed)
 		if processed or state ~= Enum.UserInputState.Begin or player:GetAttribute("InKitchen") ~= true or #positions == 0 then return end
 		local p = positions[1]

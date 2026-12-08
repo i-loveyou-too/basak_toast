@@ -250,6 +250,12 @@ function PlayerDataService:load(player: Player)
 		savedCosmeticRevision = data.cosmetics.revision,
 	}
 	self.profiles[player] = profile
+	-- 설정은 접속할 때 한 번만 내려보낸다(이후에는 클라이언트가 바꾸고 서버에 저장만 한다).
+	local settings = data.settings
+	player:SetAttribute("CameraSensitivity", settings.sensitivity)
+	player:SetAttribute("CameraInvertX", settings.invertX)
+	player:SetAttribute("CameraInvertY", settings.invertY)
+	player:SetAttribute("CameraZoom", settings.zoom)
 	self:publish(player)
 	return profile
 end
@@ -289,11 +295,6 @@ function PlayerDataService:publish(player: Player)
 	for _, id in Equipment.Order do
 		player:SetAttribute("Equipment" .. id, equipment[id] == true)
 	end
-	local settings = data.settings
-	player:SetAttribute("CameraSensitivity", settings.sensitivity)
-	player:SetAttribute("CameraInvertX", settings.invertX)
-	player:SetAttribute("CameraInvertY", settings.invertY)
-	player:SetAttribute("CameraZoom", settings.zoom)
 	local seen = {}
 	for id, value in data.tutorial.seen do
 		if value == true then table.insert(seen, id) end

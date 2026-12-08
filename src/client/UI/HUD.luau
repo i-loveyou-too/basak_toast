@@ -1292,6 +1292,28 @@ function HUD.init()
 	heldText.AnchorPoint = Vector2.new(0, 0.5)
 	refs.held, refs.heldText = held, heldText
 
+	-- 상황별 행동 버튼 (다시 뒤집기 · 보관 · 버리기 · 소스 취소)
+	-- PC: 안내 문구 위 가운데, 단축키 표시. 모바일: 엄지가 닿는 오른쪽 아래, 큰 버튼.
+	local actionBar = Instance.new("Frame")
+	actionBar.Name = "ContextActions"
+	actionBar.BackgroundTransparency = 1
+	actionBar.AutomaticSize = Enum.AutomaticSize.XY
+	actionBar.Size = UDim2.fromOffset(0, 0)
+	actionBar.Visible = false
+	actionBar.ZIndex = Theme.Z.Floating
+	if mobile then
+		actionBar.AnchorPoint = Vector2.new(1, 1)
+		actionBar.Position = UDim2.new(1, 0, 1, -88)
+		actionBar.Parent = safe
+		Kit.list(actionBar, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Bottom)
+	else
+		actionBar.LayoutOrder = 0
+		actionBar.Parent = bottom
+		Kit.list(actionBar, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Center)
+	end
+	refs.actionBar = actionBar
+	refs.actionButtons = {}
+
 	-- 알림 (화면 상단 중앙)
 	local toasts = Instance.new("Frame")
 	toasts.Name = "Toasts"
@@ -1408,8 +1430,17 @@ function HUD.init()
 		saveSettings()
 	end)
 	refs.saveSettings = saveSettings
+	local saveToken = 0
 	for _, attr in { "CameraSensitivity", "CameraInvertX", "CameraInvertY", "CameraZoom" } do
-		player:GetAttributeChangedSignal(attr):Connect(refreshSettings)
+		player:GetAttributeChangedSignal(attr):Connect(function()
+			refreshSettings()
+			-- 휠·핀치로 바뀐 시점도 잠시 뒤 한 번만 저장한다
+			saveToken += 1
+			local token = saveToken
+			task.delay(1.2, function()
+				if token == saveToken then saveSettings() end
+			end)
+		end)
 	end
 	invertXButton.Activated:Connect(function()
 		player:SetAttribute("CameraInvertX", not player:GetAttribute("CameraInvertX"))
@@ -1944,6 +1975,49 @@ function HUD.setHint(text: string?)
 	currentHint = text
 	refs.hint.Visible = text ~= nil and text ~= ""
 	refs.hintText.Text = text or ""
+end
+
+-- actions = { { id, text, key?, variant?, run } }. 같은 구성이면 버튼을 다시 만들지 않는다.
+local actionSignature = nil
+function HUD.setActions(actions)
+	local parts = {}
+	for _, a in actions do table.insert(parts, a.id .. ":" .. a.text) end
+	local signature = table.concat(parts, "|")
+	if signature == actionSignature then
+		for _, a in actions do
+			local b = refs.actionButtons[a.id]
+			if b then refs.actionRuns[a.id] = a.run end
+		end
+		return
+	end
+	actionSignature = signature
+	refs.actionRuns = refs.actionRuns or {}
+	for id, b in refs.actionButtons do
+		b:Destroy()
+		refs.actionButtons[id] = nil
+	end
+	for order, a in actions do
+		local size = refs.mobile and UDim2.fromOffset(Theme.Touch.Action + 22, Theme.Touch.Action)
+			or UDim2.fromOffset(0, 40)
+		local b = Kit.button(refs.actionBar, {
+			name = a.id, variant = a.variant or "ghost", order = order, size = size,
+			text = refs.mobile and a.text or ((a.key and ("[" .. a.key .. "] ") or "") .. a.text),
+			textSize = refs.mobile and 14 or 16, radius = Theme.Radius.Large,
+		})
+		if not refs.mobile then
+			b.AutomaticSize = Enum.AutomaticSize.X
+			Kit.pad(b, 14, 0)
+		end
+		b.ZIndex = Theme.Z.Floating
+		refs.actionRuns[a.id] = a.run
+		b.Activated:Connect(function()
+			local run = refs.actionRuns[a.id]
+			if run then run() end
+		end)
+		refs.actionButtons[a.id] = b
+		Kit.pop(b, 0.85)
+	end
+	refs.actionBar.Visible = #actions > 0
 end
 
 local toastCounter = 0

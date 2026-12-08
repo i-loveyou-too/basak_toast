@@ -39,6 +39,18 @@ local KEY_YAW_SPEED = math.rad(85) -- 초당
 local DRAG_SENSITIVITY = 0.004
 local PAN_SENSITIVITY = 0.003
 
+-- ▼ 조리 시점 단계 (설정 > 조리 시점, 마우스 휠, 두 손가락 오므리기/벌리기)
+--   1 가까이: 손 앞 재료를 크게. 2 기본: 위 튜닝값 그대로.
+--   3 넓게: 지붕 위 높은 사선 시점(오버쿡드처럼 주방 전체와 설비 상태가 한눈에). 시야를 가리는 벽·지붕은
+--     투명하게 처리하므로 벽 레이캐스트로 당기지 않는다.
+local ZOOM = {
+	[1] = { raise = 0.35, back = 0.1, pitch = math.rad(31), fov = -6, clamp = true },
+	[2] = { raise = KITCHEN_EYE_RAISE, back = KITCHEN_EYE_BACK, pitch = KITCHEN_PITCH_DOWN, fov = 0, clamp = true },
+	[3] = { raise = 3.6, back = 3.0, pitch = math.rad(50), fov = -8, clamp = false },
+}
+local OCCLUDER_FADE = 0.82 -- 시야를 가리는 벽·지붕의 투명도
+local zoomBlend = nil -- 단계 사이를 부드럽게 옮기기 위한 현재 값
+
 local yaw, pitch = 0, 0 -- 목표값
 local curYaw, curPitch = 0, 0 -- 부드럽게 따라가는 현재값
 -- Input-space yaw is positive to the right; Roblox CFrame yaw is positive to the left.
@@ -262,10 +274,6 @@ local function beginKitchenCamera()
 		if cam.CameraType ~= Enum.CameraType.Scriptable then
 			cam.CameraType = Enum.CameraType.Scriptable
 		end
-		local fov = kitchenFov(cam)
-		if math.abs(cam.FieldOfView - fov) > 0.01 then
-			cam.FieldOfView = fov
-		end
 		if UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default then
 			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		end
@@ -280,9 +288,16 @@ local function beginKitchenCamera()
 			look = Vector3.new(0, 0, -1)
 		end
 		local heading = CFrame.lookAt(Vector3.zero, look.Unit)
-		local eye = base.Position + heading:VectorToWorldSpace(Vector3.new(0, KITCHEN_EYE_RAISE, KITCHEN_EYE_BACK))
-		eye = clampEye(base.Position, eye, cam)
-		cam.CFrame = CFrame.new(eye) * CFrame.Angles(0, -curYaw, 0) * heading * CFrame.Angles(curPitch - KITCHEN_PITCH_DOWN, 0, 0)
+		local preset = ZOOM[player:GetAttribute("CameraZoom") or 2] or ZOOM[2]
+		zoomBlend = zoomBlend or { raise = preset.raise, back = preset.back, pitch = preset.pitch, fov = preset.fov }
+		local za = 1 - math.exp(-dt * 7)
+		for key in zoomBlend do zoomBlend[key] += (preset[key] - zoomBlend[key]) * za end
+		local eye = base.Position + heading:VectorToWorldSpace(Vector3.new(0, zoomBlend.raise, zoomBlend.back))
+		if preset.clamp then eye = clampEye(base.Position, eye, cam) end
+		cam.FieldOfView = kitchenFov(cam) + zoomBlend.fov
+		cam.CFrame = CFrame.new(eye) * CFrame.Angles(0, -curYaw, 0) * heading * CFrame.Angles(curPitch - zoomBlend.pitch, 0, 0)
+		CameraController.currentPitchDown = zoomBlend.pitch
+		CameraController.updateOccluders(cam, anchor, not preset.clamp)
 	end)
 end
 
@@ -295,6 +310,8 @@ local function endKitchenCamera()
 	ContextActionService:UnbindAction(KEY_ACTION)
 	keyDir, buttonDir, rightDragging = 0, 0, false
 	touchInput = nil
+	zoomBlend = nil
+	CameraController.updateOccluders(nil, nil, false)
 	local camera = workspace.CurrentCamera
 	if camera then
 		camera.CameraType = (saved.cameraType == Enum.CameraType.Scriptable or saved.cameraType == nil) and Enum.CameraType.Custom
@@ -334,6 +351,113 @@ function CameraController.recenter()
 	yaw, pitch = 0, 0
 end
 
+----------------------------------------------------------------------------- 시야 가림 처리
+
+-- 넓게 보기에서는 카메라가 지붕 위에 있으므로, 카메라와 조리대 사이의 벽·지붕을 투명하게 만든다.
+-- 상호작용 대상(설비·재료)은 절대 투명하게 하지 않는다.
+local faded = {}
+local occluderParams = RaycastParams.new()
+occluderParams.FilterType = Enum.RaycastFilterType.Exclude
+local lastOccluderScan = 0
+local function interactive(part)
+	local node = part
+	while node and node ~= workspace do
+		if node:GetAttribute("Interact") then return true end
+		node = node.Parent
+	end
+	return false
+end
+
+function CameraController.updateOccluders(cam, anchor, enabled)
+	if not enabled or not cam or not anchor then
+		for part, old in faded do
+			if part.Parent then part.LocalTransparencyModifier = old end
+		end
+		table.clear(faded)
+		return
+	end
+	local t = os.clock()
+	if t - lastOccluderScan < 0.15 then
+		for part in faded do part.LocalTransparencyModifier = OCCLUDER_FADE end
+		return
+	end
+	lastOccluderScan = t
+	local trucks = workspace:FindFirstChild("Trucks")
+	local truckId = player:GetAttribute("TruckId")
+	local venue = trucks and truckId and (trucks:FindFirstChild("FoodTruck_" .. truckId) or trucks:FindFirstChild("Shop_" .. truckId))
+	local origin = cam.CFrame.Position
+	local hits = {}
+	local ignore = { cam }
+	if player.Character then table.insert(ignore, player.Character) end
+	local targets = { anchor.Position, anchor.Position + anchor.CFrame.LookVector * 2.5 - Vector3.new(0, 1, 0) }
+	for _, offset in { Vector3.new(-3, -1, 0), Vector3.new(3, -1, 0) } do
+		table.insert(targets, anchor.Position + anchor.CFrame:VectorToWorldSpace(offset))
+	end
+	for _, target in targets do
+		local exclude = table.clone(ignore)
+		for _ = 1, 5 do
+			occluderParams.FilterDescendantsInstances = exclude
+			local dir = target - origin
+			local hit = workspace:Raycast(origin, dir, occluderParams)
+			if not hit then break end
+			local part = hit.Instance
+			if interactive(part) then break end
+			if venue and part:IsDescendantOf(venue) then hits[part] = true end
+			table.insert(exclude, part)
+		end
+	end
+	for part, old in faded do
+		if not hits[part] then
+			if part.Parent then part.LocalTransparencyModifier = old end
+			faded[part] = nil
+		end
+	end
+	for part in hits do
+		if faded[part] == nil then faded[part] = part.LocalTransparencyModifier end
+		part.LocalTransparencyModifier = OCCLUDER_FADE
+	end
+end
+
+----------------------------------------------------------------------------- 시점 단계·대상 보여 주기
+
+function CameraController.setZoom(level: number)
+	level = math.clamp(math.floor(level), 1, #ZOOM)
+	if player:GetAttribute("CameraZoom") ~= level then player:SetAttribute("CameraZoom", level) end
+end
+
+function CameraController.stepZoom(delta: number)
+	CameraController.setZoom((player:GetAttribute("CameraZoom") or 2) + delta)
+end
+
+-- 튜토리얼: 대상이 화면 밖(또는 가장자리)에 있으면 시점을 부드럽게 돌려 보여 준다.
+function CameraController.focus(target: Instance?, force: boolean?)
+	if not active or not target then return false end
+	local cam = workspace.CurrentCamera
+	local anchor = kitchenAnchor()
+	if not cam or not anchor then return false end
+	local position
+	if target:IsA("Model") then
+		position = target:GetBoundingBox().Position
+	elseif target:IsA("BasePart") then
+		position = target.Position
+	else
+		return false
+	end
+	local view, onScreen = cam:WorldToViewportPoint(position)
+	local size = cam.ViewportSize
+	local inside = onScreen and view.X > size.X * 0.12 and view.X < size.X * 0.88 and view.Y > size.Y * 0.18 and view.Y < size.Y * 0.85
+	if inside and not force then return false end
+	local look = anchor.CFrame.LookVector * Vector3.new(1, 0, 1)
+	if look.Magnitude < 1e-3 then look = Vector3.new(0, 0, -1) end
+	local heading = CFrame.lookAt(Vector3.zero, look.Unit)
+	local rel = heading:VectorToObjectSpace(position - cam.CFrame.Position)
+	yaw = math.clamp(math.atan2(rel.X, -rel.Z), -MAX_YAW, MAX_YAW)
+	local horizontal = math.sqrt(rel.X * rel.X + rel.Z * rel.Z)
+	local elevation = math.atan2(rel.Y, math.max(horizontal, 0.1))
+	pitch = math.clamp(elevation + (CameraController.currentPitchDown or KITCHEN_PITCH_DOWN), MIN_PITCH, MAX_PITCH)
+	return true
+end
+
 function CameraController.init(pointerOverUI: (Vector2) -> boolean)
 	if player:GetAttribute("CameraSensitivity") == nil then
 		player:SetAttribute("CameraSensitivity", 1)
@@ -367,12 +491,30 @@ function CameraController.init(pointerOverUI: (Vector2) -> boolean)
 			rotate(input.Delta.X, input.Delta.Y, DRAG_SENSITIVITY)
 		end
 	end)
-	UserInputService.PointerAction:Connect(function(_wheel, pan, _pinch, processed)
+	local lastWheel = 0
+	UserInputService.PointerAction:Connect(function(wheel, pan, _pinch, processed)
 		if processed or not active or uiBlocked() then
 			return
 		end
 		if pan.Magnitude > 0 then
 			rotate(-pan.X, -pan.Y, PAN_SENSITIVITY)
+		end
+		-- 마우스 휠: 시점 단계 (휠 아래 = 넓게)
+		if wheel ~= 0 and os.clock() - lastWheel > 0.25 then
+			lastWheel = os.clock()
+			CameraController.stepZoom(wheel < 0 and 1 or -1)
+		end
+	end)
+	-- 두 손가락 오므리기 = 넓게, 벌리기 = 가까이 (한 번의 동작에 한 단계)
+	local pinchStepped = false
+	UserInputService.TouchPinch:Connect(function(_positions, scale, _velocity, state, processed)
+		if processed or not active or uiBlocked() then return end
+		if state == Enum.UserInputState.Begin then
+			pinchStepped = false
+			touchInput = nil -- 핀치 중에는 한 손가락 회전을 멈춘다
+		elseif not pinchStepped and (scale > 1.25 or scale < 0.8) then
+			pinchStepped = true
+			CameraController.stepZoom(scale > 1 and -1 or 1)
 		end
 	end)
 	-- Track the finger that began in the world. A button hold or order scroll must not pan the camera.
