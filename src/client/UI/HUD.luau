@@ -13,6 +13,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
 local Equipment = require(Shared.Config.Equipment)
 local Shop = require(Shared.Config.Shop)
+local Staff = require(Shared.Config.Staff)
 local ShopLayout = require(Shared.Util.ShopLayout)
 local Menu = require(Shared.Recipes.Menu)
 local ItemVisuals = require(Shared.Visuals.ItemVisuals)
@@ -108,6 +109,7 @@ local function mountProgression(safe, book, settingsPanel)
 	venue.AnchorPoint = Vector2.new(1, 0)
 	venue.Visible = false
 	local shopRemote = Net.get("Shop")
+	local staffRemote = Net.get("Staff")
 
 	local shade = Instance.new("Frame")
 	shade.Name = "Progression"
@@ -183,7 +185,8 @@ local function mountProgression(safe, book, settingsPanel)
 		return r
 	end
 
-	local view, summary, result, shopResult
+	local view, summary, result, shopResult, staffResult
+	local staffRoster, staffCapacity
 	local level, furniture, seats, selected = 0, {}, 0, nil
 	local show, render
 	local function shopRow(key, text, actionText, action)
@@ -208,8 +211,40 @@ local function mountProgression(safe, book, settingsPanel)
 		return r
 	end
 
+	local function renderStaff()
+		local help = shopRow("StaffBack", T("staff.help"), T("shop.back"), function() show("venue") end)
+		help.Size = UDim2.new(1, -6, 0, 72)
+		if not staffRoster then return end
+		local open = player:GetAttribute("StoreOpen") == true
+		local slots = T("staff.slots", { count = #staffRoster, capacity = staffCapacity, wage = Localize.money(Staff.ShiftWage) })
+		shopRow("Hire", slots, T("staff.hire", { price = Localize.money(Staff.HireCost) }),
+			not open and #staffRoster < staffCapacity and function() staffRemote:FireServer("hire") end or nil)
+		local unpaid = false
+		for _, employee in staffRoster do
+			if not employee.paid then unpaid = true end
+		end
+		if open and unpaid then
+			shopRow("Pay", T("staff.unpaid"), T("staff.pay"), function() staffRemote:FireServer("pay") end)
+		end
+		for _, employee in staffRoster do
+			local name = Staff.Names[(employee.id - 1) % #Staff.Names + 1] .. " #" .. employee.id
+			local statusKey = employee.task or (employee.paid and "idle" or "off")
+			shopRow("Employee" .. employee.id, name .. " · " .. T("staff." .. statusKey), T("staff.fire"),
+				not open and function() staffRemote:FireServer("fire", employee.id) end or nil)
+			for _, role in Staff.Roles do
+				local xp = employee.xp[role] or 0
+				local skill = T("staff.skill", { role = T("staff." .. role), level = Staff.level(xp), xp = xp })
+				local enabled = employee.roles[role] == true
+				shopRow(role .. employee.id, skill, T(enabled and "staff.enabled" or "staff.disabled"), function()
+					staffRemote:FireServer("role", employee.id, role, not enabled)
+				end)
+			end
+		end
+	end
+
 	local function renderVenue()
 		local active = player:GetAttribute("VenueType")
+		shopRow("Staff", T("staff.title"), T("staff.manage"), function() show("staff") end)
 		shopRow("Truck", T("shop.truck"), T(active == "Truck" and "shop.active" or "shop.select"),
 			active ~= "Truck" and function() shopRemote:FireServer("select", "Truck") end or nil)
 		if level == 0 then
@@ -299,16 +334,18 @@ local function mountProgression(safe, book, settingsPanel)
 		local inShop = view == "shop"
 		local cash = player:GetAttribute("Cash") or 0
 		local manage = view == "venue" or view == "layout"
-		title.Text = T(manage and "shop.title" or inShop and "equipment.title" or "ui.shiftTitle")
+		title.Text = T(view == "staff" and "staff.title" or manage and "shop.title" or inShop and "equipment.title" or "ui.shiftTitle")
 		balance.Text = T("equipment.balance", { cash = Localize.money(cash) })
 		close.Text = T("ui.progressionClose")
 		nextButton.Text = T("equipment.title")
 		nextButton.Visible = view == "receipt"
-		status.Visible = inShop or manage
-		status.Text = manage and (shopResult and T("shop." .. shopResult) or "") or (result and T("equipment." .. result) or "")
+		status.Visible = inShop or manage or view == "staff"
+		status.Text = view == "staff" and (staffResult and T("staff." .. staffResult) or "") or manage and (shopResult and T("shop." .. shopResult) or "") or (result and T("equipment." .. result) or "")
 		status.TextColor3 = Palette.BrownDeep
 
-		if view == "venue" then
+		if view == "staff" then
+			renderStaff()
+		elseif view == "venue" then
 			renderVenue()
 		elseif view == "layout" then
 			renderLayout()
@@ -339,9 +376,9 @@ local function mountProgression(safe, book, settingsPanel)
 				end
 			end
 		else
-			for _, metric in { "Net", "Revenue", "Ingredients", "Refunds", "Tips", "Served", "Wasted" } do
-				local value = summary[string.lower(metric)]
-				if metric == "Refunds" and value == 0 then continue end
+			for _, metric in { "Net", "Revenue", "Ingredients", "Refunds", "Wages", "Tips", "Served", "Wasted" } do
+				local value = summary[string.lower(metric)] or 0
+				if (metric == "Refunds" or metric == "Wages") and value == 0 then continue end
 				local isCount = metric == "Served" or metric == "Wasted"
 				local isNet = metric == "Net"
 				local r = row(metric, isNet and 50 or 35, isNet and Palette.ButterYellow or Palette.CreamShade)
@@ -358,7 +395,12 @@ local function mountProgression(safe, book, settingsPanel)
 	end
 
 	show = function(nextView)
-		view, result, shopResult = nextView, nil, nil
+		if view == "staff" and nextView ~= "staff" then staffRemote:FireServer("hide") end
+		view, result, shopResult, staffResult = nextView, nil, nil, nil
+		if nextView == "staff" then
+			staffRoster = nil
+			staffRemote:FireServer("view")
+		end
 		shade.Visible = view ~= nil
 		player:SetAttribute("ProgressionOpen", shade.Visible)
 		if view then
@@ -384,6 +426,12 @@ local function mountProgression(safe, book, settingsPanel)
 		level, furniture, seats, shopResult = nextLevel, nextFurniture, nextSeats, message
 		render()
 		if boughtFurniture and view == "layout" then scroll.CanvasPosition = Vector2.zero end
+	end)
+	staffRemote.OnClientEvent:Connect(function(venueId, nextRoster, capacity, message)
+		if view ~= "staff" or venueId ~= player:GetAttribute("TruckId") then return end
+		staffRoster, staffCapacity = nextRoster, capacity
+		if message then staffResult = message end
+		render()
 	end)
 	Net.get("ShiftSummary").OnClientEvent:Connect(function(receipt)
 		summary = receipt
@@ -1094,6 +1142,7 @@ function HUD.init()
 
 	CoachPanel.init(gui)
 	player:GetAttributeChangedSignal("TruckId"):Connect(HUD.refreshKitchen)
+	player:GetAttributeChangedSignal("StaffOnDuty"):Connect(function() HUD.setOrders(orders) end)
 
 	-- 속성 연결
 	player:GetAttributeChangedSignal("Cash"):Connect(HUD.refreshCash)
@@ -1158,6 +1207,8 @@ function HUD.refreshKitchen()
 	for _, card in refs.orderList:GetChildren() do
 		local pickup = card:FindFirstChild("Pickup")
 		if pickup then pickup.Interactable = inKitchen end
+		local handoff = card:FindFirstChild("StaffHandoff")
+		if handoff then handoff.Interactable = inKitchen end
 	end
 	refs.orderList.Visible = inKitchen or #orders > 0
 	HUD.refreshRecipeSummary()
@@ -1379,7 +1430,8 @@ local function makeCard(t)
 		note.Parent = card
 	end
 
-	local fulfilment = label(card, T("shop." .. (t.fulfilment or "Takeout")), 12, Palette.BrownDeep)
+	local fulfilment = label(card, "", 12, Palette.BrownDeep)
+	fulfilment.Name = "Fulfilment"
 	fulfilment.Position = UDim2.fromOffset(12, 129)
 	if player:GetAttribute("VenueType") == "Shop" then
 		local pickup = Instance.new("TextButton")
@@ -1405,6 +1457,29 @@ local function makeCard(t)
 			if shelf then Net.get("Interact"):FireServer(shelf, nil, t.id) end
 		end)
 	end
+
+	local handoff = Instance.new("TextButton")
+	handoff.Name = "StaffHandoff"
+	handoff.Size = UDim2.new(1, -24, 0, 32)
+	handoff.Position = UDim2.fromOffset(12, 151)
+	handoff.BackgroundColor3 = Palette.ButterYellow
+	handoff.TextColor3 = Palette.BrownDeep
+	handoff.Font = FONT
+	handoff.TextSize = 13
+	handoff.Text = T("staff.handoff")
+	handoff.Interactable = player:GetAttribute("InKitchen") == true
+	handoff.Visible = false
+	handoff.Parent = card
+	corner(handoff)
+	handoff.Activated:Connect(function()
+		if not player:GetAttribute("InKitchen") or player:GetAttribute("ProgressionOpen")
+			or player:GetAttribute("RecipeBookOpen") or player:GetAttribute("CameraSettingsOpen") then return end
+		local trucks = workspace:FindFirstChild("Trucks")
+		local id = player:GetAttribute("TruckId")
+		local venueModel = trucks and id and (trucks:FindFirstChild("FoodTruck_" .. id) or trucks:FindFirstChild("Shop_" .. id))
+		local shelf = venueModel and venueModel:FindFirstChild("StaffHandoff")
+		if shelf then Net.get("Interact"):FireServer(shelf, nil, t.id) end
+	end)
 
 	local barBack = Instance.new("Frame")
 	barBack.Name = "BarBack"
@@ -1449,8 +1524,14 @@ function HUD.setOrders(list)
 		card:SetAttribute("Deadline", t.deadline)
 		card:SetAttribute("Total", t.patienceTotal)
 		card:SetAttribute("Status", t.status)
+		local actionable = t.status == "Accepted" or t.status == "Cooking" or t.status == "Ready"
 		local pickup = card:FindFirstChild("Pickup")
-		if pickup then pickup.Visible = t.status == "Accepted" or t.status == "Cooking" or t.status == "Ready" end
+		if pickup then pickup.Visible = actionable end
+		local handoff = actionable and player:GetAttribute("StaffOnDuty") == true
+		card.StaffHandoff.Visible = handoff
+		card.Size = UDim2.new(1, -6, 0, handoff and 203 or 171)
+		local fulfilment = T("shop." .. (t.fulfilment or "Takeout"))
+		card.Fulfilment.Text = t.staffAssigned and (fulfilment .. " · " .. T("staff.badge")) or fulfilment
 	end
 	for _, c in refs.orderList:GetChildren() do
 		if c:IsA("Frame") and not alive[c.Name] then

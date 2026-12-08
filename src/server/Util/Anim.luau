@@ -48,7 +48,7 @@ function Anim.walk(model: Model, to: Vector3, speed: number, stride: boolean?)
 		local start = model:GetPivot()
 		limbs = {}
 		for _, part in model:GetChildren() do
-			if part.Name == "Leg" or part.Name == "Foot" or part.Name == "Hand" then
+			if part:IsA("BasePart") and (part.Name == "Leg" or part.Name == "Foot" or part.Name == "Hand") then
 				limbs[part] = start:ToObjectSpace(part.CFrame)
 			end
 		end

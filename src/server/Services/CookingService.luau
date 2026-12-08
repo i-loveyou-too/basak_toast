@@ -499,9 +499,9 @@ function CookingService:pushLayer(ts, board, item, player)
 	self:attachSteam(item, false)
 	table.insert(layers, item)
 	self:updateBoard(board)
-	ts.activeBoard = board.index
-	if #layers == 1 then
-		self.S.OrderService:markCooking(player)
+	if not board.staffJob then
+		ts.activeBoard = board.index
+		if #layers == 1 then self.S.OrderService:markCooking(player) end
 	end
 	Feedback.fx(player, item.kind == "Sauce" and "Sauce" or "Stack", item.model:GetPivot().Position)
 end
@@ -511,6 +511,16 @@ end
 local H = {}
 
 function CookingService:handle(player: Player, ts, target: Instance, kind: string, mode: string?)
+	local slot, board
+	if kind == "GriddleSlot" then slot = ts.slots[target:GetAttribute("SlotIndex")] end
+	if kind == "Item" then
+		local item = IS:fromModel(target)
+		slot = item and item.slot
+	end
+	if kind == "Board" or kind == "HoldingSlot" then board = ts.boards[target:GetAttribute("BoardIndex") or 0] end
+	if (slot and slot.staffJob) or (board and board.staffJob) or (kind == "WrapStation" and ts.staffWrap) then
+		return Feedback.notify(player, "staff.stationBusy", nil, "info")
+	end
 	local fn = H[kind]
 	if fn then
 		fn(self, player, ts, target, mode)
@@ -749,9 +759,8 @@ function CookingService:flip(player, item)
 		local lift = base * CFrame.new(0, 0.9, 0)
 		Anim.pivot(model, lift * CFrame.Angles(0, 0, math.pi / 2), 0.11, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 		Anim.pivot(model, lift * CFrame.Angles(0, 0, math.pi), 0.09, Enum.EasingStyle.Linear)
-		if model.Parent then
-			model:PivotTo(lift)
-		end
+		if not model.Parent then return end
+		model:PivotTo(lift)
 		item.cook.down = item.cook.down == "a" and "b" or "a"
 		self:applyVisual(item)
 		Anim.pivot(model, base, 0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
@@ -833,26 +842,20 @@ function CookingService:applySauce(player, ts, board)
 	Feedback.notify(player, "notify.sauceAdded", nil, "good")
 end
 
-function CookingService:takeToast(player, ts, board)
+function CookingService:finishToast(player, ts, board)
 	local layers = board.layers
 	board.layers = {}
 	local toast = IS:createToast(player, ts.id, layers, board.top)
 	self:updateBoard(board)
-	IS:hold(player, toast)
+	return toast
+end
+
+function CookingService:takeToast(player, ts, board)
+	IS:hold(player, self:finishToast(player, ts, board))
 	Feedback.fx(player, "Pick")
 end
 
-H.WrapStation = function(self, player, ts)
-	local held = IS:getHeld(player)
-	if not held or held.kind ~= "Toast" then
-		return Feedback.notify(player, "notify.needToast", nil, "bad")
-	end
-	if ts.wrapBusy then
-		return Feedback.notify(player, "notify.wrapBusy", nil, "info")
-	end
-	ts.wrapBusy = true
-	IS:setBusy(player, true)
-	IS:release(player)
+function CookingService:beginWrap(player, ts, held)
 	local model = held.model
 	model:SetAttribute("Interact", nil)
 	model.Parent = ts.refs.itemsFolder
@@ -867,6 +870,27 @@ H.WrapStation = function(self, player, ts)
 	Shapes.forEachPart(wrap, function(p)
 		Anim.tween(p, 0.45, { Transparency = 0 })
 	end)
+end
+
+function CookingService:finishWrap(held)
+	held.kind = "WrappedToast"
+	held.model:SetAttribute("Kind", "WrappedToast")
+	held.model:SetAttribute("Interact", "Item")
+end
+
+H.WrapStation = function(self, player, ts)
+	local held = IS:getHeld(player)
+	if not held or held.kind ~= "Toast" then
+		return Feedback.notify(player, "notify.needToast", nil, "bad")
+	end
+	if ts.wrapBusy then
+		return Feedback.notify(player, "notify.wrapBusy", nil, "info")
+	end
+	ts.wrapBusy = true
+	IS:setBusy(player, true)
+	IS:release(player)
+	self:beginWrap(player, ts, held)
+	local model = held.model
 	task.delay(0.6, function()
 		ts.wrapBusy = false
 		IS:setBusy(player, false)
@@ -874,10 +898,8 @@ H.WrapStation = function(self, player, ts)
 			IS:destroy(held)
 			return
 		end
-		held.kind = "WrappedToast"
-		model:SetAttribute("Kind", "WrappedToast")
-		model:SetAttribute("Interact", "Item")
-		self.S.OrderService:markReady(player)
+		self:finishWrap(held)
+		self.S.OrderService:markReady(player, held.staffTicket)
 		if IS:getHeld(player) then
 			-- 그 사이 손이 찼다면 포장대 위에 둔다 (빈손으로 포장대 클릭 시 집기)
 			held.location = "Station"
@@ -919,6 +941,127 @@ H.Trash = function(self, player, ts)
 	self.S.EconomyService:recordWaste(player)
 	Feedback.fx(player, "Trash")
 	Feedback.notify(player, "notify.trashed")
+end
+
+-- Staff use the same slots, utensils, cooking clock and ingredient models.
+function CookingService:reserveStaffSlots(ts, job, kinds)
+	local slots = {}
+	for _, slot in ts.slots do
+		if slot.enabled and not slot.item and not slot.mold and not slot.staffJob then
+			table.insert(slots, slot)
+			if #slots == #kinds then break end
+		end
+	end
+	if #slots ~= #kinds then return nil end
+	for _, slot in slots do
+		slot.staffJob = job
+		slot.part:SetAttribute("StaffReserved", true)
+	end
+	return slots
+end
+
+function CookingService:staffBatchCost(ts, kinds)
+	local cost, bread = 0, 0
+	for _, kind in kinds do
+		cost += Cooking.IngredientCost[kind]
+		if kind == "Bread" then bread += 1 end
+		if kind == "Egg" and (ts.molds < 1 or ts.pitcherOut) then return nil end
+	end
+	local butter = ts.butter < bread
+	if butter then cost += Cooking.IngredientCost.Butter end
+	return cost, butter
+end
+
+function CookingService:startStaffBatch(player, ts, slots, kinds)
+	local cost, butter = self:staffBatchCost(ts, kinds)
+	if not cost or not self.S.EconomyService:spend(player, cost, "ingredient") then return false end
+	if butter then
+		ts.butter = Cooking.ButterUses
+		self:updateButter(ts)
+		Feedback.fx(player, "Butter")
+	end
+	for index, slot in slots do
+		local kind = kinds[index]
+		local item = IS:create(kind, player, ts.id)
+		if kind == "Egg" then
+			ts.molds -= 1
+			self:placeMold(ts, slot, IS:create("EggMold", player, ts.id), player)
+			self:updateRack(ts)
+			item.inMold, item.shape = true, 1
+			Feedback.fx(player, "Pour", slot.part.Position)
+		end
+		self:placeCookable(ts, slot, item, player)
+	end
+	return true
+end
+
+function CookingService:liftStaffEgg(player, ts, slot)
+	if not slot.mold or slot.item.cook.a < Cooking.EggSetTime then return end
+	local egg, mold = slot.item, slot.mold
+	egg.inMold = false
+	slot.mold = nil
+	IS:destroy(mold)
+	ts.molds += 1
+	self:updateRack(ts)
+	self:updateSlot(slot)
+	self:applyVisual(egg)
+	Feedback.fx(player, "Lift", slot.part.Position)
+end
+
+function CookingService:releaseStaffSlot(ts, slot, discard)
+	local item = slot.item
+	if slot.mold then
+		IS:destroy(slot.mold)
+		slot.mold = nil
+		ts.molds += 1
+		self:updateRack(ts)
+	end
+	if item then
+		if discard then IS:destroy(item) else
+			item.slot = nil
+			item.model:SetAttribute("Interact", nil)
+			self:attachSteam(item, false)
+		end
+	end
+	slot.item, slot.staffJob = nil, nil
+	slot.part:SetAttribute("StaffReserved", nil)
+	self:updateSlot(slot)
+	return item
+end
+
+function CookingService:reserveStaffBoard(ts, job)
+	for index = 0, #ts.holdingSlots + #ts.refs.extraBoards do
+		local board = ts.boards[index]
+		local tray = ts.holdingSlots[index]
+		if board and board.part.CanQuery and #board.layers == 0 and not board.staffJob and (not tray or not tray.item) then
+			board.staffJob = job
+			board.part:SetAttribute("StaffReserved", true)
+			return board
+		end
+	end
+end
+
+function CookingService:releaseStaffBoard(board)
+	for _, item in board.layers do IS:destroy(item) end
+	board.layers, board.staffJob = {}, nil
+	board.part:SetAttribute("StaffReserved", nil)
+	self:updateBoard(board)
+end
+
+function CookingService:isBurnt(slot)
+	local item = slot.item
+	if not item or item.animating or slot.staffJob then return false end
+	local cook = item.cook
+	return Doneness.state(cook.a, Doneness.profile(item.kind, "a")) == "Burnt"
+		or Doneness.state(cook.b, Doneness.profile(item.kind, "b")) == "Burnt"
+end
+
+function CookingService:discardBurnt(player, ts, slot, expected)
+	if slot.item ~= expected or not self:isBurnt(slot) then return false end
+	self:releaseStaffSlot(ts, slot, true)
+	self.S.EconomyService:recordWaste(player)
+	Feedback.fx(player, "Trash", slot.part.Position)
+	return true
 end
 
 return CookingService

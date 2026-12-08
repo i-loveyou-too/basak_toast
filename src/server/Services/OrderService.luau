@@ -57,6 +57,7 @@ function OrderService:broadcast(ownerId: number)
 			status = t.status,
 			channel = t.channel,
 			fulfilment = t.fulfilment,
+			staffAssigned = t.staffClaim == true,
 			createdAt = t.createdAt,
 			acceptedAt = t.acceptedAt,
 			deadline = t.deadline,
@@ -107,7 +108,7 @@ end
 local function oldest(list, statuses, fulfilment)
 	local best
 	for _, t in list do
-		if statuses[t.status] and (not fulfilment or t.fulfilment == fulfilment) and (not best or t.acceptedAt < best.acceptedAt) then
+		if statuses[t.status] and not t.staffClaim and (not fulfilment or t.fulfilment == fulfilment) and (not best or t.acceptedAt < best.acceptedAt) then
 			best = t
 		end
 	end
@@ -122,8 +123,14 @@ function OrderService:markCooking(player: Player)
 	end
 end
 
-function OrderService:markReady(player: Player)
+function OrderService:markReady(player: Player, ticketId)
 	local list = self:list(player.UserId)
+	if ticketId then
+		for _, ticket in list do
+			if ticket.id == ticketId then return self:staffStatus(ticket, "Ready") end
+		end
+		return
+	end
 	local t = oldest(list, { Cooking = true }, "Takeout") or oldest(list, { Accepted = true }, "Takeout")
 	if t then
 		t.status = "Ready"
@@ -164,11 +171,30 @@ function OrderService.foodKind(fulfilment)
 	return fulfilment == "DineIn" and "Toast" or "WrappedToast"
 end
 
+function OrderService:staffStatus(ticket, status)
+	if CLOSED[ticket.status] or ticket.status == "Waiting" then return end
+	ticket.status = status
+	self:broadcast(ticket.ownerId)
+end
+
+function OrderService:linkedTicket(ownerId, toast)
+	if not toast.staffTicket then return nil end
+	for _, ticket in self:list(ownerId) do
+		if ticket.id == toast.staffTicket and not CLOSED[ticket.status] then return ticket end
+	end
+	return nil
+end
+
+function OrderService:canServe(ticket, toast)
+	local linked = self:linkedTicket(ticket.ownerId, toast)
+	return (not linked or linked == ticket) and (not ticket.staffClaim or ticket.staffManual or linked == ticket)
+end
+
 function OrderService:serve(player: Player, ticket, toast)
 	if ticket.ownerId ~= player.UserId or CLOSED[ticket.status] or ticket.status == "Waiting" then
 		return nil
 	end
-	if not toast or toast.kind ~= OrderService.foodKind(ticket.fulfilment) or not toast.layers then
+	if not toast or toast.kind ~= OrderService.foodKind(ticket.fulfilment) or not toast.layers or not self:canServe(ticket, toast) then
 		return nil
 	end
 	ticket.status = "Served"

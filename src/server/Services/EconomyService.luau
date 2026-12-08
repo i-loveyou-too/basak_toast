@@ -8,7 +8,7 @@ EconomyService.ledgers = {}
 EconomyService.venues = {}
 
 local function newLedger()
-	return { revenue = 0, tips = 0, ingredients = 0, refunds = 0, served = 0, wasted = 0 }
+	return { revenue = 0, tips = 0, ingredients = 0, refunds = 0, wages = 0, served = 0, wasted = 0 }
 end
 
 function EconomyService:Init(S)
@@ -56,9 +56,10 @@ function EconomyService:closeShift(player: Player)
 		tips = l.tips,
 		ingredients = l.ingredients,
 		refunds = l.refunds,
+		wages = l.wages,
 		served = l.served,
 		wasted = l.wasted,
-		net = l.revenue + l.tips - l.ingredients,
+		net = l.revenue + l.tips - l.ingredients - l.wages,
 		openedAt = l.openedAt,
 		closedAt = os.time(),
 	}
@@ -67,6 +68,7 @@ function EconomyService:closeShift(player: Player)
 		data.stats.shifts = (data.stats.shifts or 0) + 1
 		data.stats.tips = (data.stats.tips or 0) + summary.tips
 		data.stats.ingredientsSpent = (data.stats.ingredientsSpent or 0) + summary.ingredients
+		data.stats.wages = (data.stats.wages or 0) + summary.wages
 		data.stats.netProfit = (data.stats.netProfit or 0) + summary.net
 		data.stats.lastShift = summary
 		self.S.PlayerDataService:markDirty(player)
@@ -91,6 +93,8 @@ function EconomyService:spend(player: Player, amount: number, reason: string): b
 	data.cash -= amount
 	if reason == "ingredient" then
 		self:ledger(player).ingredients += amount
+	elseif reason == "wage" then
+		self:ledger(player).wages += amount
 	end
 	self.S.PlayerDataService:markDirty(player)
 	return true
@@ -132,7 +136,7 @@ end
 
 function EconomyService:netProfit(player: Player): number
 	local l = self:ledger(player)
-	return l.revenue + l.tips - l.ingredients
+	return l.revenue + l.tips - l.ingredients - l.wages
 end
 
 return EconomyService

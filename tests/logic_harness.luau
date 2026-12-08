@@ -66,7 +66,7 @@ G.workspace = { GetServerTimeNow = function() return serverTime end }
 local services = {
 	ReplicatedStorage = { WaitForChild = function(_, name) assert(name == "Shared"); return shared end },
 	Players = { GetPlayerByUserId = function() return nil end, PlayerRemoving = { Connect = function() end } },
-	RunService = { IsServer = function() return true end },
+	RunService = { IsServer = function() return true end, IsStudio = function() return false end },
 }
 G.game = { GetService = function(_, name) return services[name] or {} end }
 G.task = { delay = function() end }
@@ -225,7 +225,7 @@ do
 	}
 	local profile = PlayerDataService:load(buyer)
 	check("schema 3 keeps progress and starts with stock equipment",
-		profile.data.schema == 5 and profile.data.unlocks.menus.BasakBacon
+		profile.data.schema == 6 and profile.data.unlocks.menus.BasakBacon
 		and profile.data.stats.served == 5 and profile.data.tutorial.done
 		and attributes.EquipmentGriddle == false)
 	local truck = { id = "Park" }
@@ -800,6 +800,260 @@ do
 		serveGuest(101, "DineIn") == "sit,pickup,tray,sit,dirty,eat,exit,release")
 	check("takeout sequence uses waiting area, bag, and exit", serveGuest(102, "Takeout") == "wait,pickup,bag,exit")
 	check("guest service pays exactly once per order", sales == 2)
+end
+
+-------------------------------------------------- Staff hiring, work reservations and shared orders
+do
+	local Staff = vrequire(shared.Config.Staff)
+	local PlayerDataService = vrequire(serverRoot.Services.PlayerDataService)
+	local EconomyService = vrequire(serverRoot.Services.EconomyService)
+	local CookingService = vrequire(serverRoot.Services.CookingService)
+	local Orders = vrequire(serverRoot.Services.OrderService)
+	cache[ROOT .. "/src/server/World/StaffVisual.luau"] = {
+		build = function()
+			return { Parent = true, SetAttribute = function() end, Destroy = function(model) model.Parent = nil end }
+		end,
+	}
+	local Service = vrequire(serverRoot.Services.StaffService)
+	local Kitchen = vrequire(serverRoot.Services.StaffKitchen)
+	local saved = { schema = 5, cash = 30000, shop = { level = 1 }, stats = { served = 7 } }
+	local attributes = {}
+	local owner = {
+		UserId = 180,
+		SetAttribute = function(_, k, v) attributes[k] = v end,
+		GetAttribute = function(_, k) return attributes[k] end,
+	}
+	PlayerDataService.store = {
+		GetAsync = function() return saved end,
+		UpdateAsync = function(_, _, apply) saved = apply() end,
+	}
+	local data = PlayerDataService:load(owner).data
+	local ts = { slots = {}, molds = 2, butter = 0, holdingSlots = {}, refs = { extraBoards = {} } }
+	local refs = {
+		id = "StaffVenue", owner = owner, staffHandoff = { Label = {} },
+		local_ = function() return {} end,
+	}
+	CookingService.trucks[refs.id] = ts
+	local opened, active = false, refs
+	local core = {
+		PlayerDataService = PlayerDataService,
+		PlotService = { getTruck = function() return active end },
+		CustomerService = { isOpen = function() return opened end },
+		EconomyService = EconomyService,
+		CookingService = CookingService,
+		OrderService = Orders,
+	}
+	Service:Init(core)
+	Orders:Init(core)
+	EconomyService:Init(core)
+	check("schema 5 retains venue and stats and adds independent empty staff rosters",
+		data.schema == 6 and data.shop.level == 1 and data.stats.served == 7
+		and #data.staff.Truck.workers == 0 and #data.staff.Shop.workers == 0)
+	check("staff caps depend on shop expansion and support server-side entitlements",
+		Staff.capacity(false, 0, 0) == 2 and Staff.capacity(true, 1, 0) == 3
+		and Staff.capacity(true, 2, 0) == 4 and Staff.capacity(true, 3, 2) == 8)
+	check("cash purchase and truck cap", Service:manage(owner, refs, "hire") == "hired"
+		and Service:manage(owner, refs, "hire") == "hired" and Service:manage(owner, refs, "hire") == "limit"
+		and data.cash == 30000 - 2 * Staff.HireCost)
+	check("cannot hire through another venue", Service:manage(owner, { isShop = true }, "hire") == nil)
+	local record = data.staff.Truck.workers[1]
+	check("duties can be assigned and removed individually", Service:manage(owner, refs, "role", 1, "Grill", true) == "assigned"
+		and Service:manage(owner, refs, "role", 1, "Serve", true) == "assigned"
+		and Service:manage(owner, refs, "role", 1, "Serve", false) == "assigned"
+		and record.roles.Order and record.roles.Grill and not record.roles.Serve)
+	check("reject unknown duty", Service:manage(owner, refs, "role", 1, "Fake", true) == nil)
+	data.cash = Staff.ShiftWage
+	opened = true
+	EconomyService:beginShift(owner)
+	Service:open(owner, refs)
+	local state = Service.shifts[refs.id]
+	check("open pays affordable workers once and leaves others off duty",
+		data.cash == 0 and state.workers[1] ~= nil and state.workers[2] == nil and attributes.StaffOnDuty)
+	check("no mid-shift dismissal", Service:manage(owner, refs, "fire", 2) == "closeFirst")
+	data.cash = Staff.ShiftWage * 2
+	check("pay retries unpaid workers only", Service:manage(owner, refs, "pay") == "paid"
+		and Service:manage(owner, refs, "pay") == "paid" and data.cash == Staff.ShiftWage)
+	local worker = state.workers[1]
+	for _ = 1, 6 do Service:run(state, worker, "Grill", nil, nil, function(valid) return valid() end) end
+	Service:run(state, worker, "Grill", nil, nil, function() return false end)
+	check("successful duties earn per-duty XP and shorten task time", record.xp.Grill == 6
+		and Staff.level(record.xp.Grill) == 2 and Staff.duration(record.xp.Grill) < Staff.duration(record.xp.Order))
+	Service:close(refs.id)
+	local summary = EconomyService:closeShift(owner)
+	check("settlement subtracts wages once and removes shift NPCs", summary.wages == 2 * Staff.ShiftWage
+		and summary.net == -summary.wages and data.stats.wages == summary.wages
+		and not worker.model.Parent and not attributes.StaffOnDuty)
+	opened = false
+	check("dismissal frees employee slot", Service:manage(owner, refs, "fire", 2) == "fired"
+		and #data.staff.Truck.workers == 1 and #data.staff.Shop.workers == 0)
+	check("save staff data", PlayerDataService:save(owner))
+	PlayerDataService.profiles[owner] = nil
+	local restored = PlayerDataService:load(owner).data.staff.Truck.workers[1]
+	check("training and assignments survive reload", restored.xp.Grill == 6 and restored.roles.Grill
+		and restored.roles.Order and not restored.roles.Serve)
+
+	local function part(attrs)
+		return { CanQuery = true, GetAttribute = function(_, k) return attrs[k] end, SetAttribute = function() end }
+	end
+	for i = 1, 4 do ts.slots[i] = { enabled = true, part = part({ SlotIndex = i }) } end
+	local ticket = Orders:create(owner.UserId, 1, "BasakEgg", 1100, 100, "DineIn")
+	local other = Orders:create(owner.UserId, 2, "BasakEgg", 1100, 100, "Takeout")
+	Orders:accept(ticket, 1100, 100)
+	Orders:accept(other, 1100, 100)
+	state = { owner = owner, refs = refs, ts = ts }
+	local job = Kitchen.claim(state, ticket)
+	local parts = Kitchen.missing(job)
+	check("staff recipe derives both bread slices and egg from menu", table.concat(parts, ",") == "Bread,Egg,Bread")
+	local slots = CookingService:reserveStaffSlots(ts, job, parts)
+	check("reserved slots are exclusive and leave a free manual slot",
+		#slots == 3 and CookingService:reserveStaffSlots(ts, {}, { "Bread", "Bread" }) == nil
+		and not ts.slots[4].staffJob)
+	check("batch pricing shares the ingredient cost and egg equipment availability",
+		CookingService:staffBatchCost(ts, parts) == 1050)
+	ts.pitcherOut = true
+	check("staff cannot use the pitcher while the player holds it", CookingService:staffBatchCost(ts, parts) == nil)
+	ts.pitcherOut = false
+	local originalUseSlot = CookingService.useSlot
+	local manualSlot
+	CookingService.useSlot = function(_, _, _, slot) manualSlot = slot end
+	CookingService:handle(owner, ts, ts.slots[1].part, "GriddleSlot")
+	check("manual input cannot take a staff slot", not manualSlot)
+	CookingService:handle(owner, ts, ts.slots[4].part, "GriddleSlot")
+	check("manual input can use unreserved slots", manualSlot == ts.slots[4])
+	CookingService.useSlot = originalUseSlot
+	local board = { layers = {}, part = part({ BoardIndex = 0 }) }
+	ts.boards = { [0] = board }
+	check("board reservations exclude a second worker", CookingService:reserveStaffBoard(ts, job) == board
+		and CookingService:reserveStaffBoard(ts, {}) == nil)
+	local originalUseBoard = CookingService.useBoard
+	local boardUsed = false
+	CookingService.useBoard = function() boardUsed = true end
+	CookingService:handle(owner, ts, board.part, "Board")
+	check("manual input cannot use reserved assembly board", not boardUsed)
+	CookingService:releaseStaffBoard(board)
+	CookingService:handle(owner, ts, board.part, "Board")
+	check("manual input resumes after the board is released", boardUsed)
+	CookingService.useBoard = originalUseBoard
+	PlayerDataService:get(owner).unlocks.menus.BasakBacon = true
+	local raw = toast(Menu.Items.BasakEgg.layers, 1)
+	raw.kind = "Toast"
+	Orders:markCooking(owner)
+	check("manual cooking marks only the unclaimed ticket", other.status == "Cooking" and ticket.status == "Accepted")
+	check("unlinked player toast cannot double-serve the staff ticket", Orders:serve(owner, ticket, raw) == nil)
+	raw.staffTicket = ticket.id
+	check("a linked dish cannot be redirected to a different live ticket", not Orders:canServe(other, raw))
+	check("linked dish settles the staff order exactly once", Orders:serve(owner, ticket, raw).correct
+		and Orders:serve(owner, ticket, raw) == nil)
+	check("a completed ticket no longer ties up food", Orders:canServe(other, raw))
+end
+
+do
+	local Kitchen = vrequire(serverRoot.Services.StaffKitchen)
+	local Orders = vrequire(serverRoot.Services.OrderService)
+	local owner = { UserId = 182 }
+	local function makeItem(kind)
+		return { kind = kind, cook = { a = 0, b = 0, down = "a", flips = 0 }, model = {
+			IsA = function() return false end, GetDescendants = function() return {} end,
+			SetAttribute = function() end, PivotTo = function() end,
+		} }
+	end
+	local slots = { {}, {}, {} }
+	local made, totalPaid, wasted = {}, 0, 0
+	local held, sold = nil, 0
+	local S = {
+		OrderService = Orders,
+		PlayerDataService = { get = function() end },
+		EconomyService = {
+			spend = function(_, _, cost) totalPaid += cost return true end,
+			recordWaste = function() wasted += 1 end,
+			earnSale = function() sold += 1 end,
+		},
+		ItemService = {
+			create = function(_, kind) return makeItem(kind) end,
+			getHeld = function() return held end,
+			release = function() held = nil end,
+			hold = function(_, _, item) held = item end,
+			destroy = function(_, item) item.destroyed = true end,
+		},
+	}
+	S.CookingService = {
+		startStaffBatch = function(_, _, _, reserved, kinds)
+			for index, slot in reserved do slot.item = makeItem(kinds[index]) end
+			return true
+		end,
+		liftStaffEgg = function() end,
+		flip = function(_, _, item)
+			item.cook.down = "b"
+			item.cook.flips = 1
+		end,
+		releaseStaffSlot = function(_, _, slot, discard)
+			local item = slot.item
+			slot.item, slot.staffJob = nil, nil
+			if discard then item.destroyed = true end
+			return item
+		end,
+		pushLayer = function(_, _, _, ingredient, player)
+			assert(player == owner)
+			table.insert(made, ingredient.kind)
+		end,
+		finishToast = function()
+			local meal = makeItem("Toast")
+			meal.layers = {}
+			for _, kind in made do table.insert(meal.layers, { kind = kind, quality = 1 }) end
+			return meal
+		end,
+		beginWrap = function(_, _, _, item) assert(item.kind == "Toast") end,
+		finishWrap = function(_, item) item.kind = "WrappedToast" end,
+		releaseStaffBoard = function(_, board) board.staffJob = nil end,
+	}
+	Orders:Init(S)
+	local refs = { staffHandoff = { CFrame = G.CFrame.new(0) }, itemsFolder = {} }
+	local state = { owner = owner, refs = refs, ts = {} }
+	local ticket = Orders:create(owner.UserId, 1, "BasakEgg", 1100, 100, "Takeout")
+	Orders:accept(ticket, 1100, 100)
+	local job = Kitchen.claim(state, ticket)
+	job.slots = slots
+	for _, slot in slots do slot.staffJob = job end
+	local oldWait = G.task.wait
+	G.task.wait = function()
+		for _, slot in slots do
+			if slot.item then
+				local cook = slot.item.cook
+				cook[cook.down] += 8
+			end
+		end
+	end
+	local valid = function() return true end
+	check("staff batch flips and takes food off both cooked sides", Kitchen.grill(S, state, job, Kitchen.missing(job), valid, 0.5)
+		and #job.parts == 3 and #Kitchen.missing(job) == 0 and job.parts[1].cook.flips == 1)
+	job.board = { layers = {} }
+	check("staff assembles the shared recipe", Kitchen.assemble(S, state, job, valid, 1)
+		and table.concat(made, ",") == table.concat(Menu.Items.BasakEgg.layers, ",") and totalPaid == 0)
+	check("staff pack prepares ticket for takeout", Kitchen.pack(S, state, job, valid, 1)
+		and job.meal.kind == "WrappedToast" and ticket.status == "Ready")
+	job.busy = "Pack"
+	check("handoff blocks a competing transaction while staff is active",
+		Kitchen.handoff(S, state, ticket.id) == "stationBusy" and not held)
+	job.busy = nil
+	check("player can collect the packed meal and free the staff pipeline", Kitchen.handoff(S, state, ticket.id) == "received"
+		and held.kind == "WrappedToast" and not state.job and not ticket.staffClaim)
+	local other = Orders:create(owner.UserId, 2, "BasakEgg", 1100, 100, "Takeout")
+	Orders:accept(other, 1100, 100)
+	check("handoff rejects transfers to the wrong order", Kitchen.handoff(S, state, other.id) == "wrongFood")
+	check("player can return food for a server", Kitchen.handoff(S, state, ticket.id) == "delivered" and not held
+		and state.job.meal.kind == "WrappedToast")
+	job = state.job
+	check("staff meal reaches existing payout", Orders:serve(owner, ticket, job.meal).correct and sold == 1)
+	job.meal = nil
+	Kitchen.discard(S, state)
+	check("successful service leaves no false waste", wasted == 0 and not state.job and not ticket.staffClaim)
+	local pending = Kitchen.claim(state, other)
+	local unserved = makeItem("Bread")
+	pending.parts[1] = unserved
+	Kitchen.discard(S, state)
+	check("cancel or close disposes of staged ingredients and releases the order", unserved.destroyed
+		and wasted == 1 and not state.job and not other.staffClaim)
+	G.task.wait = oldWait
 end
 
 print(string.format("logic tests: %d passed, %d failed", passed, failed))

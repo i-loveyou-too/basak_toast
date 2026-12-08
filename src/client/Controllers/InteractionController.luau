@@ -169,6 +169,8 @@ local function hintFor(target: Instance): string?
 		return not empty and T("hint.trash") or nil
 	elseif kind == "Window" then
 		return target:GetAttribute("Open") and T("hint.closeWindow") or T("hint.openWindow")
+	elseif kind == "StaffHandoff" then
+		return T("staff.handoffHint")
 	elseif kind == "ShopPickup" then
 		return T("shop.usePickup")
 	elseif kind == "Customer" then

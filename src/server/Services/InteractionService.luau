@@ -98,6 +98,8 @@ function InteractionService:onInteract(player: Player, target, mode, ticketId)
 		return self.S.CustomerService:onInteract(player, ts, target)
 	elseif kind == "ShopPickup" and refs.isShop and target == refs.pickup then
 		return self.S.CustomerService:pickup(player, refs, ticketId)
+	elseif kind == "StaffHandoff" and target == refs.staffHandoff and target.CanQuery then
+		return self.S.StaffService:handoff(player, refs, ticketId)
 	elseif kind == "Window" then
 		return self.S.CustomerService:toggleOpen(player, ts)
 	end

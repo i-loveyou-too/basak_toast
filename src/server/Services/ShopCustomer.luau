@@ -10,11 +10,11 @@ local Builder = require(script.Parent.Parent.World.ShopBuilder)
 local Guest = {}
 local SPEED = Cooking.Customer.WalkSpeed
 
-function Guest.move(refs, customer, x, z)
+function Guest.move(refs, customer, x, z, speed)
 	local path = Layout.path(refs.plan, customer.cell[1], customer.cell[2], x, z)
 	for _, cell in path do
 		if not customer.model.Parent then return false end
-		Anim.walk(customer.model, Builder.cell(refs, cell[1], cell[2]).Position, SPEED, true)
+		Anim.walk(customer.model, Builder.cell(refs, cell[1], cell[2]).Position, speed or SPEED, true)
 		customer.cell = cell
 	end
 	return customer.model.Parent ~= nil

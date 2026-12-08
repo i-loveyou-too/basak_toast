@@ -166,8 +166,12 @@ function ShopService:clean(player, refs, id, part)
 	if refs.owner ~= player or self.S.PlotService:getTruck(player) ~= refs or player:GetAttribute("InKitchen") then return end
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	if not root or (root.Position - part.Position).Magnitude > 6 then return end
+	return self:cleanTable(player, refs, id)
+end
+
+function ShopService:cleanTable(player, refs, id)
 	local tableRef = refs.furnitureModels[id]
-	if not refs.dirty[id] or not tableRef.prompt.Enabled then return end
+	if player ~= refs.owner or not refs.dirty[id] or not tableRef or not tableRef.prompt.Enabled then return false end
 	local stand = refs.plan.returnStand and refs.furnitureModels[refs.plan.returnStand]
 	for index, tray in refs.dirty[id] do
 		local leftover = tray:FindFirstChild("Meal")
@@ -183,7 +187,8 @@ function ShopService:clean(player, refs, id, part)
 	end
 	refs.dirty[id] = nil
 	self:refreshTable(refs, id)
-	Feedback.fx(player, "Place", part.Position)
+	Feedback.fx(player, "Place", tableRef.prompt.Parent and tableRef.prompt.Parent.Position)
+	return true
 end
 
 return ShopService

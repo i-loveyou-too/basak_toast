@@ -185,6 +185,7 @@ function CustomerService:toggleOpen(player: Player, ts)
 	if open then
 		self:setOpen(ts.id, true)
 		self.S.EconomyService:beginShift(player)
+		self.S.StaffService:open(player, ts.refs)
 		Feedback.notify(player, "notify.storeOpened", nil, "good")
 	else
 		local summary = self:clearTruck(ts.id)
@@ -360,6 +361,7 @@ end
 function CustomerService:clearTruck(truckId: string)
 	local store = self.stores[truckId]
 	local refs = self.S.PlotService.trucks[truckId]
+	if self.S.StaffService then self.S.StaffService:close(truckId) end
 	if store then
 		store.spots = {}
 		store.waiting = {}
@@ -419,72 +421,72 @@ end
 
 ----------------------------------------------------------------------------- 상호작용
 
-function CustomerService:onInteract(player: Player, ts, model: Instance)
-	local c = self.byId[model:GetAttribute("CustomerId")]
-	if not c or c.owner ~= player then
-		return
-	end
-	local IS = self.S.ItemService
-	local locale = (player:GetAttribute("Language") or "ko")
-	local menuName = Localize.get(locale, Menu.Items[c.menuId].nameKey)
-
-	if c.state == "Ordering" then
-		local refs = ts.refs
-		local store = self.stores[ts.id]
-		if refs.isShop and not c.seat then
-			c.waitSpot = freeSpot(store.waiting)
-			if not c.waitSpot then return Feedback.notify(player, "shop.waitFull", nil, "info") end
-			store.waiting[c.waitSpot] = c
-		end
-		c.state = refs.isShop and "MovingToWait" or "Waiting"
-		model:SetAttribute("State", c.state)
-		if c.tutorial then
-			c.deadline = nil
-			self.S.OrderService:accept(c.ticket, nil, nil)
-		else
-			c.deadline = now() + CFG.WaitingPatience
-			self.S.OrderService:accept(c.ticket, c.deadline, CFG.WaitingPatience)
-		end
-		self:setBubble(c, menuName, 1)
-		Feedback.notify(player, "notify.orderTaken", { menu = menuName }, "good")
-		Feedback.fx(player, "Order")
-		if refs.isShop then
-			store.spots[c.spot] = nil
-			task.spawn(function()
-				local arrived
-				if c.seat then
-					arrived = Guest.sit(refs, c)
-				else
-					arrived = Guest.move(refs, c, c.waitSpot + 3, 2)
-				end
-				if arrived then
-					c.state = "Waiting"
-					model:SetAttribute("State", c.state)
-				end
-			end)
-		end
-		return
-	end
-
-	if c.state == "Waiting" then
-		if ts.refs.isShop then return Feedback.notify(player, "shop.usePickup", nil, "info") end
-		local held = IS:getHeld(player)
-		if not held or held.kind ~= "WrappedToast" then
-			return Feedback.notify(player, "notify.customerWaiting", { menu = menuName })
-		end
-		local mood = self:settle(c, held)
-		if mood then
-			IS:destroy(held)
-			self:leave(c, mood)
-		end
-	end
+function CustomerService:canAccept(refs, c)
+	return not refs.isShop or c.seat ~= nil or freeSpot(self.stores[refs.id].waiting) ~= nil
 end
 
-function CustomerService:settle(c, held)
+function CustomerService:acceptGuest(player, refs, c)
+	if c.owner ~= player or c.truckId ~= refs.id or c.state ~= "Ordering" or c.ticket.status ~= "Waiting" then
+		return false
+	end
+	local model = c.model
+	local store = self.stores[refs.id]
+	local locale = player:GetAttribute("Language") or "ko"
+	local menuName = Localize.get(locale, Menu.Items[c.menuId].nameKey)
+	if refs.isShop and not c.seat then
+		c.waitSpot = freeSpot(store.waiting)
+		if not c.waitSpot then return Feedback.notify(player, "shop.waitFull", nil, "info") end
+		store.waiting[c.waitSpot] = c
+	end
+	c.state = refs.isShop and "MovingToWait" or "Waiting"
+	model:SetAttribute("State", c.state)
+	if c.tutorial then
+		c.deadline = nil
+		self.S.OrderService:accept(c.ticket, nil, nil)
+	else
+		c.deadline = now() + CFG.WaitingPatience
+		self.S.OrderService:accept(c.ticket, c.deadline, CFG.WaitingPatience)
+	end
+	self:setBubble(c, menuName, 1)
+	Feedback.notify(player, "notify.orderTaken", { menu = menuName }, "good")
+	Feedback.fx(player, "Order")
+	if refs.isShop then
+		store.spots[c.spot] = nil
+		task.spawn(function()
+			local arrived
+			if c.seat then
+				arrived = Guest.sit(refs, c)
+			else
+				arrived = Guest.move(refs, c, c.waitSpot + 3, 2)
+			end
+			if arrived then
+				c.state = "Waiting"
+				model:SetAttribute("State", c.state)
+			end
+		end)
+	end
+	return true
+end
+
+function CustomerService:onInteract(player: Player, ts, model: Instance)
+	local c = self.byId[model:GetAttribute("CustomerId")]
+	if not c or c.owner ~= player then return end
+	if c.state == "Ordering" then return self:acceptGuest(player, ts.refs, c) end
+	if c.state ~= "Waiting" then return end
+	if ts.refs.isShop then return Feedback.notify(player, "shop.usePickup", nil, "info") end
+	local held = self.S.ItemService:getHeld(player)
+	if not held or held.kind ~= "WrappedToast" then
+		local menuName = Localize.get(player:GetAttribute("Language") or "ko", Menu.Items[c.menuId].nameKey)
+		return Feedback.notify(player, "notify.customerWaiting", { menu = menuName })
+	end
+	return self:serveGuest(player, ts.refs, c, held, true)
+end
+
+function CustomerService:settle(c, held, manual)
 	local player, S = c.owner, self.S
 	local result = S.OrderService:serve(player, c.ticket, held)
 	if not result then return end
-	S.ItemService:release(player)
+	if manual then S.ItemService:release(player) end
 	Feedback.fx(player, "Cash", c.model:GetPivot().Position)
 	if result.correct then
 		Feedback.notify(player, "notify.served", {
@@ -510,7 +512,8 @@ function CustomerService:pickup(player, refs, ticketId)
 		if not c.ticket or (ticketId and c.ticket.id ~= ticketId) then continue end
 		if c.state == "MovingToWait" then moving = true end
 		if c.state ~= "Waiting" then continue end
-		if not ticketId and (not held or held.kind ~= S.OrderService.foodKind(c.fulfilment)) then continue end
+		if not ticketId and (not held or held.kind ~= S.OrderService.foodKind(c.fulfilment)
+			or not S.OrderService:canServe(c.ticket, held)) then continue end
 		if not guest or c.ticket.acceptedAt < guest.ticket.acceptedAt then guest = c end
 	end
 	if not guest then
@@ -519,8 +522,23 @@ function CustomerService:pickup(player, refs, ticketId)
 	if not held or held.kind ~= S.OrderService.foodKind(guest.fulfilment) then
 		return Feedback.notify(player, guest.seat and "shop.needTrayToast" or "shop.needWrapped", nil, "info")
 	end
-	local mood = self:settle(guest, held)
-	if not mood then return end
+	return self:serveGuest(player, refs, guest, held, true)
+end
+
+function CustomerService:serveGuest(player, refs, guest, held, manual)
+	local S = self.S
+	local store = self.stores[refs.id]
+	if guest.owner ~= player or guest.truckId ~= refs.id or guest.state ~= "Waiting" or store.pickup then return false end
+	if manual and not S.OrderService:canServe(guest.ticket, held) then
+		return Feedback.notify(player, "staff.claimed", nil, "info")
+	end
+	local mood = self:settle(guest, held, manual)
+	if not mood then return false end
+	if not refs.isShop then
+		S.ItemService:destroy(held)
+		self:leave(guest, mood)
+		return true
+	end
 	guest.served = true
 	guest.state = "Collecting"
 	guest.model:SetAttribute("State", guest.state)
@@ -550,6 +568,7 @@ function CustomerService:pickup(player, refs, ticketId)
 		end
 		if guest.model.Parent then self:leave(guest, mood) end
 	end)
+	return true
 end
 
 return CustomerService
