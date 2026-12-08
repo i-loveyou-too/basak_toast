@@ -243,20 +243,31 @@ function Service:kitchenTask(state, worker)
 	local roles = worker.record.roles
 	if job and job.busy then return end
 	if job and job.meal then
+		local delivery = job.ticket.channel == "Delivery"
 		local guest = S.CustomerService.byId[job.ticket.customerId]
-		if roles.Serve and guest and guest.state == "Waiting" and not S.CustomerService.stores[refs.id].pickup
+		local store = S.CustomerService.stores[refs.id]
+		local canDeliver = delivery and not store.delivery
+			or (guest and guest.state == "Waiting" and not store.pickup)
+		if roles.Serve and canDeliver
 			and job.meal.kind == S.OrderService.foodKind(job.ticket.fulfilment) then
 			self:run(state, worker, "Serve", job, nil, function(valid, duration, speed)
 				if not approach(refs, worker, refs.staffHandoff.Position, speed) or not valid() then return false end
 				local meal = job.meal
 				meal.model:PivotTo(worker.model:GetPivot() * CFrame.new(0, 1.25, -0.69))
 				meal.model.Parent = worker.model
-				local target = refs.isShop and refs.pickup.Position or guest.model:GetPivot().Position
+				local target = delivery and refs.deliveryPickup.Position
+					or (refs.isShop and refs.pickup.Position or guest.model:GetPivot().Position)
 				if not approach(refs, worker, target, speed) or not valid() then return false end
 				Visual.reach(worker.model)
 				task.wait(duration)
 				if not valid() then return false end
-				if S.CustomerService:serveGuest(state.owner, refs, guest, meal, false) then
+				local served
+				if delivery then
+					served = S.CustomerService:stageDelivery(state.owner, refs, job.ticket, meal, false)
+				else
+					served = S.CustomerService:serveGuest(state.owner, refs, guest, meal, false)
+				end
+				if served then
 					job.meal = nil
 					return true
 				end

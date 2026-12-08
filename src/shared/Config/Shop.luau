@@ -1,4 +1,5 @@
 --!nonstrict
+local Channels = require(script.Parent.OrderChannels)
 local Shop = {}
 
 Shop.Price = 18000
@@ -21,6 +22,8 @@ Shop.Items = {
 	Light = { price = 750, mark = "L" },
 	Plant = { price = 550, mark = "D" },
 }
+
+for id, spec in Channels.Devices do Shop.Items[id] = spec end
 
 function Shop.position(x, z)
 	return (x - 4) * Shop.Cell, 6 + z * Shop.Cell

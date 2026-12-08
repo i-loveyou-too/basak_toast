@@ -1,5 +1,6 @@
 --!nonstrict
 local Shop = require(script.Parent.Parent.Config.Shop)
+local Channels = require(script.Parent.Parent.Config.OrderChannels)
 local Layout = {}
 
 -- 회전 0은 -Z를 바라본다.
@@ -62,7 +63,7 @@ end
 
 function Layout.plan(level, furniture)
 	local rows = Shop.Levels[level].rows
-	local plan = { rows = rows, occupied = {}, seats = {}, access = {} }
+	local plan = { rows = rows, occupied = {}, seats = {}, access = {}, devices = {} }
 	for id, item in furniture do
 		if item.x == nil then continue end
 		if not integer(item.x, 1, Shop.Columns) or not integer(item.z, 1, rows)
@@ -93,8 +94,10 @@ function Layout.plan(level, furniture)
 			if not cleanable then return nil, "route" end
 			continue
 		end
-		if item.kind ~= "Chair" and item.kind ~= "Pickup" and item.kind ~= "Return" then continue end
-		for _, d in directions do
+		local device = Channels.Devices[item.kind]
+		if not device and item.kind ~= "Chair" and item.kind ~= "Pickup" and item.kind ~= "Return" then continue end
+		for i = 0, 3 do
+			local d = directions[((device and item.rotation or 0) + i) % 4 + 1]
 			local x, z = item.x + d[1], item.z + d[2]
 			if inside(x, z, rows) and reachable[Layout.key(x, z)] then
 				plan.access[id] = { x, z }
@@ -102,6 +105,7 @@ function Layout.plan(level, furniture)
 			end
 		end
 		if not plan.access[id] then return nil, "route" end
+		if device and item.active ~= false then plan.devices[item.kind] = id end
 		if item.kind == "Pickup" and (not plan.pickup or id < plan.pickup) then plan.pickup = id end
 		if item.kind == "Return" and (not plan.returnStand or id < plan.returnStand) then plan.returnStand = id end
 		if item.kind == "Chair" then

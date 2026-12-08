@@ -13,6 +13,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
 local Equipment = require(Shared.Config.Equipment)
+local Channels = require(Shared.Config.OrderChannels)
 local Shop = require(Shared.Config.Shop)
 local Staff = require(Shared.Config.Staff)
 local ShopLayout = require(Shared.Util.ShopLayout)
@@ -302,6 +303,12 @@ local function mountProgression(safe, book, settingsPanel)
 			shopRow("Rotate", T("shop." .. item.kind) .. " #" .. selected, T("shop.rotate"),
 				function() shopRemote:FireServer("rotate", selected) end)
 			if item.x then
+				if Channels.Devices[item.kind] then
+						local active = item.active ~= false
+					shopRow("ToggleDevice", T(active and "equipment.active" or "equipment.inactive"),
+						T(active and "equipment.deactivate" or "equipment.activate"),
+						function() shopRemote:FireServer("toggleDevice", selected) end)
+				end
 				shopRow("Remove", T("shop.storage"), T("shop.remove"),
 					function() shopRemote:FireServer("remove", selected) end)
 			end
@@ -381,10 +388,34 @@ local function mountProgression(safe, book, settingsPanel)
 					buy.Activated:Connect(function() Net.get("BuyEquipment"):FireServer(id) end)
 				end
 			end
+			local shopSelected = player:GetAttribute("VenueType") == "Shop"
+			local closed = player:GetAttribute("StoreOpen") ~= true
+			for _, id in Channels.DeviceOrder do
+				local owned
+				for index, item in furniture do
+					if item.kind == id then owned = index break end
+				end
+				local spec = Channels.Devices[id]
+				local key = not shopSelected and "equipment.shopOnly" or not closed and "equipment.storeOpen"
+					or owned and "equipment.install" or cash >= spec.price and "equipment.buy" or "equipment.needCash"
+				local action
+				if shopSelected and closed then
+					if owned then
+						action = function()
+							selected = owned
+							show("layout")
+						end
+					elseif cash >= spec.price then
+						action = function() Net.get("BuyEquipment"):FireServer(id) end
+					end
+				end
+				shopRow(id, T("shop." .. id) .. " · " .. T("equipment." .. id .. "Effect"),
+					T(key, { price = Localize.money(spec.price) }), action).Size = UDim2.new(1, -6, 0, 68)
+			end
 		else
-			for _, metric in { "Net", "Revenue", "Ingredients", "Refunds", "Wages", "Tips", "Served", "Wasted" } do
+			for _, metric in { "Net", "Revenue", "Ingredients", "Refunds", "Wages", "Fees", "Tips", "Served", "Wasted" } do
 				local value = summary[string.lower(metric)] or 0
-				if (metric == "Refunds" or metric == "Wages") and value == 0 then continue end
+				if (metric == "Refunds" or metric == "Wages" or metric == "Fees") and value == 0 then continue end
 				local isCount = metric == "Served" or metric == "Wasted"
 				local isNet = metric == "Net"
 				local r = row(metric, isNet and 50 or 35, isNet and Palette.ButterYellow or Palette.CreamShade)
@@ -420,8 +451,12 @@ local function mountProgression(safe, book, settingsPanel)
 	end
 
 	close.Activated:Connect(function() show(nil) end)
-	nextButton.Activated:Connect(function() show("shop") end)
-	shop.Activated:Connect(function() show("shop") end)
+	local function showEquipment()
+		show("shop")
+		shopRemote:FireServer("view")
+	end
+	nextButton.Activated:Connect(showEquipment)
+	shop.Activated:Connect(showEquipment)
 	venue.Activated:Connect(function()
 		show("venue")
 		shopRemote:FireServer("view")
@@ -1488,6 +1523,8 @@ local STATUS_COLOR = {
 	Accepted = Palette.ButterYellow,
 	Cooking = Color3.fromHex("F0C9A0"),
 	Ready = Palette.SageGreen,
+	AwaitingPickup = Palette.ButterYellow,
+	Rejected = Color3.fromHex("E8B8AC"),
 	Served = Palette.SageGreen,
 	Cancelled = Color3.fromHex("E8B8AC"),
 }
@@ -1556,6 +1593,25 @@ local function makeCard(t)
 	fulfilment.Name = "Fulfilment"
 	fulfilment.Position = UDim2.fromOffset(114, 55)
 	fulfilment.Size = UDim2.new(1, -122, 0, 18)
+	fulfilment.TextTruncate = Enum.TextTruncate.AtEnd
+	if t.channel == "Delivery" then
+		local function decision(action, x, color)
+			local b = Instance.new("TextButton")
+			b.Name = action
+			b.BackgroundColor3 = color
+			b.TextColor3 = Palette.BrownDeep
+			b.Font = FONT
+			b.Size = UDim2.fromOffset(66, 22)
+			b.Position = UDim2.fromOffset(x, 94)
+			b.TextSize = 12
+			b.Text = T("delivery." .. action)
+			b.Parent = card
+			corner(b)
+			b.Activated:Connect(function() Net.get("Orders"):FireServer(action, t.id) end)
+		end
+		decision("accept", 114, Palette.SageGreen)
+		decision("reject", 187, Palette.CreamShade)
+	end
 	if player:GetAttribute("VenueType") == "Shop" then
 		local pickup = Instance.new("TextButton")
 		pickup.Name = "Pickup"
@@ -1566,7 +1622,7 @@ local function makeCard(t)
 		pickup.TextColor3 = Palette.BrownDeep
 		pickup.Font = FONT
 		pickup.TextSize = 11
-		pickup.Text = T("shop.serve")
+		pickup.Text = T(t.channel == "Delivery" and "delivery.stage" or "shop.serve")
 		pickup.Interactable = player:GetAttribute("InKitchen") == true
 		pickup.Parent = card
 		corner(pickup)
@@ -1583,7 +1639,7 @@ local function makeCard(t)
 
 	local handoff = Instance.new("TextButton")
 	handoff.Name = "StaffHandoff"
-	handoff.Size = UDim2.new(1, -122, 0, 20)
+	handoff.Size = t.channel == "Delivery" and UDim2.fromOffset(77, 20) or UDim2.new(1, -122, 0, 20)
 	handoff.Position = UDim2.new(0, 114, 1, -27)
 	handoff.BackgroundColor3 = Palette.ButterYellow
 	handoff.TextColor3 = Palette.BrownDeep
@@ -1654,11 +1710,24 @@ function HUD.setOrders(list)
 		local actionable = t.status == "Accepted" or t.status == "Cooking" or t.status == "Ready"
 		local pickup = card:FindFirstChild("Pickup")
 		local handoff = actionable and player:GetAttribute("StaffOnDuty") == true
-		if pickup then pickup.Visible = actionable and not handoff end
+		local delivery = t.channel == "Delivery"
+		if pickup then pickup.Visible = actionable and (delivery or not handoff) end
+		if delivery then
+			card.accept.Visible = t.status == "Waiting"
+			card.reject.Visible = t.status == "Waiting"
+		end
 		card.StaffHandoff.Visible = handoff
 		card.Size = UDim2.fromOffset(270, 122)
-		local fulfilment = T("shop." .. (t.fulfilment or "Takeout"))
-		card.Fulfilment.Text = t.staffAssigned and (fulfilment .. " · " .. T("staff.badge")) or fulfilment
+		local channel = T("channel." .. (t.channel or "Verbal"))
+		local detail
+		if t.staffAssigned then
+			detail = T("staff.badge")
+		elseif t.prepaid then
+			detail = T("channel.prepaid")
+		elseif not delivery then
+			detail = T("shop." .. (t.fulfilment or "Takeout"))
+		end
+		card.Fulfilment.Text = detail and (channel .. " · " .. detail) or channel
 	end
 	for _, c in refs.orderList:GetChildren() do
 		if c:IsA("Frame") and not alive[c.Name] then
@@ -1677,18 +1746,19 @@ function HUD.updateTimers()
 			local total = card:GetAttribute("Total")
 			local status = card:GetAttribute("Status")
 			local bar = card.BarBack.Bar
-			if deadline and total and status ~= "Served" and status ~= "Cancelled" then
+			if deadline and total and status ~= "Served" and status ~= "Cancelled" and status ~= "Rejected" then
 				local f = math.clamp((deadline - now) / total, 0, 1)
 				card.Timer.Text = string.format("%02d:%02d", math.floor(math.max(deadline - now, 0) / 60), math.floor(math.max(deadline - now, 0) % 60))
 				card.Timer.TextColor3 = f > 0.35 and Palette.ToastBrown or Palette.TomatoRed
 				bar.Size = UDim2.fromScale(f, 1)
 				bar.BackgroundColor3 = f > 0.35 and Palette.SageGreen or Palette.TomatoRed
-			elseif status ~= "Cancelled" then
+			elseif status ~= "Cancelled" and status ~= "Rejected" then
 				card.Timer.Text = ""
 				-- 시간 제한 없는 주문(튜토리얼)과 완료 주문은 가득 찬 막대
 				bar.Size = UDim2.fromScale(1, 1)
 				bar.BackgroundColor3 = Palette.SageGreen
 			else
+				card.Timer.Text = ""
 				bar.Size = UDim2.fromScale(0, 1)
 			end
 		end

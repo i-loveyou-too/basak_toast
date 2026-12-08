@@ -899,7 +899,7 @@ H.WrapStation = function(self, player, ts)
 			return
 		end
 		self:finishWrap(held)
-		self.S.OrderService:markReady(player, held.staffTicket)
+		self.S.OrderService:markReady(player, held.staffTicket, held)
 		if IS:getHeld(player) then
 			-- 그 사이 손이 찼다면 포장대 위에 둔다 (빈손으로 포장대 클릭 시 집기)
 			held.location = "Station"

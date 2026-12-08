@@ -225,7 +225,7 @@ do
 	}
 	local profile = PlayerDataService:load(buyer)
 	check("schema 3 keeps progress and starts with stock equipment",
-		profile.data.schema == 6 and profile.data.unlocks.menus.BasakBacon
+		profile.data.schema == 7 and profile.data.unlocks.menus.BasakBacon
 		and profile.data.stats.served == 5 and profile.data.tutorial.done
 		and attributes.EquipmentGriddle == false)
 	local truck = { id = "Park" }
@@ -610,6 +610,7 @@ do
 	local active, open = nil, false
 	local S = {
 		PlayerDataService = PlayerDataService,
+		ShopService = ShopService,
 		EconomyService = EconomyService,
 		PlotService = {
 			trucks = { [refs.id] = refs },
@@ -635,7 +636,8 @@ do
 	check("schema 4 keeps truck upgrades and has no shop", data.shop.level == 0 and data.unlocks.equipment.Griddle
 		and next(data.shop.equipment) == nil)
 	check("can't select unowned shop", manage("select", "Shop") == "notOwned" and not active)
-	check("shop purchase deducts cost once", manage("purchase") == "saved" and manage("purchase") == "owned"
+	manage("purchase")
+	check("shop purchase deducts cost once", manage("purchase") == "owned"
 		and data.cash == 100000 - Shop.Price and refs.owned)
 	check("open venue prevents switching", (function()
 		open = true
@@ -690,6 +692,23 @@ do
 	ShopService:clean(owner, refs, 1, { Position = location })
 	check("clean table can serve another guest", refs.dirty[1] == nil and ShopService:reserve(refs, {}) ~= nil)
 	check("expansion keeps existing furniture", manage("expand") == "saved" and refs.renderedLevel == 2 and #refs.plan.seats == 1)
+	local net = vrequire(shared.Constants.Net)
+	local getRemote = net.get
+	net.get = function() return { FireClient = function() end } end
+	local beforeDevices = data.cash
+	check("order devices are bought in the equipment shop only once",
+		EquipmentService:buy(owner, "Kiosk") == "purchased" and EquipmentService:buy(owner, "Kiosk") == "owned"
+		and EquipmentService:buy(owner, "DeliveryTablet") == "purchased" and data.cash == beforeDevices - 13000)
+	net.get = getRemote
+	check("stored kiosk is inactive until placed", not refs.plan.devices.Kiosk)
+	check("devices share existing layout and accessibility checks",
+		manage("place", 3, 2, 3) == "collision" and manage("place", 3, 1, 3) == "saved"
+		and manage("place", 4, 7, 3) == "saved" and refs.plan.devices.Kiosk == 3 and refs.plan.devices.DeliveryTablet == 4)
+	open = true
+	check("devices cannot be toggled mid-shift", manage("toggleDevice", 3) == "closeFirst")
+	open = false
+	check("disabled kiosk stays placed but stops taking orders", manage("toggleDevice", 3) == "saved"
+		and not refs.plan.devices.Kiosk and refs.plan.occupied[Layout.key(1, 3)] == 3)
 	check("shop state saved", PlayerDataService:save(owner))
 	PlayerDataService.profiles[owner] = nil
 	local restored = PlayerDataService:load(owner).data
@@ -697,6 +716,8 @@ do
 	check("shop ownership, level, equipment and layout restore",
 		refs.owned and refs.renderedLevel == 2 and #refs.plan.seats == 1
 		and restored.shop.selected == "Shop" and restored.shop.equipment.EggMolds)
+	check("purchased devices restore placement and on/off state", restored.shop.furniture[3].active == false
+		and restored.shop.furniture[3].x == 1 and not refs.plan.devices.Kiosk and refs.plan.devices.DeliveryTablet == 4)
 end
 
 do
@@ -733,6 +754,7 @@ do
 	cache[ROOT .. "/src/server/Services/ShopCustomer.luau"] = {
 		sit = function() return step("sit") end,
 		move = function() return step("wait") end,
+		arrive = function() return step("arrive") end,
 		pickup = function() return step("pickup") end,
 		carry = function(customer, _, tray)
 			if tray then customer.carryTray = { Destroy = function() end } end
@@ -800,6 +822,29 @@ do
 		serveGuest(101, "DineIn") == "sit,pickup,tray,sit,dirty,eat,exit,release")
 	check("takeout sequence uses waiting area, bag, and exit", serveGuest(102, "Takeout") == "wait,pickup,bag,exit")
 	check("guest service pays exactly once per order", sales == 2)
+
+	local function kioskGuest(id, spot)
+		return { owner = owner, id = id, truckId = refs.id, spot = spot, state = "KioskQueued", channel = "Kiosk",
+			menuId = "BasakEgg", fulfilment = "Takeout", deadline = serverTime + 60,
+			model = { Parent = true, SetAttribute = function() end, PivotTo = function() end,
+				GetPivot = function() return { Position = { X = 1, Y = 1, Z = 1 } } end, FindFirstChild = function() end } }
+	end
+	local lookAt = G.CFrame.lookAt
+	G.CFrame.lookAt = function() return {} end
+	local first, second = kioskGuest(103, 2), kioskGuest(104, 1)
+	refs.plan = { devices = { Kiosk = 1 }, access = { { 1, 2 } } }
+	refs.furnitureModels = { { model = first.model } }
+	store.spots = { second, first }
+	store.waiting = { {}, {}, {} }
+	Customers:tickKiosk(refs, store)
+	check("kiosk holds its line while waiting area is full", first.state == "KioskQueued" and not first.ticket)
+	store.waiting[3] = nil
+	Customers:tickKiosk(refs, store)
+	Customers:tickKiosk(refs, store)
+	check("kiosk reserves waiting space for first arrival and creates one prepaid ticket",
+		first.state == "Waiting" and first.ticket and first.ticket.prepaid and first.ticket.status == "Accepted"
+		and store.waiting[3] == first and store.spots[2] == nil and not second.ticket and not store.kiosk)
+	G.CFrame.lookAt = lookAt
 end
 
 -------------------------------------------------- Staff hiring, work reservations and shared orders
@@ -847,7 +892,7 @@ do
 	Orders:Init(core)
 	EconomyService:Init(core)
 	check("schema 5 retains venue and stats and adds independent empty staff rosters",
-		data.schema == 6 and data.shop.level == 1 and data.stats.served == 7
+		data.schema == 7 and data.shop.level == 1 and data.stats.served == 7
 		and #data.staff.Truck.workers == 0 and #data.staff.Shop.workers == 0)
 	check("staff caps depend on shop expansion and support server-side entitlements",
 		Staff.capacity(false, 0, 0) == 2 and Staff.capacity(true, 1, 0) == 3
@@ -944,7 +989,10 @@ do
 	check("a linked dish cannot be redirected to a different live ticket", not Orders:canServe(other, raw))
 	check("linked dish settles the staff order exactly once", Orders:serve(owner, ticket, raw).correct
 		and Orders:serve(owner, ticket, raw) == nil)
-	check("a completed ticket no longer ties up food", Orders:canServe(other, raw))
+	check("the same served dish cannot be paid against a second order", not Orders:canServe(other, raw))
+	local spare = toast(Menu.Items.BasakEgg.layers, 1)
+	spare.staffTicket = ticket.id
+	check("a completed ticket no longer reserves unserved food", Orders:canServe(other, spare))
 end
 
 do
@@ -1054,6 +1102,106 @@ do
 	check("cancel or close disposes of staged ingredients and releases the order", unserved.destroyed
 		and wasted == 1 and not state.job and not other.staffClaim)
 	G.task.wait = oldWait
+end
+
+-------------------------------------------------- Kiosk and Toast Dash share order IDs, food checks and settlement
+do
+	local Channels = vrequire(shared.Config.OrderChannels)
+	local Delivery = vrequire(serverRoot.Services.DeliveryOrders)
+	local Orders = vrequire(serverRoot.Services.OrderService)
+	local Economy = vrequire(serverRoot.Services.EconomyService)
+	local owner = { UserId = 380 }
+	local data = { cash = 0, unlocks = { menus = { BasakEgg = true, BasakHamCheese = true } },
+		stats = { served = 0, perfectToasts = 0, revenue = 0 } }
+	local store = { open = true }
+	local refs = { id = "TownShop", owner = owner, isShop = true, plan = { devices = { DeliveryTablet = 1 } },
+		deliveryPickup = { CFrame = G.CFrame.new(0) }, itemsFolder = {} }
+	local held, courier, destroyed
+	local S = {
+		OrderService = Orders,
+		EconomyService = Economy,
+		PlayerDataService = { get = function() return data end, markDirty = function() end },
+		PlotService = { getTruck = function(_, player) return player == owner and refs or nil end },
+		CustomerService = { stores = { [refs.id] = store }, buildCourier = function()
+			courier = { Destroy = function(self) self.destroyed = true end }
+			return courier
+		end },
+		ItemService = {
+			release = function() held = nil end,
+			unregister = function() end,
+			destroy = function(_, food) destroyed = food end,
+		},
+	}
+	Orders:Init(S)
+	Economy:Init(S)
+	Economy:beginShift(owner)
+	local baseTime = serverTime
+	Delivery.open(store, serverTime)
+	Delivery.tick(S, refs, store, serverTime)
+	check("tablet waits before generating first order", #Orders:list(owner.UserId) == 0)
+	serverTime = store.nextDelivery
+	Delivery.tick(S, refs, store, serverTime)
+	local rejected = Orders:list(owner.UserId)[1]
+	Delivery.request(S, { UserId = 381 }, "accept", rejected.id)
+	check("another player cannot accept incoming delivery", rejected.status == "Waiting")
+	Delivery.request(S, owner, "reject", rejected.id)
+	check("decline closes only the pending delivery", rejected.status == "Rejected" and not rejected.prepaid)
+	serverTime = store.nextDelivery
+	Delivery.tick(S, refs, store, serverTime)
+	local ticket = Orders:list(owner.UserId)[2]
+	local walkup = Orders:create(owner.UserId, 1, "BasakEgg", nil, nil, "Takeout")
+	local kiosk = Orders:create(owner.UserId, 2, "BasakEgg", nil, nil, "Takeout", "Kiosk")
+	Orders:accept(walkup, nil, nil)
+	check("kiosk prepayment is recorded exactly once beside counter orders", Orders:accept(kiosk, nil, nil)
+		and not Orders:accept(kiosk, nil, nil) and kiosk.prepaid == Menu.Items.BasakEgg.price and not walkup.prepaid)
+	Delivery.request(S, owner, "accept", ticket.id)
+	local deadline = serverTime + Channels.Delivery.FulfilTime
+	Delivery.request(S, owner, "accept", ticket.id)
+	check("delivery acceptance starts its own deadline without crediting cash",
+		ticket.deadline == deadline and ticket.prepaid == Menu.Items[ticket.menuId].price and data.cash == 0)
+	local function packed(order)
+		local food = toast(Menu.Items[order.menuId].layers, 1)
+		food.model = { SetAttribute = function() end, PivotTo = function() end }
+		return food
+	end
+	held = packed(ticket)
+	check("delivery cannot be served across the counter before staging", Orders:serve(owner, ticket, held) == nil)
+	local pendingPickup
+	local spawn = G.task.spawn
+	G.task.spawn = function(fn) pendingPickup = fn end
+	local wrong = toast({ "Bread", "Bread" }, 1)
+	check("delivery rejects incorrect packed meal", not Delivery.stage(S, owner, refs, ticket, wrong, true))
+	local staged = held
+	check("staging consumes held food once and reserves the courier slot", Delivery.stage(S, owner, refs, ticket, held, true)
+		and held == nil and ticket.status == "AwaitingPickup" and store.delivery.food == staged
+		and not Delivery.stage(S, owner, refs, ticket, staged, true) and data.cash == 0)
+	check("staged delivery cannot be served to a different channel", Orders:serve(owner, kiosk, staged) == nil)
+	pendingPickup()
+	local fee = math.floor(Menu.Items[ticket.menuId].price * Channels.Delivery.FeeRate + 0.5)
+	check("courier pickup credits the sale and charges the delivery fee once", ticket.status == "Served"
+		and data.cash == data.stats.revenue - fee and data.stats.served == 1 and not store.delivery and courier.destroyed
+		and Orders:serve(owner, ticket, staged) == nil)
+	local result = Orders:serve(owner, kiosk, packed(kiosk))
+	check("kiosk pickup settles its prepaid ticket without a delivery fee", result and result.fee == 0 and not kiosk.prepaid)
+	local late = Orders:create(owner.UserId, nil, "BasakEgg", deadline, 100, "Takeout", "Delivery")
+	Orders:accept(late, deadline, 100)
+	local staffFood = packed(late)
+	staffFood.staffTicket = late.id
+	late.staffClaim = true
+	Orders:staffStatus(late, "Cooking")
+	Orders:staffStatus(late, "Ready")
+	check("linked staff meal uses the same courier drop-off", Delivery.stage(S, owner, refs, late, staffFood, false))
+	serverTime = deadline
+	store.nextDelivery = deadline + 1
+	Delivery.tick(S, refs, store, serverTime)
+	pendingPickup()
+	check("delivery expiry discards staged food and cancels payment even if pickup resumes",
+		late.status == "Cancelled" and not late.prepaid and not store.delivery and destroyed == staffFood and data.stats.served == 2)
+	local receipt = Economy:closeShift(owner)
+	check("delivery fees reconcile cash, receipt, net profit and saved history",
+		receipt.fees == fee and receipt.net == data.cash and data.stats.fees == fee and receipt.wasted == 1)
+	G.task.spawn = spawn
+	serverTime = baseTime
 end
 
 print(string.format("logic tests: %d passed, %d failed", passed, failed))

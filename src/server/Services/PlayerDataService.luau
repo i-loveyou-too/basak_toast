@@ -13,7 +13,7 @@ local Feedback = require(script.Parent.Parent.Util.Feedback)
 local PlayerDataService = {}
 
 local STORE_NAME = "BasakToast_PlayerData"
-local SCHEMA_VERSION = 6
+local SCHEMA_VERSION = 7
 local AUTOSAVE_INTERVAL = 120
 local RETRIES = 3
 
@@ -34,6 +34,7 @@ local DEFAULT_DATA = {
 		tips = 0,
 		ingredientsSpent = 0,
 		wages = 0,
+		fees = 0,
 		netProfit = 0,
 		shifts = 0,
 		lastShift = {
@@ -42,6 +43,7 @@ local DEFAULT_DATA = {
 			ingredients = 0,
 			refunds = 0,
 			wages = 0,
+			fees = 0,
 			served = 0,
 			wasted = 0,
 			net = 0,
@@ -105,6 +107,7 @@ local function migrate(data)
 	if data.schema < 6 then
 		data.schema = 6 -- 기존 매장·트럭에 빈 직원 명단을 추가한다.
 	end
+	if data.schema < 7 then data.schema = 7 end
 	return data
 end
 
@@ -155,8 +158,8 @@ function PlayerDataService:Start()
 			pending += 1
 			task.spawn(function()
 				local refs = self.S.PlotService:getTruck(player)
-				if refs then self.S.StaffService:close(refs.id) end
-				self.S.EconomyService:closeShift(player)
+				if refs then self.S.CustomerService:clearTruck(refs.id) end
+				self.S.OrderService:clearOwner(player.UserId)
 				self:save(player, true)
 				pending -= 1
 			end)

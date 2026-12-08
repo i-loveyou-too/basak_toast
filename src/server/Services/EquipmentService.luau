@@ -2,6 +2,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Equipment = require(Shared.Config.Equipment)
+local Channels = require(Shared.Config.OrderChannels)
 local Net = require(Shared.Constants.Net)
 
 local EquipmentService = {}
@@ -21,14 +22,22 @@ function EquipmentService:Start()
 end
 
 function EquipmentService:buy(player, id)
-	local spec = type(id) == "string" and Equipment.Items[id]
-	if not spec then return end
+	if type(id) ~= "string" then return end
+	local spec = Equipment.Items[id]
+	local device = Channels.Devices[id]
+	if not spec and not device then return end
 
 	local S = self.S
 	local refs = S.PlotService:getTruck(player)
 	local data = S.PlayerDataService:get(player)
 	if not refs or not data then return end
 	if S.CustomerService:isOpen(refs.id) then return "storeOpen" end
+	if device then
+		if not refs.isShop then return "shopOnly" end
+		local result = S.ShopService:buyDevice(player, refs, data.shop, id)
+		S.ShopService:publish(player, refs, data.shop)
+		return result
+	end
 	local owned = refs.isShop and data.shop.equipment or data.unlocks.equipment
 	if owned[id] then return "owned" end
 	if S.EconomyService:getCash(player) < spec.price then return "noCash" end

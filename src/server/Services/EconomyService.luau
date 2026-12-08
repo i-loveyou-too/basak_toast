@@ -1,6 +1,6 @@
 --!nonstrict
 -- 게임 내 가상 화폐 관리. 모든 돈의 증감은 서버의 이 서비스만 거친다. (GDD 13장)
--- 순이익 = 판매 매출 + 팁 − 순재료비
+-- 순이익 = 판매 매출 + 팁 − 순재료비 − 급여 − 배달 수수료
 
 local EconomyService = {}
 
@@ -8,7 +8,7 @@ EconomyService.ledgers = {}
 EconomyService.venues = {}
 
 local function newLedger()
-	return { revenue = 0, tips = 0, ingredients = 0, refunds = 0, wages = 0, served = 0, wasted = 0 }
+	return { revenue = 0, tips = 0, ingredients = 0, refunds = 0, wages = 0, fees = 0, served = 0, wasted = 0 }
 end
 
 function EconomyService:Init(S)
@@ -57,9 +57,10 @@ function EconomyService:closeShift(player: Player)
 		ingredients = l.ingredients,
 		refunds = l.refunds,
 		wages = l.wages,
+		fees = l.fees,
 		served = l.served,
 		wasted = l.wasted,
-		net = l.revenue + l.tips - l.ingredients - l.wages,
+		net = self:netProfit(player),
 		openedAt = l.openedAt,
 		closedAt = os.time(),
 	}
@@ -69,6 +70,7 @@ function EconomyService:closeShift(player: Player)
 		data.stats.tips = (data.stats.tips or 0) + summary.tips
 		data.stats.ingredientsSpent = (data.stats.ingredientsSpent or 0) + summary.ingredients
 		data.stats.wages = (data.stats.wages or 0) + summary.wages
+		data.stats.fees = (data.stats.fees or 0) + summary.fees
 		data.stats.netProfit = (data.stats.netProfit or 0) + summary.net
 		data.stats.lastShift = summary
 		self.S.PlayerDataService:markDirty(player)
@@ -115,17 +117,19 @@ function EconomyService:refund(player: Player, amount: number)
 	self.S.PlayerDataService:markDirty(player)
 end
 
-function EconomyService:earnSale(player: Player, price: number, tip: number)
+function EconomyService:earnSale(player: Player, price: number, tip: number, fee: number?)
 	local data = self.S.PlayerDataService:get(player)
 	if not data then
 		return
 	end
-	data.cash += price + tip
+	fee = fee or 0
+	data.cash += price + tip - fee
 	data.stats.revenue += price + tip
 	data.stats.served += 1
 	local l = self:ledger(player)
 	l.revenue += price
 	l.tips += tip
+	l.fees += fee
 	l.served += 1
 	self.S.PlayerDataService:markDirty(player)
 end
@@ -136,7 +140,7 @@ end
 
 function EconomyService:netProfit(player: Player): number
 	local l = self:ledger(player)
-	return l.revenue + l.tips - l.ingredients - l.wages
+	return l.revenue + l.tips - l.ingredients - l.wages - l.fees
 end
 
 return EconomyService

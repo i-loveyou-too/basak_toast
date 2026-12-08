@@ -1,6 +1,7 @@
 --!nonstrict
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Shop = require(Shared.Config.Shop)
+local Channels = require(Shared.Config.OrderChannels)
 local Layout = require(Shared.Util.ShopLayout)
 local Net = require(Shared.Constants.Net)
 local Shapes = require(Shared.Visuals.Shapes)
@@ -24,8 +25,24 @@ function ShopService:Start()
 		if now < (refs.nextRequest or 0) then return end
 		refs.nextRequest = now + 0.15
 		local result = self:manage(player, refs, data.shop, action, id, x, z)
-		remote:FireClient(player, data.shop.level, data.shop.furniture, #refs.plan.seats, result)
+		self:publish(player, refs, data.shop, result)
 	end)
+end
+
+function ShopService:publish(player, refs, data, result)
+	Net.get("Shop"):FireClient(player, data.level, data.furniture, #refs.plan.seats, result)
+end
+
+function ShopService:buyDevice(player, refs, data, id)
+	if data.level == 0 then return "notOwned" end
+	for _, item in data.furniture do
+		if item.kind == id then return "owned" end
+	end
+	if #data.furniture >= Shop.Limit then return "limit" end
+	if not self.S.EconomyService:spend(player, Channels.Devices[id].price, "equipment") then return "noCash" end
+	table.insert(data.furniture, { kind = id, rotation = 0, active = true })
+	self.S.PlayerDataService:markDirty(player)
+	return "purchased"
 end
 
 function ShopService:restore(refs, data)
@@ -39,8 +56,7 @@ function ShopService:restore(refs, data)
 		self:render(refs, data.level)
 	else
 		refs.plan = Layout.plan(1, {})
-		refs.furniture:ClearAllChildren()
-		table.clear(refs.furnitureModels)
+		Builder.renderFurniture(refs, {})
 	end
 end
 
@@ -72,11 +88,11 @@ function ShopService:manage(player, refs, data, action, id, x, z)
 		return "notOwned"
 	elseif action == "buy" then
 		local spec = type(id) == "string" and Shop.Items[id]
-		if not spec then return end
+		if not spec or Channels.Devices[id] then return end
 		if #data.furniture >= Shop.Limit then return "limit" end
 		if not S.EconomyService:spend(player, spec.price, "furniture") then return "noCash" end
 		table.insert(data.furniture, { kind = id, rotation = 0 })
-	elseif action == "expand" or action == "place" or action == "rotate" or action == "remove" then
+	elseif action == "expand" or action == "place" or action == "rotate" or action == "remove" or action == "toggleDevice" then
 		if S.CustomerService:isOpen(refs.id) then return "closeFirst" end
 		if next(refs.dirty) then return "cleanFirst" end
 		if action == "expand" then
@@ -95,6 +111,9 @@ function ShopService:manage(player, refs, data, action, id, x, z)
 				item.x, item.z = x, z
 			elseif action == "rotate" then
 				item.rotation = (item.rotation + 1) % 4
+			elseif action == "toggleDevice" then
+				if not Channels.Devices[item.kind] or not item.x then return end
+				item.active = item.active == false
 			else
 				item.x, item.z = nil, nil
 			end

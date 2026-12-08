@@ -12,6 +12,7 @@ local SPEED = Cooking.Customer.WalkSpeed
 
 function Guest.move(refs, customer, x, z, speed)
 	local path = Layout.path(refs.plan, customer.cell[1], customer.cell[2], x, z)
+	if not path then return false end
 	for _, cell in path do
 		if not customer.model.Parent then return false end
 		Anim.walk(customer.model, Builder.cell(refs, cell[1], cell[2]).Position, speed or SPEED, true)
@@ -20,10 +21,14 @@ function Guest.move(refs, customer, x, z, speed)
 	return customer.model.Parent ~= nil
 end
 
-function Guest.enter(refs, customer)
+function Guest.arrive(refs, customer)
 	customer.cell = refs.entryCell
 	Anim.walk(customer.model, Builder.cell(refs, customer.cell[1], customer.cell[2]).Position, SPEED, true)
-	return Guest.move(refs, customer, customer.spot + 3, 1)
+	return customer.model.Parent ~= nil
+end
+
+function Guest.enter(refs, customer)
+	return Guest.arrive(refs, customer) and Guest.move(refs, customer, customer.spot + 3, 1)
 end
 
 function Guest.sit(refs, customer)

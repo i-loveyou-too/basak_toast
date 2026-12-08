@@ -1,5 +1,7 @@
 --!nonstrict
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Channels = require(Shared.Config.OrderChannels)
+local ChannelVisual = require(script.Parent.ChannelVisual)
 local Shop = require(Shared.Config.Shop)
 local Palette = require(Shared.Config.Palette)
 local Shapes = require(Shared.Visuals.Shapes)
@@ -30,6 +32,12 @@ function Builder.build(id, origin, parent)
 	shelf:SetAttribute("TruckId", id)
 	Shapes.label(shelf, Enum.NormalId.Top, "PICKUP", Palette.BrownDeep, { ppu = 60 })
 	refs.pickup = shelf
+	local delivery = Shapes.part({ name = "DeliveryPickup", size = Vector3.new(2.5, 0.42, 1.15),
+		cf = refs.local_(-9.25, 3.8, 5.05), color = Palette.ButterYellow, parent = refs.model })
+	Shapes.label(delivery, Enum.NormalId.Top, "TOAST DASH", Palette.BrownDeep, { ppu = 60 })
+	delivery.Transparency, delivery.CanCollide, delivery.CanQuery = 1, false, false
+	delivery:FindFirstChildOfClass("SurfaceGui").Enabled = false
+	refs.deliveryPickup = delivery
 	return refs
 end
 
@@ -96,6 +104,9 @@ function Builder.setOwned(refs, owned)
 end
 
 function Builder.renderFurniture(refs, furniture, clean)
+	local hasTablet = refs.plan.devices.DeliveryTablet ~= nil
+	refs.deliveryPickup.Transparency = hasTablet and 0 or 1
+	refs.deliveryPickup:FindFirstChildOfClass("SurfaceGui").Enabled = hasTablet
 	refs.furniture:ClearAllChildren()
 	table.clear(refs.furnitureModels)
 	for id, item in furniture do
@@ -110,7 +121,9 @@ function Builder.renderFurniture(refs, furniture, clean)
 		local function cylinder(h, d, y, color)
 			return Shapes.cylinderY({ height = h, diameter = d, cf = cf * CFrame.new(0, y, 0), color = color, parent = model })
 		end
-		if item.kind == "Table" then
+		if Channels.Devices[item.kind] then
+			ChannelVisual.device(model, item, cf)
+		elseif item.kind == "Table" then
 			cylinder(2.45, 0.56, 1.22, Palette.Wood)
 			cylinder(0.25, 1.55, 0.13, Palette.WoodDark)
 			local top = slab(2.65, 0.24, 2.65, 0, 2.57, 0, Palette.MilkCream, 0.5)

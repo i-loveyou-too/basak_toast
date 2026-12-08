@@ -1,12 +1,13 @@
 --!nonstrict
--- 주문 시스템 (GDD 9장). 상태: Waiting → Accepted → Cooking → Ready → Served (+ Cancelled)
--- 주문 채널은 확장 가능하게 두되 초기에는 Verbal(직접 구두 주문)만 사용한다.
+-- 주문 시스템 (GDD 9장). 배달은 포장 후 AwaitingPickup을 거친다.
+-- 키오스크·배달 선결제는 전달이 끝날 때 매출로 확정한다.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Menu = require(Shared.Recipes.Menu)
 local Cooking = require(Shared.Config.Cooking)
+local Channels = require(Shared.Config.OrderChannels)
 local Net = require(Shared.Constants.Net)
 local Localize = require(Shared.Localization.Localize)
 
@@ -16,7 +17,8 @@ OrderService.byOwner = {} -- [userId] = { tickets }
 OrderService.counters = {}
 OrderService.nextId = 0
 
-local CLOSED = { Served = true, Cancelled = true }
+local CLOSED = { Served = true, Cancelled = true, Rejected = true }
+local ACTIVE = { Accepted = true, Cooking = true, Ready = true }
 
 function OrderService:Init(S)
 	self.S = S
@@ -58,6 +60,7 @@ function OrderService:broadcast(ownerId: number)
 			channel = t.channel,
 			fulfilment = t.fulfilment,
 			staffAssigned = t.staffClaim == true,
+			prepaid = t.prepaid,
 			createdAt = t.createdAt,
 			acceptedAt = t.acceptedAt,
 			deadline = t.deadline,
@@ -67,8 +70,8 @@ function OrderService:broadcast(ownerId: number)
 	Net.get("Orders"):FireClient(player, out)
 end
 
--- 손님이 줄에 도착하면 생성 (Waiting)
-function OrderService:create(ownerId: number, customerId: number, menuId: string, deadline: number, patienceTotal: number, fulfilment: string?)
+-- 현장 손님 도착 또는 배달앱 주문 수신 (Waiting)
+function OrderService:create(ownerId: number, customerId: number?, menuId: string, deadline: number?, patienceTotal: number?, fulfilment: string?, channel: string?)
 	self.nextId += 1
 	self.counters[ownerId] = (self.counters[ownerId] or 0) + 1
 	local ticket = {
@@ -85,7 +88,7 @@ function OrderService:create(ownerId: number, customerId: number, menuId: string
 		deadline = deadline,
 		patienceTotal = patienceTotal,
 		status = "Waiting",
-		channel = "Verbal",
+		channel = channel or "Verbal",
 		fulfilment = fulfilment or "Takeout",
 	}
 	table.insert(self:list(ownerId), ticket)
@@ -93,10 +96,21 @@ function OrderService:create(ownerId: number, customerId: number, menuId: string
 	return ticket
 end
 
-function OrderService:accept(ticket, deadline: number, patienceTotal: number)
-	if ticket.status ~= "Waiting" then
+function OrderService:find(ownerId, ticketId)
+	for _, ticket in self:list(ownerId) do
+		if ticket.id == ticketId then return ticket end
+	end
+end
+
+function OrderService.isExpired(ticket, time)
+	return ticket.deadline ~= nil and time >= ticket.deadline
+end
+
+function OrderService:accept(ticket, deadline: number?, patienceTotal: number?)
+	if ticket.status ~= "Waiting" or self.isExpired(ticket, now()) then
 		return false
 	end
+	if ticket.channel ~= "Verbal" then ticket.prepaid = Menu.Items[ticket.menuId].price end
 	ticket.status = "Accepted"
 	ticket.acceptedAt = now()
 	ticket.deadline = deadline
@@ -108,7 +122,7 @@ end
 local function oldest(list, statuses, fulfilment)
 	local best
 	for _, t in list do
-		if statuses[t.status] and not t.staffClaim and (not fulfilment or t.fulfilment == fulfilment) and (not best or t.acceptedAt < best.acceptedAt) then
+		if statuses[t.status] and not t.staffClaim and (not fulfilment or t.fulfilment == fulfilment) and (not best or t.acceptedAt < best.acceptedAt or (t.acceptedAt == best.acceptedAt and t.id < best.id)) then
 			best = t
 		end
 	end
@@ -123,7 +137,7 @@ function OrderService:markCooking(player: Player)
 	end
 end
 
-function OrderService:markReady(player: Player, ticketId)
+function OrderService:markReady(player: Player, ticketId, toast)
 	local list = self:list(player.UserId)
 	if ticketId then
 		for _, ticket in list do
@@ -131,7 +145,13 @@ function OrderService:markReady(player: Player, ticketId)
 		end
 		return
 	end
-	local t = oldest(list, { Cooking = true }, "Takeout") or oldest(list, { Accepted = true }, "Takeout")
+	local candidates = {}
+	for _, ticket in list do
+		if not toast or Menu.sameIngredients(Menu.Items[ticket.menuId].layers, toast.layers) then
+			table.insert(candidates, ticket)
+		end
+	end
+	local t = oldest(candidates, { Cooking = true, Accepted = true }, "Takeout")
 	if t then
 		t.status = "Ready"
 		self:broadcast(player.UserId)
@@ -152,16 +172,23 @@ function OrderService:removeLater(ticket)
 	end)
 end
 
-function OrderService:cancel(ticket)
-	if CLOSED[ticket.status] then
-		return
-	end
-	ticket.status = "Cancelled"
+function OrderService:cancel(ticket, rejected)
+	if CLOSED[ticket.status] then return end
+	ticket.status = rejected and "Rejected" or "Cancelled"
+	ticket.prepaid = nil
+	ticket.deliveryFood = nil
 	self:broadcast(ticket.ownerId)
 	self:removeLater(ticket)
 end
 
 function OrderService:clearOwner(ownerId: number)
+	for _, ticket in self:list(ownerId) do
+		if not CLOSED[ticket.status] then
+			ticket.status = "Cancelled"
+			ticket.prepaid = nil
+			ticket.deliveryFood = nil
+		end
+	end
 	self.byOwner[ownerId] = {}
 	self:broadcast(ownerId)
 end
@@ -172,7 +199,7 @@ function OrderService.foodKind(fulfilment)
 end
 
 function OrderService:staffStatus(ticket, status)
-	if CLOSED[ticket.status] or ticket.status == "Waiting" then return end
+	if not ACTIVE[ticket.status] then return end
 	ticket.status = status
 	self:broadcast(ticket.ownerId)
 end
@@ -187,17 +214,40 @@ end
 
 function OrderService:canServe(ticket, toast)
 	local linked = self:linkedTicket(ticket.ownerId, toast)
-	return (not linked or linked == ticket) and (not ticket.staffClaim or ticket.staffManual or linked == ticket)
+	return not toast.served and (not toast.deliveryTicket or toast.deliveryTicket == ticket.id)
+		and (not linked or linked == ticket) and (not ticket.staffClaim or ticket.staffManual or linked == ticket)
+end
+
+function OrderService:stageDelivery(player, ticket, toast)
+	if ticket.ownerId ~= player.UserId or ticket.channel ~= "Delivery" or not ACTIVE[ticket.status]
+		or self.isExpired(ticket, now()) or not toast or toast.kind ~= "WrappedToast" or not toast.layers
+		or not self:canServe(ticket, toast) or not Menu.sameIngredients(Menu.Items[ticket.menuId].layers, toast.layers) then
+		return false
+	end
+	ticket.status = "AwaitingPickup"
+	ticket.deliveryFood = toast
+	ticket.staffClaim = nil
+	toast.deliveryTicket = ticket.id
+	self:broadcast(ticket.ownerId)
+	return true
 end
 
 function OrderService:serve(player: Player, ticket, toast)
-	if ticket.ownerId ~= player.UserId or CLOSED[ticket.status] or ticket.status == "Waiting" then
+	if ticket.ownerId ~= player.UserId or self.isExpired(ticket, now()) then
+		return nil
+	end
+	local delivery = ticket.channel == "Delivery"
+	if delivery then
+		if ticket.status ~= "AwaitingPickup" or ticket.deliveryFood ~= toast then return nil end
+	elseif not ACTIVE[ticket.status] then
 		return nil
 	end
 	if not toast or toast.kind ~= OrderService.foodKind(ticket.fulfilment) or not toast.layers or not self:canServe(ticket, toast) then
 		return nil
 	end
 	ticket.status = "Served"
+	ticket.deliveryFood = nil
+	toast.served = true
 
 	local menu = Menu.Items[ticket.menuId]
 	local actual = {}
@@ -228,7 +278,9 @@ function OrderService:serve(player: Player, ticket, toast)
 	end
 	local stars = math.clamp(math.floor(final * 5 + 0.5), 1, 5)
 
-	self.S.EconomyService:earnSale(player, pay, tip)
+	local fee = delivery and math.floor(pay * Channels.Delivery.FeeRate + 0.5) or 0
+	ticket.prepaid = nil
+	self.S.EconomyService:earnSale(player, pay, tip, fee)
 	local data = self.S.PlayerDataService:get(player)
 	local served = data and data.stats and data.stats.served or 0
 	local unlockedMenus = data and data.unlocks and data.unlocks.menus
@@ -246,6 +298,7 @@ function OrderService:serve(player: Player, ticket, toast)
 
 	return {
 		pay = pay,
+		fee = fee,
 		tip = tip,
 		stars = stars,
 		quality = quality,
