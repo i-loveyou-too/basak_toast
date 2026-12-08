@@ -180,8 +180,10 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 
 	---------------------------------------------------------------- 실내: 조리대
 	-- 앞 조리대 (영업창 아래, 철판 포함)
-	P({ name = "FrontCabinet", size = Vector3.new(17.2, 2.6, 3.6), cf = L(0, FLOOR_TOP + 1.3, 2.3), color = Palette.CreamShade, parent = interior })
-	Shapes.roundedSlab({ name = "FrontTop", size = Vector3.new(17.2, 0.2, 3.9), radius = 0.15, cf = L(0, COUNTER_TOP - 0.1, 2.2), color = Palette.Wood, parent = interior })
+	local cabinetWidth, cabinetX = 17.2, 0
+	if storefront then cabinetWidth, cabinetX = 16.3, 0.45 end
+	P({ name = "FrontCabinet", size = Vector3.new(cabinetWidth, 2.6, 3.6), cf = L(cabinetX, FLOOR_TOP + 1.3, 2.3), color = Palette.CreamShade, parent = interior })
+	Shapes.roundedSlab({ name = "FrontTop", size = Vector3.new(cabinetWidth, 0.2, 3.9), radius = 0.15, cf = L(cabinetX, COUNTER_TOP - 0.1, 2.2), color = Palette.Wood, parent = interior })
 	for i = -3, 3 do
 		P({ name = "CabinetLine", size = Vector3.new(0.06, 2.0, 0.04), cf = L(i * 2.4, FLOOR_TOP + 1.3, 0.49), color = Palette.BrownSoft, collide = false, parent = interior })
 	end
@@ -209,6 +211,10 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 	-- 실내 출구
 	local exitPad = Shapes.roundedSlab({ name = "ExitMat", size = Vector3.new(1.4, 0.05, 2.2), radius = 0.3, cf = L(-8.0, FLOOR_TOP + 0.03, 0), color = Palette.TomatoRed, parent = interior })
 	local exitPart = exitPad:FindFirstChildWhichIsA("BasePart")
+	if storefront then
+		exitPad:SetAttribute("Interact", "ExitKitchen")
+		exitPad:SetAttribute("TruckId", id)
+	end
 	local exitPrompt = Instance.new("ProximityPrompt")
 	exitPrompt.Name = "ExitPrompt"
 	exitPrompt.ActionText = Localize.get("ko", "ui.exitKitchen")

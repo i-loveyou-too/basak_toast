@@ -76,7 +76,7 @@ function PlotService:Start()
 		if action == "exit" and player:GetAttribute("InKitchen") then
 			self:exitKitchen(player)
 		elseif action == "enter" and not player:GetAttribute("InKitchen") then
-			-- HUD의 "주방 들어가기" 버튼: 자기 트럭이면 어디서든 바로 입장
+			-- The shop always validates proximity to its cooktop.
 			self:enterKitchen(player)
 		end
 	end)
@@ -225,6 +225,7 @@ function PlotService:activateVenue(player, refs)
 	player:SetAttribute("VenueType", venue)
 	player:SetAttribute("TruckId", refs.id)
 	self.S.PlayerDataService:publish(player)
+	self.S.CoachService:selectVenue(player, refs.isShop == true)
 end
 
 function PlotService:selectVenue(player, venue)
@@ -248,7 +249,7 @@ function PlotService:placeAtTruck(player: Player, character: Model)
 		task.wait(0.2)
 		local refs = self:getTruck(player)
 		if refs and character == player.Character and character.Parent and not player:GetAttribute("InKitchen") then
-			character:PivotTo(refs.exitCFrame * CFrame.Angles(0, math.pi, 0))
+			character:PivotTo((refs.arrivalCFrame or refs.exitCFrame) * CFrame.Angles(0, math.pi, 0))
 		end
 	end)
 end
@@ -267,13 +268,15 @@ function PlotService:enterKitchen(player: Player)
 	if not refs or not humanoid or humanoid.Health <= 0 then
 		return
 	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root then return end
+	if refs.isShop and (root.Position - refs.kitchenEntrance.Position).Magnitude > refs.enterPrompt.MaxActivationDistance + 1 then
+		return
+	end
 	character:PivotTo(refs.standCFrame)
 	-- 조리 중에는 제자리에 고정 (WASD가 시점 이동에 쓰이고, 몸이 밀려 카메라가 흔들리지 않게)
-	local root = character:FindFirstChild("HumanoidRootPart")
-	if root then
-		root.AssemblyLinearVelocity = Vector3.zero
-		root.Anchored = true
-	end
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.Anchored = true
 	humanoid.WalkSpeed = KITCHEN_WALK_SPEED
 	humanoid.JumpHeight = 0
 	humanoid.JumpPower = 0

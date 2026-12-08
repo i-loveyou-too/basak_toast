@@ -154,8 +154,10 @@ end
 ----------------------------------------------------------------------------- 영업창
 
 -- 튜토리얼 중: 손님은 한 명씩, 메뉴는 바삭 햄치즈 고정, 시간 제한 없음
-local function inTutorial(owner: Player?): boolean
-	return owner ~= nil and owner:GetAttribute("TutorialDone") ~= true
+local function inTutorial(refs): boolean
+	local owner = refs.owner
+	local attribute = refs.isShop and "ShopTutorialDone" or "TutorialDone"
+	return owner ~= nil and owner:GetAttribute(attribute) ~= true
 end
 CustomerService.inTutorial = inTutorial
 
@@ -182,7 +184,7 @@ function CustomerService:setOpen(truckId: string, open: boolean)
 	end
 	store.open = open
 	if open then
-		store.nextSpawn = now() + (inTutorial(refs.owner) and 1 or CFG.FirstSpawnDelay)
+		store.nextSpawn = now() + (inTutorial(refs) and 1 or CFG.FirstSpawnDelay)
 		Delivery.open(store, now())
 	end
 	local target = open and refs.shutterOpen or refs.shutterClosed
@@ -282,8 +284,8 @@ function CustomerService:spawn(truckId: string)
 		model = model,
 		state = "Walking",
 		spot = spot,
-		menuId = inTutorial(owner) and "BasakHamCheese" or Menu.pickRandom(rng, profile and profile.unlocks and profile.unlocks.menus or nil),
-		tutorial = inTutorial(owner),
+		menuId = inTutorial(refs) and "BasakHamCheese" or Menu.pickRandom(rng, profile and profile.unlocks and profile.unlocks.menus or nil),
+		tutorial = inTutorial(refs),
 	}
 	local kiosk = refs.isShop and refs.plan.devices and refs.plan.devices.Kiosk
 		and not c.tutorial and rng:NextNumber() < Channels.KioskShare
@@ -305,7 +307,10 @@ function CustomerService:spawn(truckId: string)
 
 	task.spawn(function()
 		if refs.isShop then
-			if not Guest.enter(refs, c) then return end
+			if not Guest.enter(refs, c) then
+				if model.Parent then self:leave(c, "") end
+				return
+			end
 		else
 			local spotCF = refs.queue[c.spot]
 			local lane = Vector3.new(spotCF.Position.X, refs.walkIn.Position.Y, refs.walkIn.Position.Z)
@@ -386,6 +391,8 @@ end
 function CustomerService:clearTruck(truckId: string)
 	local store = self.stores[truckId]
 	local refs = self.S.PlotService.trucks[truckId]
+	local wasOpen = store and store.open
+	self:setOpen(truckId, false)
 	if self.S.StaffService then self.S.StaffService:close(truckId) end
 	if store then
 		store.spots = {}
@@ -405,8 +412,6 @@ function CustomerService:clearTruck(truckId: string)
 			self.byId[id] = nil
 		end
 	end
-	local wasOpen = store and store.open
-	self:setOpen(truckId, false)
 	if wasOpen and refs and refs.owner then
 		return self.S.EconomyService:closeShift(refs.owner)
 	end
@@ -455,10 +460,10 @@ function CustomerService:tick()
 		local refs = self.S.PlotService.trucks[truckId]
 		if store.open and refs.owner and refs.isShop and refs.plan.devices then
 			if refs.plan.devices.Kiosk then self:tickKiosk(refs, store) end
-			if refs.plan.devices.DeliveryTablet and not inTutorial(refs.owner) then Delivery.tick(self.S, refs, store, t) end
+			if refs.plan.devices.DeliveryTablet and not inTutorial(refs) then Delivery.tick(self.S, refs, store, t) end
 		end
 		if store.open and refs.owner and t >= store.nextSpawn then
-			if inTutorial(refs.owner) then
+			if inTutorial(refs) then
 				store.nextSpawn = t + 2
 				if self:activeCount(truckId) == 0 then
 					self:spawn(truckId)
@@ -533,6 +538,9 @@ function CustomerService:acceptGuest(player, refs, c)
 			if arrived then
 				c.state = "Waiting"
 				model:SetAttribute("State", c.state)
+			elseif model.Parent then
+				self.S.OrderService:cancel(c.ticket)
+				self:leave(c, "angry")
 			end
 		end)
 	end
@@ -541,7 +549,7 @@ end
 
 function CustomerService:onInteract(player: Player, ts, model: Instance)
 	local c = self.byId[model:GetAttribute("CustomerId")]
-	if not c or c.owner ~= player then return end
+	if not c or c.owner ~= player or c.truckId ~= ts.refs.id then return end
 	if c.state == "Ordering" then return self:acceptGuest(player, ts.refs, c) end
 	if c.state ~= "Waiting" then return end
 	if ts.refs.isShop then return Feedback.notify(player, "shop.usePickup", nil, "info") end
@@ -568,7 +576,10 @@ function CustomerService:settle(c, held, manual)
 	else
 		Feedback.notify(player, "notify.wrongOrder", { pay = Localize.money(result.pay) }, "bad")
 	end
-	if inTutorial(player) then S.CoachService:completeTutorial(player) end
+	if c.tutorial then
+		local refs = S.PlotService.trucks[c.truckId]
+		S.CoachService:completeTutorial(player, refs.isShop)
+	end
 	return result.correct and result.stars >= 3 and "happy" or "meh"
 end
 
@@ -632,13 +643,23 @@ function CustomerService:serveGuest(player, refs, guest, held, manual)
 	food.Parent = refs.itemsFolder
 	guest.pickupFood = food
 	task.spawn(function()
-		if not Guest.pickup(refs, guest) then return end
+		if not Guest.pickup(refs, guest) then
+			if store.pickup == guest then store.pickup = nil end
+			if guest.model.Parent then
+				food:Destroy()
+				self:leave(guest, mood)
+			end
+			return
+		end
 		guest.pickupFood = nil
 		store.pickup = nil
 		if guest.waitSpot then store.waiting[guest.waitSpot] = nil end
 		Guest.carry(guest, food, guest.seat ~= nil)
 		if guest.seat then
-			if not Guest.sit(refs, guest) then return end
+			if not Guest.sit(refs, guest) then
+				if guest.model.Parent then self:leave(guest, mood) end
+				return
+			end
 			guest.carryTray:Destroy()
 			guest.diningTray = S.ShopService:plate(refs, guest, food)
 			guest.state = "Eating"

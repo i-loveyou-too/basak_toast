@@ -22,7 +22,13 @@ end
 function Builder.build(id, origin, parent)
 	local refs = TruckBuilder.build(id, origin, parent, true)
 	refs.isShop = true
-	refs.exitCFrame = refs.local_(-13, FLOOR + 3, 0) * CFrame.Angles(0, math.pi / 2, 0)
+	refs.exitCFrame = refs.local_(-4, FLOOR + 3, -1.55) * CFrame.Angles(0, math.pi / 2, 0)
+	local cookSpot = Shapes.part({ name = "CookSpot", size = Vector3.one,
+		cf = refs.local_(0, FLOOR + 1.7, -1.55), color = Palette.SageGreen, alpha = 1,
+		collide = false, query = false, parent = refs.model })
+	refs.enterPrompt.Parent = cookSpot
+	refs.enterPrompt.MaxActivationDistance = 5
+	refs.kitchenEntrance = cookSpot
 	refs.furniture = folder(refs.model, "Furniture")
 	refs.decor = folder(refs.model, "ShopShell")
 	refs.furnitureModels = {}
@@ -54,6 +60,7 @@ function Builder.resize(refs, level)
 	local entryX, entryZ = Shop.entry(level)
 	local entry = Builder.cell(refs, entryX, entryZ)
 	refs.entryCell = { entryX, entryZ }
+	refs.arrivalCFrame = entry * CFrame.new(0, 3, 0)
 	refs.walkIn = entry * CFrame.new(0, 0, 4)
 	refs.walkOut = refs.walkIn
 	local _, endCenter = Shop.position(entryX, entryZ)
@@ -72,9 +79,14 @@ function Builder.resize(refs, level)
 		part("SideWall", 0.4, 8.8, range[2] - range[1], -10.7, 5.8, (range[1] + range[2]) / 2, Palette.CreamLight)
 	end
 	part("StaffHeader", 0.4, 2.8, 2.9, -10.7, 8.8, 0, Palette.CreamLight)
-	part("ServiceCounter", 20.8, 2.55, 0.55, 0, 2.675, 4.6, Palette.CreamShade)
-	for _, x in { -8.5, 8.5 } do
-		part("ServiceSide", 4.4, 6.25, 0.4, x, 7.075, 4.5, Palette.CreamLight)
+	-- Leave a continuous aisle on the left between the cooktop and the hall.
+	part("ServiceCounter", 18.15, 2.55, 0.55, 1.325, 2.675, 4.6, Palette.CreamShade)
+	part("ServiceSide", 1.45, 6.25, 0.4, -7.025, 7.075, 4.5, Palette.CreamLight)
+	part("ServiceSide", 4.4, 6.25, 0.4, 8.5, 7.075, 4.5, Palette.CreamLight)
+	-- Match the curved curb-height floor with walkable front steps.
+	for step = 1, 3 do
+		part("EntranceStep", 4.2, FLOOR * step / 4, 0.8, 0, FLOOR * step / 8,
+			front + (3.5 - step) * 0.8, Palette.Wood)
 	end
 	for _, x in { -6.4, 6.4 } do
 		part("StorefrontBase", 8.6, 1.2, 0.4, x, 2, front, Palette.SageGreen)

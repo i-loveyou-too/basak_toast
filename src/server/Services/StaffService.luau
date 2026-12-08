@@ -4,8 +4,8 @@ local RunService = game:GetService("RunService")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Staff = require(Shared.Config.Staff)
 local Shop = require(Shared.Config.Shop)
-local Layout = require(Shared.Util.ShopLayout)
 local Net = require(Shared.Constants.Net)
+local Builder = require(script.Parent.Parent.World.ShopBuilder)
 local Visual = require(script.Parent.Parent.World.StaffVisual)
 local Anim = require(script.Parent.Parent.Util.Anim)
 local Feedback = require(script.Parent.Parent.Util.Feedback)
@@ -33,13 +33,13 @@ function Service:Start()
 			self.listeners[player] = nil
 			return
 		end
-		local now = os.clock()
-		if now < (self.nextRequest[player] or 0) then return end
-		self.nextRequest[player] = now + 0.12
 		if action == "view" then
 			self.listeners[player] = true
 			return self:publish(player, refs)
 		end
+		local now = os.clock()
+		if now < (self.nextRequest[player] or 0) then return end
+		self.nextRequest[player] = now + 0.12
 		self:publish(player, refs, self:manage(player, refs, action, id, role, enabled))
 	end)
 	Players.PlayerRemoving:Connect(function(player)
@@ -76,10 +76,12 @@ function Service:publish(player, refs, result)
 	if not roster then return end
 	local state = self.shifts[refs.id]
 	local workers = {}
+	local open = self.S.CustomerService:isOpen(refs.id)
 	for _, employee in roster.workers do
 		local worker = state and state.workers[employee.id]
 		table.insert(workers, { id = employee.id, roles = employee.roles, xp = employee.xp,
-			paid = worker ~= nil, task = worker and worker.role })
+			paid = worker ~= nil, task = worker and worker.role,
+			reason = worker and (worker.reason or "idle") or (open and "wageDue" or "shiftClosed") })
 	end
 	Net.get("Staff"):FireClient(player, refs.id, workers, capacity, result)
 end
@@ -182,17 +184,17 @@ local function walk(refs, worker, points, speed)
 end
 
 local function hallway(refs, worker, enter, speed)
-	local entry = refs.entryCell
+	local entry = Guest.serviceCell
 	local ex, ez = Shop.position(entry[1], entry[2])
+	local aisle = ex - 0.4
 	if enter then
 		if worker.cell then return true end
-		if not walk(refs, worker, { { -8.1, -1.4 }, { -9.7, 0 }, { -12.6, 0 },
-			{ -12.6, ez + 3 }, { ex, ez + 3 }, { ex, ez } }, speed) then return false end
+		local x = refs.origin:PointToObjectSpace(worker.model:GetPivot().Position).X
+		if not walk(refs, worker, { { x, -1.45 }, { aisle, -1.45 }, { aisle, ez }, { ex, ez } }, speed) then return false end
 		worker.cell = entry
 	elseif worker.cell then
 		if not Guest.move(refs, worker, entry[1], entry[2], speed) then return false end
-		if not walk(refs, worker, { { ex, ez + 3 }, { -12.6, ez + 3 }, { -12.6, 0 },
-			{ -9.7, 0 }, { -8.1, -1.4 } }, speed) then return false end
+		if not walk(refs, worker, { { aisle, ez }, { aisle, -1.45 } }, speed) then return false end
 		worker.cell = nil
 	end
 	return true
@@ -210,6 +212,7 @@ end
 
 function Service:run(state, worker, role, job, key, action, release)
 	worker.role = role
+	worker.reason = nil
 	worker.model:SetAttribute("StaffTask", role)
 	if job then job.busy = role end
 	if key then state.claims[key] = true end
@@ -230,14 +233,20 @@ function Service:run(state, worker, role, job, key, action, release)
 		worker.model:SetAttribute("StaffTask", nil)
 		if job and state.job == job then
 			job.busy = nil
-			if not ok or not Kitchen.live(job.ticket) then Kitchen.discard(self.S, state) end
+			if not ok or not Kitchen.live(job.ticket) then
+				Kitchen.discard(self.S, state)
+			elseif job.meal and job.meal.model.Parent == worker.model then
+				Kitchen.stage(state.refs, job.meal)
+			end
 		end
-		if ok and success then
+		if ok and success == true then
 			worker.record.xp[role] = xp + 1
 			self.S.PlayerDataService:markDirty(state.owner)
-		elseif not ok then
-			warn("[Staff] " .. role .. ": " .. tostring(success))
+		elseif (not job or Kitchen.live(job.ticket)) and success ~= nil then
+			worker.reason = not ok and "taskError" or success == "route" and "routeBlocked" or "retrying"
+			worker.retryAt = os.clock() + 2
 		end
+		if not ok then warn("[Staff] " .. role .. ": " .. tostring(success)) end
 		self:publish(state.owner, state.refs)
 	end)
 end
@@ -246,7 +255,7 @@ function Service:kitchenTask(state, worker)
 	local S, refs, ts = self.S, state.refs, state.ts
 	local job = state.job
 	local roles = worker.record.roles
-	if job and job.busy then return end
+	if job and job.busy then return false, "coworkerBusy" end
 	if job and job.meal then
 		local delivery = job.ticket.channel == "Delivery"
 		local guest = S.CustomerService.byId[job.ticket.customerId]
@@ -256,13 +265,15 @@ function Service:kitchenTask(state, worker)
 		if roles.Serve and canDeliver
 			and job.meal.kind == S.OrderService.foodKind(job.ticket.fulfilment) then
 			self:run(state, worker, "Serve", job, nil, function(valid, duration, speed)
-				if not approach(refs, worker, refs.staffHandoff.Position, speed) or not valid() then return false end
+				if not approach(refs, worker, refs.staffHandoff.Position, speed) then return "route" end
+				if not valid() then return end
 				local meal = job.meal
 				meal.model:PivotTo(worker.model:GetPivot() * CFrame.new(0, 1.25, -0.69))
 				meal.model.Parent = worker.model
 				local target = delivery and refs.deliveryPickup.Position
 					or (refs.isShop and refs.pickup.Position or guest.model:GetPivot().Position)
-				if not approach(refs, worker, target, speed) or not valid() then return false end
+				if not approach(refs, worker, target, speed) then return "route" end
+				if not valid() then return end
 				Visual.reach(worker.model)
 				task.wait(duration)
 				if not valid() then return false end
@@ -276,7 +287,6 @@ function Service:kitchenTask(state, worker)
 					job.meal = nil
 					return true
 				end
-				Kitchen.stage(refs, meal)
 				return false
 			end)
 			return true
@@ -284,21 +294,30 @@ function Service:kitchenTask(state, worker)
 			and not ts.wrapWaiting and not ts.staffWrap then
 			ts.staffWrap = job
 			self:run(state, worker, "Pack", job, nil, function(valid, duration, speed)
-				if not approach(refs, worker, ts.wrapPoint.Position, speed) or not valid() then return false end
+				if not approach(refs, worker, refs.wrapPoint.Position, speed) then return "route" end
+				if not valid() then return end
 				Visual.reach(worker.model)
 				return valid() and Kitchen.pack(S, state, job, valid, duration)
 			end, function() if ts.staffWrap == job then ts.staffWrap = nil end end)
 			return true
 		end
-		return
+		if job.meal.kind == "Toast" and job.ticket.fulfilment == "Takeout" then
+			return false, roles.Pack and "wrapBusy" or "needsPack"
+		end
+		return false, roles.Serve and "pickupWait" or "needsServe"
 	end
-	if job and job.manual then return end
+	if job and job.manual then return false, "manualHandoff" end
 	local missing = job and Kitchen.missing(job)
-	if job and #missing == 0 and roles.Assemble and S.EconomyService:getCash(state.owner) >= Kitchen.assemblyCost(job) then
+	if job and #missing == 0 then
+		if not roles.Assemble then return false, "needsAssembly" end
+		if S.EconomyService:getCash(state.owner) < Kitchen.assemblyCost(job) then
+			return false, "ingredientCash"
+		end
 		job.board = S.CookingService:reserveStaffBoard(ts, job)
 		if job.board then
 			self:run(state, worker, "Assemble", job, nil, function(valid, duration, speed)
-				if not approach(refs, worker, job.board.top.Position, speed) or not valid() then return false end
+				if not approach(refs, worker, job.board.top.Position, speed) then return "route" end
+				if not valid() then return end
 				Visual.reach(worker.model)
 				return valid() and Kitchen.assemble(S, state, job, valid, duration)
 			end, function()
@@ -307,12 +326,13 @@ function Service:kitchenTask(state, worker)
 			end)
 			return true
 		end
+		return false, "boardBusy"
 	elseif roles.Grill and (not missing or #missing > 0) then
 		local created = job == nil
 		if created then
 			local ticket = Kitchen.firstTicket(S.OrderService:list(state.owner.UserId),
 				function(t) return t.status == "Accepted" and not t.staffClaim end)
-			if not ticket then return end
+			if not ticket then return false, "noAcceptedOrder" end
 			job = Kitchen.claim(state, ticket)
 			missing = Kitchen.missing(job)
 		end
@@ -322,10 +342,11 @@ function Service:kitchenTask(state, worker)
 		end
 		if not job.slots then
 			if created then Kitchen.discard(S, state) end
-			return
+			return false, cost and S.EconomyService:getCash(state.owner) < cost and "ingredientCash" or "grillBusy"
 		end
 		self:run(state, worker, "Grill", job, nil, function(valid, duration, speed)
-			if not approach(refs, worker, job.slots[1].part.Position, speed) or not valid() then return false end
+			if not approach(refs, worker, job.slots[1].part.Position, speed) then return "route" end
+				if not valid() then return end
 			Visual.reach(worker.model)
 			task.wait(duration)
 			return valid() and Kitchen.grill(S, state, job, missing, valid, duration)
@@ -341,69 +362,95 @@ function Service:kitchenTask(state, worker)
 		end)
 		return true
 	end
+	return false, job and "needsGrill" or nil
+end
+
+function Service:cleanTable(state, worker)
+	local refs = state.refs
+	if not refs.isShop then return false end
+	for id in refs.dirty do
+		if state.claims[id] or not refs.furnitureModels[id].prompt.Enabled then continue end
+		self:run(state, worker, "Clean", nil, id, function(valid, duration, speed)
+			if not hallway(refs, worker, true, speed) then return "route" end
+			if not valid() then return end
+			local target = refs.plan.access[id]
+			if not Guest.move(refs, worker, target[1], target[2], speed) then return "route" end
+			local item = refs.layout[id]
+			local at, to = worker.model:GetPivot().Position, Builder.cell(refs, item.x, item.z).Position
+			worker.model:PivotTo(CFrame.lookAt(at, Vector3.new(to.X, at.Y, to.Z)))
+			Visual.reach(worker.model)
+			task.wait(duration)
+			return valid() and self.S.ShopService:cleanTable(state.owner, refs, id)
+		end)
+		return true
+	end
+	return false
+end
+
+function Service:tickWorker(state, worker)
+	local S, refs = self.S, state.refs
+	local roles = worker.record.roles
+	if not next(roles) then return "noRole" end
+	-- Reset tables between orders so a busy kitchen cannot starve the dining room.
+	if roles.Clean and not state.job and self:cleanTable(state, worker) then return end
+	local started, reason = self:kitchenTask(state, worker)
+	if started then return end
+	local customer, waitingFull
+	if roles.Order then
+		for _, guest in S.CustomerService.byId do
+			if guest.truckId ~= refs.id or guest.state ~= "Ordering" or not guest.ticket or state.claims[guest] then continue end
+			if S.CustomerService:canAccept(refs, guest) then
+				if not customer or guest.ticket.id < customer.ticket.id then customer = guest end
+			else
+				waitingFull = true
+			end
+		end
+	end
+	if customer then
+		self:run(state, worker, "Order", nil, customer, function(valid, duration, speed)
+			if customer.state ~= "Ordering" then return end
+			if not approach(refs, worker, customer.model:GetPivot().Position, speed) then return "route" end
+			if not valid() then return end
+			Visual.reach(worker.model)
+			task.wait(duration)
+			return valid() and S.CustomerService:acceptGuest(state.owner, refs, customer)
+		end)
+		return
+	end
+	if roles.Clean then
+		if state.job and self:cleanTable(state, worker) then return end
+		for _, slot in state.ts.slots do
+			if state.claims[slot] or not S.CookingService:isBurnt(slot) then continue end
+			local item = slot.item
+			self:run(state, worker, "Clean", nil, slot, function(valid, duration, speed)
+				if not approach(refs, worker, slot.part.Position, speed) then return "route" end
+				if not valid() then return end
+				Visual.reach(worker.model)
+				task.wait(duration)
+				return valid() and S.CookingService:discardBurnt(state.owner, state.ts, slot, item)
+			end)
+			return
+		end
+	end
+	if waitingFull then return "waitAreaFull" end
+	if reason then return reason end
+	if roles.Order then return "noGuests" end
+	if roles.Clean then return "nothingToClean" end
+	return "noAcceptedOrder"
 end
 
 function Service:tick(state)
-	local S, refs = self.S, state.refs
-	if state.job and not Kitchen.live(state.job.ticket) then Kitchen.discard(S, state) end
+	if state.job and not Kitchen.live(state.job.ticket) then Kitchen.discard(self.S, state) end
+	local changed = false
 	for _, worker in state.workers do
-		if worker.role then continue end
-		if self:kitchenTask(state, worker) then continue end
-		local roles = worker.record.roles
-		local customer, tableId
-		if roles.Order then
-			for _, guest in S.CustomerService.byId do
-				if guest.truckId == refs.id and guest.state == "Ordering" and guest.ticket and not state.claims[guest]
-					and S.CustomerService:canAccept(refs, guest)
-					and (not customer or guest.ticket.id < customer.ticket.id) then customer = guest end
-			end
-		end
-		if customer then
-			self:run(state, worker, "Order", nil, customer, function(valid, duration, speed)
-				if not approach(refs, worker, customer.model:GetPivot().Position, speed) then return false end
-				Visual.reach(worker.model)
-				task.wait(duration)
-				return valid() and S.CustomerService:acceptGuest(state.owner, refs, customer)
-			end)
-		elseif roles.Clean then
-			for id in refs.isShop and refs.dirty or {} do
-				if refs.furnitureModels[id].prompt.Enabled and not state.claims[id] then tableId = id break end
-			end
-			if not tableId then
-				for _, slot in state.ts.slots do
-					if state.claims[slot] or not S.CookingService:isBurnt(slot) then continue end
-					local item = slot.item
-					self:run(state, worker, "Clean", nil, slot, function(valid, duration, speed)
-						if not approach(refs, worker, slot.part.Position, speed) or not valid() then return false end
-						Visual.reach(worker.model)
-						task.wait(duration)
-						return valid() and S.CookingService:discardBurnt(state.owner, state.ts, slot, item)
-					end)
-					break
-				end
-				continue
-			end
-			self:run(state, worker, "Clean", nil, tableId, function(valid, duration, speed)
-				if not hallway(refs, worker, true, speed) or not valid() then return false end
-				local item = refs.layout[tableId]
-				local target
-				for dx = -1, 1 do
-					for dz = -1, 1 do
-						local x, z = item.x + dx, item.z + dz
-						if x >= 1 and x <= Shop.Columns and z >= 1 and z <= refs.plan.rows
-							and not refs.plan.occupied[Layout.key(x, z)] then target = { x, z } break end
-					end
-					if target then break end
-				end
-				if not target or not Guest.move(refs, worker, target[1], target[2], speed) then return false end
-				local at, to = worker.model:GetPivot().Position, refs.furnitureModels[tableId].model:GetPivot().Position
-				worker.model:PivotTo(CFrame.lookAt(at, Vector3.new(to.X, at.Y, to.Z)))
-				Visual.reach(worker.model)
-				task.wait(duration)
-				return valid() and S.ShopService:cleanTable(state.owner, refs, tableId)
-			end)
+		if worker.role or (worker.retryAt and os.clock() < worker.retryAt) then continue end
+		local reason = self:tickWorker(state, worker)
+		if reason ~= worker.reason then
+			worker.reason = reason
+			changed = true
 		end
 	end
+	if changed then self:publish(state.owner, state.refs) end
 end
 
 return Service

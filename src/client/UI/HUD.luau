@@ -265,32 +265,60 @@ local function mountProgression(safe, book, settingsPanel)
 	end
 
 	local function renderStaff()
-		local help = shopRow("StaffBack", T("staff.help"), T("shop.back"), function() show("venue") end)
-		help.Size = UDim2.new(1, -6, 0, 72)
-		if not staffRoster then return end
+		shopRow("StaffBack", T("staff.title"), T("shop.back"), function() show("venue") end)
+		if not staffRoster then
+			shopRow("Loading", T("shop.loading"))
+			return
+		end
 		local open = player:GetAttribute("StoreOpen") == true
 		local slots = T("staff.slots", { count = #staffRoster, capacity = staffCapacity, wage = Localize.money(Staff.ShiftWage) })
 		shopRow("Hire", slots, T("staff.hire", { price = Localize.money(Staff.HireCost) }),
 			not open and #staffRoster < staffCapacity and function() staffRemote:FireServer("hire") end or nil)
-		local unpaid = false
-		for _, employee in staffRoster do
-			if not employee.paid then unpaid = true end
-		end
-		if open and unpaid then
-			shopRow("Pay", T("staff.unpaid"), T("staff.pay"), function() staffRemote:FireServer("pay") end)
+		if open then
+			for _, employee in staffRoster do
+				if employee.paid then continue end
+				shopRow("Pay", T("staff.unpaid"), T("staff.pay"), function() staffRemote:FireServer("pay") end)
+				break
+			end
 		end
 		for _, employee in staffRoster do
 			local name = Staff.Names[(employee.id - 1) % #Staff.Names + 1] .. " #" .. employee.id
-			local statusKey = employee.task or (employee.paid and "idle" or "off")
-			shopRow("Employee" .. employee.id, name .. " · " .. T("staff." .. statusKey), T("staff.fire"),
-				not open and function() staffRemote:FireServer("fire", employee.id) end or nil)
-			for _, role in Staff.Roles do
-				local xp = employee.xp[role] or 0
-				local skill = T("staff.skill", { role = T("staff." .. role), level = Staff.level(xp), xp = xp })
+			local card = row("Employee" .. employee.id, 202, Palette.MilkCream)
+			label(card, name, 18, Palette.BrownDeep).Position = UDim2.fromOffset(12, 8)
+			local wage = T("staff.wage", { wage = Localize.money(Staff.ShiftWage) })
+			label(card, wage, 12).Position = UDim2.fromOffset(12, 31)
+			if not open then
+				local dismiss = button(card, "Dismiss", Palette.CreamShade)
+				dismiss.AnchorPoint = Vector2.new(1, 0)
+				dismiss.Position = UDim2.new(1, -9, 0, 6)
+				dismiss.Size = UDim2.fromOffset(68, 44)
+				dismiss.Text = T("staff.fire")
+				dismiss.TextSize = 13
+				dismiss.Activated:Connect(function() staffRemote:FireServer("fire", employee.id) end)
+			end
+
+			local action = employee.task and T("staff.working", { role = T("staff." .. employee.task) })
+				or T("staff.reason." .. employee.reason)
+			local activity = label(card, action, 13, Palette.BrownDeep)
+			activity.Name = "Activity"
+			activity.AutomaticSize = Enum.AutomaticSize.None
+			activity.Position = UDim2.fromOffset(8, 53)
+			activity.Size = UDim2.new(1, -16, 0, 37)
+			activity.TextWrapped = true
+			activity.BackgroundTransparency = 0
+			activity.BackgroundColor3 = employee.task and Palette.SageGreen or Palette.CreamShade
+			corner(activity, UDim.new(0, 8))
+
+			for index, role in Staff.Roles do
 				local enabled = employee.roles[role] == true
-				shopRow(role .. employee.id, skill, T(enabled and "staff.enabled" or "staff.disabled"), function()
-					staffRemote:FireServer("role", employee.id, role, not enabled)
-				end)
+				local chip = button(card, role, enabled and Palette.ButterYellow or Palette.CreamLight)
+				chip.Position = UDim2.new((index - 1) % 3 / 3, 8, 0, 98 + math.floor((index - 1) / 3) * 48)
+				chip.Size = UDim2.new(1 / 3, -12, 0, 44)
+				chip.TextSize = 12
+				chip.TextWrapped = true
+				local level = Staff.level(employee.xp[role])
+				chip.Text = (enabled and "✓ " or "") .. T("staff." .. role) .. "\nLv. " .. level
+				chip.Activated:Connect(function() staffRemote:FireServer("role", employee.id, role, not enabled) end)
 			end
 		end
 	end
@@ -1551,6 +1579,7 @@ function HUD.init()
 		mountIconTooltips(safe, guide, entries)
 	end
 	player:GetAttributeChangedSignal("TruckId"):Connect(HUD.refreshKitchen)
+	player:GetAttributeChangedSignal("VenueType"):Connect(HUD.refreshKitchen)
 	player:GetAttributeChangedSignal("StaffOnDuty"):Connect(function() HUD.setOrders(orders) end)
 
 	-- 속성 연결
@@ -1621,7 +1650,7 @@ function HUD.refreshKitchen()
 			slot.Actions.StaffHandoff.Interactable = inKitchen
 		end
 	end
-	refs.enter.Visible = not inKitchen and player:GetAttribute("TruckId") ~= nil
+	refs.enter.Visible = not inKitchen and player:GetAttribute("TruckId") ~= nil and player:GetAttribute("VenueType") ~= "Shop"
 	refs.controls.Visible = inKitchen and not refs.mobile
 	if refs.mobile then
 		refs.panLeft.Visible = inKitchen

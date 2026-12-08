@@ -10,6 +10,9 @@ local Builder = require(script.Parent.Parent.World.ShopBuilder)
 local Guest = {}
 local SPEED = Cooking.Customer.WalkSpeed
 
+-- Move between the kitchen aisle and the reserved first hall row.
+Guest.serviceCell = { 1, 1 }
+
 function Guest.move(refs, customer, x, z, speed)
 	local path = Layout.path(refs.plan, customer.cell[1], customer.cell[2], x, z)
 	if not path then return false end

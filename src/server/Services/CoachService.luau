@@ -32,10 +32,12 @@ function CoachService:Start()
 		lastSent[player] = nil
 	end)
 	Net.get("Tutorial").OnServerEvent:Connect(function(player, action)
+		local refs = self.S.PlotService:getTruck(player)
+		if not refs then return end
 		if action == "skip" then
-			self:completeTutorial(player, true)
+			self:completeTutorial(player, refs.isShop == true, true)
 		elseif action == "restart" then
-			self:restartTutorial(player)
+			self:restartTutorial(player, refs.isShop == true)
 		elseif action == "help" and type(player:GetAttribute("CoachEnabled")) == "boolean" then
 			player:SetAttribute("CoachEnabled", not player:GetAttribute("CoachEnabled"))
 			lastSignature[player] = nil
@@ -62,42 +64,35 @@ end
 
 ----------------------------------------------------------------------------- 튜토리얼 상태
 
-function CoachService:publish(player: Player)
-	local data = self.S.PlayerDataService:get(player)
-	local done = data and data.tutorial and data.tutorial.done == true
-	player:SetAttribute("TutorialDone", done == true)
-	if player:GetAttribute("CoachEnabled") == nil then
-		player:SetAttribute("CoachEnabled", not done)
-	end
+-- Keep legacy truck saves intact and track the shop walkthrough independently.
+function CoachService:selectVenue(player: Player, isShop: boolean)
+	local attribute = isShop and "ShopTutorialDone" or "TutorialDone"
+	player:SetAttribute("CoachEnabled", player:GetAttribute(attribute) ~= true)
+	lastSignature[player] = nil
+	lastSent[player] = nil
 end
 
-function CoachService:completeTutorial(player: Player, skipped: boolean?)
+function CoachService:completeTutorial(player: Player, isShop: boolean, skipped: boolean?)
 	local data = self.S.PlayerDataService:get(player)
-	if not data then
-		return
-	end
-	if data.tutorial.done then
-		return
-	end
-	data.tutorial.done = true
-	data.tutorial.skipped = skipped == true
+	if not data then return end
+	local key = isShop and "shopDone" or "done"
+	if data.tutorial[key] then return end
+	data.tutorial[key] = true
+	if not isShop then data.tutorial.skipped = skipped == true end
 	self.S.PlayerDataService:markDirty(player)
-	player:SetAttribute("TutorialDone", true)
+	player:SetAttribute(isShop and "ShopTutorialDone" or "TutorialDone", true)
 	player:SetAttribute("CoachEnabled", false)
 	lastSignature[player] = nil
 	Feedback.notify(player, skipped and "notify.tutorialSkipped" or "notify.tutorialDone", nil, "good")
 end
 
-function CoachService:restartTutorial(player: Player)
+function CoachService:restartTutorial(player: Player, isShop: boolean)
 	local data = self.S.PlayerDataService:get(player)
-	if not data then
-		return
-	end
-	data.tutorial.done = false
+	if not data then return end
+	data.tutorial[isShop and "shopDone" or "done"] = false
 	self.S.PlayerDataService:markDirty(player)
-	player:SetAttribute("TutorialDone", false)
-	player:SetAttribute("CoachEnabled", true)
-	lastSignature[player] = nil
+	player:SetAttribute(isShop and "ShopTutorialDone" or "TutorialDone", false)
+	self:selectVenue(player, isShop)
 end
 
 ----------------------------------------------------------------------------- 스냅샷
@@ -196,7 +191,7 @@ function CoachService:resolve(target, refs, ts): Instance?
 	local S = self.S
 	local kind = target.kind
 	if kind == "door" then
-		return refs.rearDoor
+		return refs.kitchenEntrance or refs.rearDoor
 	elseif kind == "window" then
 		return refs.shutter
 	elseif kind == "station" then
@@ -234,7 +229,7 @@ function CoachService:update(player: Player, refs)
 			table.insert(names, inst:GetFullName())
 		end
 	end
-	local tutorial = player:GetAttribute("TutorialDone") ~= true
+	local tutorial = player:GetAttribute(refs.isShop and "ShopTutorialDone" or "TutorialDone") ~= true
 	local parts = { r.key, tostring(tutorial), tostring(r.urgent), tostring(r.passive) }
 	for k, v in r.args do
 		table.insert(parts, tostring(k) .. "=" .. tostring(v))
@@ -250,6 +245,7 @@ function CoachService:update(player: Player, refs)
 	lastSignature[player] = signature
 	lastSent[player] = t
 	Net.get("Coach"):FireClient(player, r.key, r.args, instances, {
+		venue = refs.id,
 		urgent = r.urgent,
 		passive = r.passive == true,
 		tutorial = tutorial,

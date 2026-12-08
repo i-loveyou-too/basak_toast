@@ -84,14 +84,17 @@ function Layout.plan(level, furniture)
 	for id, item in furniture do
 		if item.x == nil then continue end
 		if item.kind == "Table" then
-			local cleanable = false
 			for dx = -1, 1 do
 				for dz = -1, 1 do
 					local x, z = item.x + dx, item.z + dz
-					if inside(x, z, rows) and reachable[Layout.key(x, z)] then cleanable = true end
+					if inside(x, z, rows) and reachable[Layout.key(x, z)] then
+						plan.access[id] = { x, z }
+						break
+					end
 				end
+				if plan.access[id] then break end
 			end
-			if not cleanable then return nil, "route" end
+			if not plan.access[id] then return nil, "route" end
 			continue
 		end
 		local device = Channels.Devices[item.kind]

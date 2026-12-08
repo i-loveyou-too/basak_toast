@@ -61,7 +61,7 @@ function Anim.walk(model: Model, to: Vector3, speed: number, stride: boolean?)
 		end
 	end
 	local finish = CFrame.new(to) * look.Rotation
-	Anim.pivot(model, finish, dist / speed, Enum.EasingStyle.Linear, animate)
+	Anim.pivot(model, finish, dist / speed, Enum.EasingStyle.Linear, nil, animate)
 	if limbs and model.Parent then
 		for part, pose in limbs do part.CFrame = finish * pose end
 	end

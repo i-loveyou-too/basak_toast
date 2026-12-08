@@ -65,6 +65,7 @@ local DEFAULT_DATA = {
 	tutorial = {
 		done = false,
 		skipped = false,
+		shopDone = false,
 	},
 }
 
@@ -257,8 +258,10 @@ function PlayerDataService:publish(player: Player)
 		player:SetAttribute("Equipment" .. id, equipment[id] == true)
 	end
 	player:SetAttribute("TutorialDone", data.tutorial.done == true)
+	player:SetAttribute("ShopTutorialDone", data.tutorial.shopDone == true)
 	if player:GetAttribute("CoachEnabled") == nil then
-		player:SetAttribute("CoachEnabled", data.tutorial.done ~= true)
+		local done = player:GetAttribute(player:GetAttribute("VenueType") == "Shop" and "ShopTutorialDone" or "TutorialDone")
+		player:SetAttribute("CoachEnabled", done ~= true)
 	end
 end
 

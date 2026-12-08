@@ -233,6 +233,8 @@ do
 		profile.data.schema == 8 and profile.data.unlocks.menus.BasakBacon
 		and profile.data.stats.served == 5 and profile.data.tutorial.done
 		and attributes.EquipmentGriddle == false)
+	check("older truck tutorial progress does not complete the shop tutorial",
+		attributes.TutorialDone == true and attributes.ShopTutorialDone == false)
 	local truck = { id = "Park" }
 	local open, empty = false, true
 	local applied = {}

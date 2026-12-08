@@ -98,7 +98,13 @@ function Delivery.stage(S, player, refs, ticket, food, manual)
 	local dispatch = { ticket = ticket, food = food, courier = courier }
 	store.delivery = dispatch
 	task.spawn(function()
-		if not Guest.arrive(refs, courier) or not Guest.move(refs, courier, 1, 1) or store.delivery ~= dispatch then return end
+		local arrived = Guest.arrive(refs, courier) and Guest.move(refs, courier, 1, 1)
+		if store.delivery ~= dispatch then return end
+		if not arrived then
+			S.OrderService:cancel(ticket)
+			discard(S, player, store)
+			return
+		end
 		local result = S.OrderService:serve(player, ticket, food)
 		if not result then
 			S.OrderService:cancel(ticket)

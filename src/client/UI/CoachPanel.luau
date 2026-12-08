@@ -28,13 +28,26 @@ local URGENT = Palette.TomatoRed
 local refs = {}
 local current = { key = nil, args = {}, targets = {}, flags = {} }
 local tourPage = 0
-local tourFinished = false
-local tour = {
+local shownByVenue, touredByVenue = {}, {}
+local venue
+local truckTour = {
 	{ key = "tutorial.tour1", kinds = { "GriddleSlot", "BreadBin", "ButterDish" } },
 	{ key = "tutorial.tour2", kinds = { "MoldRack", "PitcherHome", "HamTray" } },
 	{ key = "tutorial.tour3", kinds = { "CheeseTray", "SauceBottle", "HoldingSlot" } },
 	{ key = "tutorial.tour4", kinds = { "Board", "WrapStation", "Trash" } },
 }
+local shopTour = {
+	{ key = "tutorial.shopTour1", kinds = { "Window" } },
+	{ key = "tutorial.shopTour2", kinds = { "ShopPickup", "WrapStation" } },
+	{ key = "tutorial.shopTour3", kinds = { "ExitKitchen" } },
+}
+local tour = truckTour
+
+local function tutorialDone()
+	if not venue then return nil end
+	return player:GetAttribute(venue == "Shop" and "ShopTutorialDone" or "TutorialDone")
+end
+
 local highlights = {}
 local arrow: BillboardGui
 local arrowAnchor: Instance? = nil
@@ -92,9 +105,9 @@ end
 ----------------------------------------------------------------------------- 표시
 
 local function visible(): boolean
-	local tutorial = player:GetAttribute("TutorialDone") ~= true
-	if tourPage > 0 then return true end
-	if current.key == nil then
+	local tutorial = tutorialDone() == false
+	if tourPage > 0 then return player:GetAttribute("InKitchen") == true end
+	if current.key == nil or current.flags.venue ~= player:GetAttribute("TruckId") then
 		return false
 	end
 	if refs.welcome and refs.welcome.Visible then
@@ -166,9 +179,9 @@ local function render()
 	refs.panel.Visible = show
 	if show then
 		refs.text.Text = tourPage > 0 and T(tour[tourPage].key) or T(current.key, localizeArgs(current.args))
-		local tutorial = player:GetAttribute("TutorialDone") ~= true
+		local tutorial = tutorialDone() == false
 		refs.badge.Visible = tutorial and (not refs.mobile or tourPage > 0)
-		refs.badge.Text = tourPage > 0 and T("tutorial.tourProgress", { current = tourPage, total = #tour }) or (tutorial and T("tutorial.badge") or T("ui.nextStep"))
+		refs.badge.Text = tourPage > 0 and T("tutorial.tourProgress", { current = tourPage, total = #tour }) or (tutorial and T(venue == "Shop" and "tutorial.shopBadge" or "tutorial.badge") or T("ui.nextStep"))
 		refs.panelStroke.Color = tourPage == 0 and current.flags.urgent and URGENT or GUIDE
 		refs.panelStroke.Thickness = tourPage == 0 and current.flags.urgent and 3 or 2
 	end
@@ -181,7 +194,7 @@ local function render()
 end
 
 local function maybeStartTour()
-	if tourFinished or tourPage > 0 or player:GetAttribute("TutorialDone") ~= false then return end
+	if touredByVenue[venue] or tourPage > 0 or tutorialDone() ~= false then return end
 	if player:GetAttribute("InKitchen") ~= true or (refs.welcome and refs.welcome.Visible) then return end
 	tourPage = 1
 	render()
@@ -199,15 +212,19 @@ end
 
 ----------------------------------------------------------------------------- 환영 화면
 
-local welcomeShown = false
+local function refreshWelcomeText()
+	local shop = venue == "Shop"
+	local principal = player:GetAttribute("LoanPrincipal") or 0
+	refs.welcomeTitle.Text = T(shop and "tutorial.shopTitle" or "tutorial.welcomeTitle")
+	refs.welcomeBody.Text = shop and T("tutorial.shopBody")
+		or (principal > 0 and T("tutorial.welcomeLoan", { amount = Localize.money(principal) }) .. "\n\n" or "")
+			.. T("tutorial.welcomeBody")
+end
+
 local function maybeShowWelcome()
-	if welcomeShown then
-		return
-	end
-	if player:GetAttribute("TutorialDone") ~= false then
-		return -- nil(아직 로드 전) 또는 true(완료)
-	end
-	welcomeShown = true
+	if tutorialDone() ~= false or shownByVenue[venue] then return end
+	shownByVenue[venue] = true
+	refreshWelcomeText()
 	refs.welcome.Visible = true
 	render()
 end
@@ -332,12 +349,12 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	end
 	tourNext.Activated:Connect(function()
 		if tourPage == 0 then return end
-		if tourPage < #tour then tourPage += 1 else tourPage = 0; tourFinished = true end
+		if tourPage < #tour then tourPage += 1 else tourPage = 0; touredByVenue[venue] = true end
 		render()
 	end)
 	tourSkip.Activated:Connect(function()
 		tourPage = 0
-		tourFinished = true
+		touredByVenue[venue] = true
 		render()
 	end)
 
@@ -448,7 +465,7 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	title.BackgroundTransparency = 1
 	title.Size = UDim2.new(1, 0, 0, 34)
 	title.Font = FONT
-	title.Text = T("tutorial.welcomeTitle")
+	refs.welcomeTitle = title
 	title.TextSize = 26
 	title.TextColor3 = Palette.ToastBrown
 	title.ZIndex = 22
@@ -459,9 +476,7 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	body.Size = UDim2.new(1, 0, 0, 0)
 	body.AutomaticSize = Enum.AutomaticSize.Y
 	body.Font = Enum.Font.GothamMedium
-	local principal = player:GetAttribute("LoanPrincipal") or 0
-	body.Text = (principal > 0 and T("tutorial.welcomeLoan", { amount = Localize.money(principal) }) .. "\n\n" or "")
-		.. T("tutorial.welcomeBody")
+	refs.welcomeBody = body
 	body.TextSize = 17
 	body.TextWrapped = true
 	body.LineHeight = 1.15
@@ -510,23 +525,44 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	end
 	start.Activated:Connect(closeWelcome)
 	skip.Activated:Connect(function()
-		tourFinished = true
+		touredByVenue[venue] = true
 		tourPage = 0
 		Net.get("Tutorial"):FireServer("skip")
 		closeWelcome()
 	end)
 
 	Net.get("Coach").OnClientEvent:Connect(onCoach)
-	player:GetAttributeChangedSignal("TutorialDone"):Connect(function()
-		if player:GetAttribute("TutorialDone") == true then tourPage = 0 end
+	local function refreshTutorial()
+		if tutorialDone() == true then
+			tourPage = 0
+			welcome.Visible = false
+		end
 		maybeShowWelcome()
-		render()
 		maybeStartTour()
+		render()
+	end
+	local function refreshVenue()
+		venue = player:GetAttribute("VenueType")
+		tour = venue == "Shop" and shopTour or truckTour
+		tourPage = 0
+		welcome.Visible = false
+		refreshTutorial()
+	end
+	for _, attr in { "TutorialDone", "ShopTutorialDone" } do
+		player:GetAttributeChangedSignal(attr):Connect(refreshTutorial)
+	end
+	player:GetAttributeChangedSignal("VenueType"):Connect(refreshVenue)
+	player:GetAttributeChangedSignal("TruckId"):Connect(render)
+	player:GetAttributeChangedSignal("InKitchen"):Connect(function()
+		maybeStartTour()
+		render()
 	end)
-	player:GetAttributeChangedSignal("InKitchen"):Connect(maybeStartTour)
 	player:GetAttributeChangedSignal("CoachEnabled"):Connect(render)
-	player:GetAttributeChangedSignal("Language"):Connect(render)
-	maybeShowWelcome()
+	player:GetAttributeChangedSignal("Language"):Connect(function()
+		refreshWelcomeText()
+		render()
+	end)
+	refreshVenue()
 
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if processed then
@@ -543,10 +579,12 @@ function CoachPanel.toggleHelp()
 end
 
 function CoachPanel.restartTutorial()
-	welcomeShown = false
-	tourFinished = false
+	if not venue then return end
+	shownByVenue[venue] = nil
+	touredByVenue[venue] = nil
 	tourPage = 0
 	Net.get("Tutorial"):FireServer("restart")
+	maybeShowWelcome()
 end
 
 function CoachPanel.welcomeOpen(): boolean
