@@ -220,20 +220,19 @@ end
 
 ----------------------------------------------------------------------------- 생성
 
-function CoachPanel.init(gui: ScreenGui, mobileGuide: Frame?)
-	local mobile = mobileGuide ~= nil
+function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	refs.mobile = mobile
 	-- 안내 패널 (상단 중앙)
 	local panel = Instance.new("Frame")
 	panel.Name = "CoachPanel"
+	panel.LayoutOrder = 1
 	panel.AnchorPoint = Vector2.new(0.5, 0)
-	panel.Position = UDim2.new(0.5, 0, 0, 58)
-	panel.Size = UDim2.fromOffset(0, 0)
-	panel.AutomaticSize = Enum.AutomaticSize.XY
+	panel.Size = UDim2.fromScale(1, 0)
+	panel.AutomaticSize = Enum.AutomaticSize.Y
 	panel.BackgroundColor3 = Palette.CreamLight
 	panel.BackgroundTransparency = 0.02
 	panel.Visible = false
-	panel.Parent = mobileGuide or gui
+	panel.Parent = guide
 	corner(panel, UDim.new(0, 18))
 	refs.panelStroke = stroke(panel, GUIDE, 2, 0)
 	local sizeLimit = Instance.new("UISizeConstraint")
@@ -252,8 +251,6 @@ function CoachPanel.init(gui: ScreenGui, mobileGuide: Frame?)
 	p.PaddingBottom = UDim.new(0, 10)
 	p.Parent = panel
 	if mobile then
-		panel.Size = UDim2.fromScale(1, 0)
-		panel.AutomaticSize = Enum.AutomaticSize.Y
 		panel.BackgroundTransparency = 0.05
 		p.PaddingLeft, p.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
 		p.PaddingTop, p.PaddingBottom = UDim.new(0, 4), UDim.new(0, 4)
@@ -289,8 +286,8 @@ function CoachPanel.init(gui: ScreenGui, mobileGuide: Frame?)
 	text.TextSize = 21
 	text.TextColor3 = Palette.ToastBrown
 	text.TextWrapped = true
-	text.AutomaticSize = Enum.AutomaticSize.XY
-	text.Size = UDim2.fromOffset(0, 0)
+	text.AutomaticSize = Enum.AutomaticSize.Y
+	text.Size = UDim2.fromScale(1, 0)
 	text.Parent = panel
 	local textLimit = Instance.new("UISizeConstraint")
 	textLimit.MaxSize = Vector2.new(680, 120)
@@ -299,8 +296,6 @@ function CoachPanel.init(gui: ScreenGui, mobileGuide: Frame?)
 	refs.panel = panel
 	local tourParent = panel
 	if mobile then
-		text.Size = UDim2.fromScale(1, 0)
-		text.AutomaticSize = Enum.AutomaticSize.Y
 		text.TextSize = 14
 		badge.TextSize = 12
 		local actions = Instance.new("Frame")
