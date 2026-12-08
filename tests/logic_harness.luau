@@ -283,7 +283,15 @@ do
 	check("duplicate purchase never charges twice", EquipmentService:buy(buyer, "Griddle") == "owned"
 		and profile.data.cash == 3050)
 
-	profile.data.cash = 30000
+	local Reserve = vrequire(shared.Config.Economy).OperatingReserve
+	profile.data.cash = 12000 + Reserve - 1
+	check("optional purchase keeps the operating reserve", EquipmentService:buy(buyer, "EggMolds") == "noCash"
+		and profile.data.cash == 12000 + Reserve - 1)
+	check("ingredients may still use the last of the cash", EconomyService:spend(buyer, profile.data.cash, "ingredient")
+		and profile.data.cash == 0)
+	EconomyService:beginShift(buyer)
+	EconomyService:closeShift(buyer)
+	profile.data.cash = 30000 + Reserve
 	empty = false
 	check("equipment that preserves occupied slots installs independently",
 		EquipmentService:buy(buyer, "EggMolds") == "purchased" and applied.EggMolds == 3
@@ -293,7 +301,7 @@ do
 	check("purchased equipment saves through player data", PlayerDataService:save(buyer))
 	PlayerDataService.profiles[buyer] = nil
 	local restored = PlayerDataService:load(buyer).data
-	check("purchased equipment and balance restored", restored.cash == 0
+	check("purchased equipment and balance restored", restored.cash == Reserve
 		and attributes.EquipmentGriddle and attributes.EquipmentEggMolds and attributes.EquipmentAssembly)
 	check("restored capacities", Equipment.capacity(restored.unlocks.equipment, "Griddle") == 8
 		and Equipment.capacity(restored.unlocks.equipment, "EggMolds") == 3
@@ -1262,16 +1270,21 @@ do
 	data = PlayerData:load(borrower).data
 	check("cash and repayment reload together", data.cash == cash - 1000 and data.loan.repaid == 1000
 		and Economy:repayLoan(borrower, 1000, 0) == "updated")
+	local Reserve = vrequire(shared.Config.Economy).OperatingReserve
 	Economy:earnSale(borrower, Loan.Principal - cash, 0)
-	check("payoff unlocks the reward at exact cash balance",
+	check("repayment cannot spend the operating reserve",
+		Economy:repayLoan(borrower, Loan.Principal - 1000, 1000) == "insufficientCash"
+		and data.cash == Loan.Principal - 1000 and data.loan.repaid == 1000)
+	Economy:earnSale(borrower, Reserve, 0)
+	check("payoff unlocks the reward and leaves ingredient money",
 		Economy:repayLoan(borrower, Loan.Principal - 1000, 1000) == "paidOff"
-		and data.cash == 0 and attributes.LoanPaidOff and attributes.LoanRemaining == 0)
+		and data.cash == Reserve and attributes.LoanPaidOff and attributes.LoanRemaining == 0)
 	check("payoff saves", PlayerData:save(borrower))
 	check("an overlapping session cannot overwrite the saved cash or payoff",
 		Economy:repayLoan(otherSession, 1000, 0) == "repaid" and not PlayerData:save(otherSession))
 	data = PlayerData:load(borrower).data
 	check("payoff reward persists and cannot be earned twice", attributes.LoanPaidOff
-		and Economy:repayLoan(borrower, 1, data.loan.repaid) == "unavailable" and data.cash == 0)
+		and Economy:repayLoan(borrower, 1, data.loan.repaid) == "unavailable" and data.cash == Reserve)
 
 	saved = { schema = 7, cash = 500 }
 	check("existing player without loan keeps cash and owes nothing",
@@ -1289,7 +1302,7 @@ end
 do
 	local buyer = { UserId = 241, Parent = services.Players, SetAttribute = function() end, GetAttribute = function() end }
 	local dataService = vrequire(serverRoot.Services.PlayerDataService)
-	local saved = { schema = 7, cash = 6000 }
+	local saved = { schema = 7, cash = 6500 } -- 꾸미기 구매 후 최소 영업 자금 1,500원이 남는다
 	dataService.store = {
 		GetAsync = function() return dataService.copy(saved) end,
 		UpdateAsync = function(_, _, transform) saved = transform(dataService.copy(saved)) or saved end,
@@ -1323,12 +1336,12 @@ do
 	check("unowned cosmetics cannot be equipped", cosmetics:manage(buyer, session, "equip", "SageTruck") == "unowned")
 	check("missing pass ID disables purchase", cosmetics:manage(buyer, session, "buy", "StaffSlot") == "disabled" and prompts == 0)
 	check("cash purchase is charged once", cosmetics:manage(buyer, session, "buy", "SageTruck") == "purchased"
-		and cosmetics:manage(buyer, session, "buy", "SageTruck") == "owned" and state.cash == 1000)
+		and cosmetics:manage(buyer, session, "buy", "SageTruck") == "owned" and state.cash == 1500)
 	check("stale profile cannot overwrite a cash purchase", not dataService:save(stale))
 	check("cannot afford furniture theme", cosmetics:manage(buyer, session, "buy", "SageFurniture") == "noCash")
 	cosmetics:manage(buyer, session, "equip", "SageTruck")
 	state = dataService:load(buyer).data
-	check("purchase and equipped skin survive reload", state.cash == 1000 and state.cosmetics.cash.SageTruck.price == 5000
+	check("purchase and equipped skin survive reload", state.cash == 1500 and state.cosmetics.cash.SageTruck.price == 5000
 		and state.cosmetics.equipped.Truck == "SageTruck")
 	cosmetics:manage(buyer, session, "unequip", "SageTruck")
 	check("unequip survives reload", dataService:load(buyer).data.cosmetics.equipped.Truck == nil)
