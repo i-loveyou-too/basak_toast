@@ -340,12 +340,42 @@ function CookingService:step(dt: number)
 	end
 end
 
+-- 클라이언트 조리 게이지용 속성. 면이 바뀔 때만 (기준 시간, 시작 시각)을 보내고 클라이언트가 보간한다.
+function CookingService:publishGauge(ts, item)
+	local cook = item.cook
+	local model = item.model
+	local side = cook.down
+	if item.gaugeSide ~= side or item.gaugeFlips ~= cook.flips or not item.gaugeOn then
+		item.gaugeSide, item.gaugeFlips, item.gaugeOn = side, cook.flips, true
+		model:SetAttribute("CookSide", side)
+		model:SetAttribute("CookFlips", cook.flips)
+		model:SetAttribute("CookBase", cook[side])
+		model:SetAttribute("CookOther", cook[side == "a" and "b" or "a"])
+		model:SetAttribute("CookSince", workspace:GetServerTimeNow())
+	end
+	ts.gauged[item] = true
+end
+
+function CookingService:clearGauges(ts, seen)
+	for item in ts.gauged do
+		if not seen[item] then
+			ts.gauged[item] = nil
+			item.gaugeOn = nil
+			if item.model and item.model.Parent then item.model:SetAttribute("CookSince", nil) end
+		end
+	end
+end
+
 function CookingService:refresh()
 	for _, ts in self.trucks do
 		local owner = ts.refs.owner
+		ts.gauged = ts.gauged or {}
+		local seen = {}
 		for _, slot in ts.slots do
 			local item = slot.item
 			if item and item.cook then
+				seen[item] = true
+				self:publishGauge(ts, item)
 				self:applyVisual(item)
 				local side = item.cook.down
 				local state = item.model:GetAttribute("DownState")
@@ -370,6 +400,7 @@ function CookingService:refresh()
 				end
 			end
 		end
+		self:clearGauges(ts, seen)
 	end
 end
 

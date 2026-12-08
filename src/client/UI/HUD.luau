@@ -29,6 +29,12 @@ local BankPanel = require(script.Parent.BankPanel)
 local CosmeticShop = require(script.Parent.CosmeticShop)
 local CoachPanel = require(script.Parent.CoachPanel)
 local CameraController = require(script.Parent.Parent.Controllers.CameraController)
+local Theme = require(script.Parent.Theme)
+local Kit = require(script.Parent.Kit)
+local Tips = require(script.Parent.Tips)
+local Economy = require(Shared.Config.Economy)
+local Progression = require(Shared.Config.Progression)
+local Settings = require(Shared.Config.Settings)
 
 local player = Players.LocalPlayer
 local function locale() return player:GetAttribute("Language") or "ko" end
@@ -45,29 +51,17 @@ local function T(key, args)
 	return Localize.get(locale(), key, args)
 end
 
+-- 공통 모양은 Kit/Theme에서 가져온다 (모든 화면이 같은 모서리·테두리·여백을 쓰도록)
 local function corner(parent, radius)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = radius or UDim.new(0, 14)
-	c.Parent = parent
-	return c
+	return Kit.corner(parent, radius or Theme.Radius.Large)
 end
 
-local function stroke(parent, transparency)
-	local s = Instance.new("UIStroke")
-	s.Color = Palette.ToastBrown
-	s.Thickness = 1.5
-	s.Transparency = transparency or 0.55
-	s.Parent = parent
-	return s
+local function stroke(parent, transparency, color, thickness)
+	return Kit.stroke(parent, transparency, color, thickness)
 end
 
 local function pad(parent, x, y)
-	local p = Instance.new("UIPadding")
-	p.PaddingLeft = UDim.new(0, x)
-	p.PaddingRight = UDim.new(0, x)
-	p.PaddingTop = UDim.new(0, y)
-	p.PaddingBottom = UDim.new(0, y)
-	p.Parent = parent
+	return Kit.pad(parent, x, y)
 end
 
 local function pill(name, parent)
@@ -121,6 +115,7 @@ local function iconButton(parent, name)
 	corner(face, UDim.new(0, 10))
 	stroke(face, 0.72)
 	drawIcon(button)
+	Kit.press(button)
 	button:GetPropertyChangedSignal("GuiState"):Connect(function()
 		local state = button.GuiState
 		face.BackgroundColor3 = state == Enum.GuiState.Press and Palette.ButterYellow
@@ -129,18 +124,26 @@ local function iconButton(parent, name)
 	return button
 end
 
+local ROLE_ICONS = { Order = "📝", Grill = "🍳", Assemble = "🥪", Pack = "🛍", Serve = "🙋", Clean = "🧽" }
+
+-- 관리 패널 (장비·영업장·직원·가구·정산). 한 개의 모달을 공유하고 view로 내용을 바꾼다.
+-- 갱신 원칙: 화면 구성(view·데이터)이 바뀔 때만 행을 다시 만들고, 보유금이 바뀔 때는
+-- 구매 버튼 상태와 잔액만 바꾼다. 같은 화면을 다시 그릴 때는 스크롤 위치를 지킨다.
 local function mountProgression(safe, book, settingsPanel)
+	local VARIANT_BY_COLOR = {
+		[Palette.ButterYellow] = "primary",
+		[Palette.CreamShade] = "secondary",
+		[Palette.CreamLight] = "ghost",
+		[Palette.MilkCream] = "ghost",
+	}
 	local function button(parent, name, color)
 		local b = Instance.new("TextButton")
 		b.Name = name
-		b.Size = UDim2.fromOffset(132, 44)
-		b.BackgroundColor3 = color
-		b.TextColor3 = Palette.ToastBrown
+		b.Size = UDim2.fromOffset(132, Theme.Touch.Min)
 		b.TextSize = 15
-		b.Font = FONT
+		b.TextWrapped = true
 		b.Parent = parent
-		corner(b)
-		stroke(b, 0.7)
+		Kit.style(b, VARIANT_BY_COLOR[color] or "secondary")
 		return b
 	end
 
@@ -161,11 +164,11 @@ local function mountProgression(safe, book, settingsPanel)
 	local shade = Instance.new("Frame")
 	shade.Name = "Progression"
 	shade.Size = UDim2.fromScale(1, 1)
-	shade.BackgroundColor3 = Palette.ToastBrown
-	shade.BackgroundTransparency = 0.4
+	shade.BackgroundColor3 = Theme.Color.Overlay
+	shade.BackgroundTransparency = 0.45
 	shade.Active = true
 	shade.Visible = false
-	shade.ZIndex = 25
+	shade.ZIndex = Theme.Z.Panel
 	shade.Parent = refs.gui
 	refs.progression = shade
 	local openCosmetics, closeCosmetics = CosmeticShop.mount(refs.gui, player)
@@ -174,17 +177,20 @@ local function mountProgression(safe, book, settingsPanel)
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
 	panel.Size = UDim2.new(1, -28, 1, -36)
-	panel.BackgroundColor3 = Palette.CreamLight
+	panel.BackgroundColor3 = Theme.Color.Surface
 	panel.Parent = shade
-	corner(panel)
+	corner(panel, Theme.Radius.XLarge)
+	stroke(panel, 0.6)
 	local bounds = Instance.new("UISizeConstraint")
-	bounds.MaxSize = Vector2.new(470, 502)
+	bounds.MaxSize = Vector2.new(470, 520)
 	bounds.Parent = panel
 
-	local title = label(panel, "", 24)
-	title.Position = UDim2.fromOffset(18, 16)
-	local balance = label(panel, "", 15, Palette.BrownSoft)
-	balance.Position = UDim2.fromOffset(18, 48)
+	local title = label(panel, "", Theme.Text.Headline)
+	title.Position = UDim2.fromOffset(18, 14)
+	local balance = label(panel, "", Theme.Text.Small, Theme.Color.TextMuted)
+	balance.Position = UDim2.fromOffset(18, 46)
+	local closeX = Kit.button(panel, { name = "CloseX", text = "✕", variant = "ghost", size = UDim2.fromOffset(Theme.Touch.Min, Theme.Touch.Min),
+		anchor = Vector2.new(1, 0), position = UDim2.new(1, -10, 0, 10), radius = Theme.Radius.Pill })
 
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Size = UDim2.new(1, -36, 1, -150)
@@ -192,12 +198,13 @@ local function mountProgression(safe, book, settingsPanel)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
 	scroll.ScrollBarThickness = 4
+	scroll.ScrollBarImageColor3 = Theme.Color.TextMuted
 	scroll.CanvasSize = UDim2.fromOffset(0, 0)
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scroll.ScrollingDirection = Enum.ScrollingDirection.Y
 	scroll.Parent = panel
 	local layout = Instance.new("UIListLayout")
-	layout.Padding = UDim.new(0, 8)
+	layout.Padding = UDim.new(0, Theme.Space.S)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = scroll
 
@@ -210,7 +217,7 @@ local function mountProgression(safe, book, settingsPanel)
 	local close = button(footer, "Close", Palette.CreamShade)
 	close.AnchorPoint = Vector2.new(1, 1)
 	close.Position = UDim2.fromScale(1, 1)
-	close.Size = UDim2.fromOffset(88, 44)
+	close.Size = UDim2.fromOffset(88, Theme.Touch.Min)
 	local nextButton = button(footer, "ShopFromReceipt", Palette.ButterYellow)
 	nextButton.AnchorPoint = Vector2.new(0, 1)
 	nextButton.Position = UDim2.fromScale(0, 1)
@@ -228,7 +235,7 @@ local function mountProgression(safe, book, settingsPanel)
 		r.BackgroundColor3 = color
 		r.LayoutOrder = #rows
 		r.Parent = scroll
-		corner(r)
+		corner(r, Theme.Radius.Large)
 		table.insert(rows, r)
 		return r
 	end
@@ -236,44 +243,95 @@ local function mountProgression(safe, book, settingsPanel)
 	local choice = button(footer, "ConfirmMove", Palette.ButterYellow)
 	choice.AnchorPoint = Vector2.new(0, 1)
 	choice.Position = UDim2.fromScale(0, 1)
-	choice.Size = UDim2.new(1, -98, 0, 44)
+	choice.Size = UDim2.new(1, -98, 0, Theme.Touch.Min)
 
 	local view, summary, result, shopResult, staffResult
 	local staffRoster, staffCapacity
 	local level, furniture, seats, selected = nil, {}, 0, nil
 	local show, render
+
+	-- 보유금이 바뀔 때 다시 계산할 버튼들 (행을 새로 만들지 않는다)
+	local affordables = {}
+	local function cash() return player:GetAttribute("Cash") or 0 end
+	local function playerLevel() return player:GetAttribute("Level") or 1 end
+	-- 서버 EconomyService.canAfford와 같은 기준: 선택 지출 후에도 최소 영업 자금이 남아야 한다.
+	local function canAfford(price) return cash() - price >= Economy.OperatingReserve end
+	-- 구매 버튼 상태: 잠김(레벨) → 소유 → 영업 중 → 돈 부족 → 구매 가능
+	local function purchase(b, spec)
+		local function update()
+			local key, enabled = spec.buyKey or "equipment.buy", true
+			local args = { price = Localize.money(spec.price), level = spec.feature and Progression.featureLevel(spec.feature) or 1 }
+			if spec.owned and spec.owned() then
+				key, enabled = spec.ownedKey or "equipment.owned", spec.ownedAction ~= nil
+			elseif spec.feature and not Progression.hasFeature(playerLevel(), spec.feature) then
+				key, enabled = "equipment.lockedButton", false
+			elseif spec.blocked and spec.blocked() then
+				key, enabled = spec.blocked(), false
+			elseif not canAfford(spec.price) then
+				key, enabled = "equipment.needCash", false
+			end
+			Kit.setEnabled(b, enabled, T(key, args))
+		end
+		b.Activated:Connect(function()
+			if b:GetAttribute("KitDisabled") then return end
+			if spec.owned and spec.owned() then
+				if spec.ownedAction then spec.ownedAction() end
+			else
+				spec.buy()
+			end
+		end)
+		table.insert(affordables, update)
+		update()
+	end
+
 	local function shopRow(key, text, actionText, action)
-		local r = row(key, 52, Palette.CreamShade)
+		local r = row(key, 56, Theme.Color.Sunken)
 		local name = label(r, text, 14)
 		name.AutomaticSize = Enum.AutomaticSize.None
 		name.Size = UDim2.new(1, -132, 1, 0)
-		name.Position = UDim2.fromOffset(10, 0)
+		name.Position = UDim2.fromOffset(12, 0)
 		name.TextWrapped = true
 		name.TextXAlignment = Enum.TextXAlignment.Left
+		local b
 		if actionText then
-			local b = button(r, key .. "Action", action and Palette.ButterYellow or Palette.CreamLight)
+			b = button(r, key .. "Action", action and Palette.ButterYellow or Palette.CreamLight)
 			b.AnchorPoint = Vector2.new(1, 0.5)
 			b.Position = UDim2.new(1, -6, 0.5, 0)
-			b.Size = UDim2.fromOffset(109, 42)
+			b.Size = UDim2.fromOffset(112, Theme.Touch.Min)
 			b.TextSize = 13
-			b.TextWrapped = true
 			b.Text = actionText
-			b.Interactable = action ~= nil
+			Kit.setEnabled(b, action ~= nil, actionText)
 			if action then b.Activated:Connect(action) end
 		end
-		return r
+		return r, b
 	end
 
+	-- 직원 화면: 직원 1명 = 카드 1장(이름·상태 한 줄 + 역할 아이콘 토글 6개 한 줄)
 	local function renderStaff()
-		shopRow("StaffBack", T("staff.title"), T("shop.back"), function() show("venue") end)
+		shopRow("StaffBack", T("staff.help"), T("ui.back"), function() show("venue") end).Size = UDim2.new(1, -6, 0, 64)
 		if not staffRoster then
 			shopRow("Loading", T("shop.loading"))
 			return
 		end
 		local open = player:GetAttribute("StoreOpen") == true
-		local slots = T("staff.slots", { count = #staffRoster, capacity = staffCapacity, wage = Localize.money(Staff.ShiftWage) })
-		shopRow("Hire", slots, T("staff.hire", { price = Localize.money(Staff.HireCost) }),
-			not open and #staffRoster < staffCapacity and function() staffRemote:FireServer("hire") end or nil)
+		local paidUntil = player:GetAttribute("StaffPaidUntil")
+		local slotsText = T("staff.slots", { count = #staffRoster, capacity = staffCapacity,
+			wage = Localize.money(Staff.ShiftWage), minutes = Staff.ShiftMinutes })
+		if paidUntil then
+			slotsText ..= " · " .. T("staff.timeLeft", { minutes = math.max(0, math.ceil((paidUntil - workspace:GetServerTimeNow()) / 60)) })
+		end
+		local _, hire = shopRow("Hire", slotsText, " ", function() staffRemote:FireServer("hire") end)
+		purchase(hire, {
+			price = Staff.HireCost,
+			feature = "Staff",
+			buyKey = "staff.hire",
+			blocked = function()
+				if player:GetAttribute("StoreOpen") == true then return "equipment.storeOpen" end
+				if #staffRoster >= staffCapacity then return "staff.limit" end
+				return nil
+			end,
+			buy = function() staffRemote:FireServer("hire") end,
+		})
 		if open then
 			for _, employee in staffRoster do
 				if employee.paid then continue end
@@ -281,44 +339,76 @@ local function mountProgression(safe, book, settingsPanel)
 				break
 			end
 		end
+		if #staffRoster == 0 then
+			local empty = label(row("Empty", 52, Theme.Color.SurfaceAlt), T("staff.empty"), 14, Theme.Color.TextMuted)
+			empty.AutomaticSize = Enum.AutomaticSize.None
+			empty.Size = UDim2.new(1, -24, 1, 0)
+			empty.Position = UDim2.fromOffset(12, 0)
+			empty.TextWrapped = true
+		end
 		for _, employee in staffRoster do
 			local name = Staff.Names[(employee.id - 1) % #Staff.Names + 1] .. " #" .. employee.id
-			local card = row("Employee" .. employee.id, 202, Palette.MilkCream)
-			label(card, name, 18, Palette.BrownDeep).Position = UDim2.fromOffset(12, 8)
-			local wage = T("staff.wage", { wage = Localize.money(Staff.ShiftWage) })
-			label(card, wage, 12).Position = UDim2.fromOffset(12, 31)
+			local card = row("Employee" .. employee.id, 118, Theme.Color.SurfaceAlt)
+			stroke(card, 0.8)
+			local dot = Instance.new("Frame")
+			dot.Size = UDim2.fromOffset(10, 10)
+			dot.Position = UDim2.fromOffset(12, 15)
+			dot.BackgroundColor3 = employee.task and Theme.Color.Success or (employee.paid and Theme.Color.Primary or Theme.Color.Disabled)
+			dot.Parent = card
+			corner(dot, Theme.Radius.Pill)
+			label(card, name, 16, Theme.Color.TextStrong).Position = UDim2.fromOffset(28, 8)
+			local action = employee.task and T("staff.working", { role = T("staff." .. employee.task) })
+				or T("staff.reason." .. employee.reason)
+			local activity = label(card, action, 12, Theme.Color.TextMuted)
+			activity.Name = "Activity"
+			activity.AutomaticSize = Enum.AutomaticSize.None
+			activity.Position = UDim2.fromOffset(28, 30)
+			activity.Size = UDim2.new(1, -110, 0, 16)
+			activity.TextTruncate = Enum.TextTruncate.AtEnd
 			if not open then
 				local dismiss = button(card, "Dismiss", Palette.CreamShade)
 				dismiss.AnchorPoint = Vector2.new(1, 0)
-				dismiss.Position = UDim2.new(1, -9, 0, 6)
-				dismiss.Size = UDim2.fromOffset(68, 44)
+				dismiss.Position = UDim2.new(1, -8, 0, 6)
+				dismiss.Size = UDim2.fromOffset(64, 36)
 				dismiss.Text = T("staff.fire")
 				dismiss.TextSize = 13
+				Kit.setVariant(dismiss, "danger")
 				dismiss.Activated:Connect(function() staffRemote:FireServer("fire", employee.id) end)
 			end
-
-			local action = employee.task and T("staff.working", { role = T("staff." .. employee.task) })
-				or T("staff.reason." .. employee.reason)
-			local activity = label(card, action, 13, Palette.BrownDeep)
-			activity.Name = "Activity"
-			activity.AutomaticSize = Enum.AutomaticSize.None
-			activity.Position = UDim2.fromOffset(8, 53)
-			activity.Size = UDim2.new(1, -16, 0, 37)
-			activity.TextWrapped = true
-			activity.BackgroundTransparency = 0
-			activity.BackgroundColor3 = employee.task and Palette.SageGreen or Palette.CreamShade
-			corner(activity, UDim.new(0, 8))
-
+			local chips = Instance.new("Frame")
+			chips.Name = "Roles"
+			chips.BackgroundTransparency = 1
+			chips.Position = UDim2.fromOffset(8, 52)
+			chips.Size = UDim2.new(1, -16, 0, 58)
+			chips.Parent = card
+			local grid = Instance.new("UIGridLayout")
+			grid.CellSize = UDim2.new(1 / #Staff.Roles, -5, 1, 0)
+			grid.CellPadding = UDim2.fromOffset(5, 0)
+			grid.SortOrder = Enum.SortOrder.LayoutOrder
+			grid.Parent = chips
 			for index, role in Staff.Roles do
 				local enabled = employee.roles[role] == true
-				local chip = button(card, role, enabled and Palette.ButterYellow or Palette.CreamLight)
-				chip.Position = UDim2.new((index - 1) % 3 / 3, 8, 0, 98 + math.floor((index - 1) / 3) * 48)
-				chip.Size = UDim2.new(1 / 3, -12, 0, 44)
-				chip.TextSize = 12
-				chip.TextWrapped = true
-				local level = Staff.level(employee.xp[role])
-				chip.Text = (enabled and "✓ " or "") .. T("staff." .. role) .. "\nLv. " .. level
-				chip.Activated:Connect(function() staffRemote:FireServer("role", employee.id, role, not enabled) end)
+				local chip = button(chips, role, enabled and Palette.ButterYellow or Palette.CreamLight)
+				chip.LayoutOrder = index
+				chip.Text = ""
+				Kit.corner(chip, Theme.Radius.Medium)
+				local icon = label(chip, ROLE_ICONS[role] or "•", 20)
+				icon.AnchorPoint = Vector2.new(0.5, 0)
+				icon.Position = UDim2.new(0.5, 0, 0, 4)
+				icon.TextTransparency = enabled and 0 or 0.45
+				local caption = label(chip, T("staff." .. role), 11, enabled and Theme.Color.TextStrong or Theme.Color.TextMuted)
+				caption.AutomaticSize = Enum.AutomaticSize.None
+				caption.AnchorPoint = Vector2.new(0.5, 1)
+				caption.Position = UDim2.new(0.5, 0, 1, -3)
+				caption.Size = UDim2.new(1, -2, 0, 24)
+				caption.TextWrapped = true
+				caption.TextXAlignment = Enum.TextXAlignment.Center
+				caption.Text = T("staff." .. role) .. " " .. Staff.level(employee.xp[role])
+				chip:SetAttribute("RoleEnabled", enabled)
+				chip.Activated:Connect(function()
+					Kit.pop(chip, 1.08)
+					staffRemote:FireServer("role", employee.id, role, not enabled)
+				end)
 			end
 		end
 	end
@@ -331,18 +421,20 @@ local function mountProgression(safe, book, settingsPanel)
 		shopRemote:FireServer("select", destination)
 	end
 
-	local function venueCard(venueType, owned, active)
-		local r = row(venueType, 116, active and Palette.MilkCream or Palette.CreamShade)
-		local image = Instance.new("ViewportFrame")
+	-- 영업장 미리보기는 모델 복제가 무거우므로 한 번만 만들고 행이 바뀌어도 다시 쓴다.
+	local venueImages = {}
+	local function venueImage(venueType)
+		local image = venueImages[venueType]
+		if image then return image end
+		image = Instance.new("ViewportFrame")
 		image.Name = "VenueImage"
 		image.Position = UDim2.fromOffset(6, 6)
 		image.Size = UDim2.fromOffset(80, 104)
-		image.BackgroundColor3 = Palette.CreamLight
+		image.BackgroundColor3 = Theme.Color.Surface
 		image.Ambient = Color3.fromRGB(150, 142, 134)
 		image.LightColor = Color3.fromRGB(185, 178, 168)
 		image.LightDirection = Vector3.new(-1, -2, -1)
-		image.Parent = r
-		corner(image, UDim.new(0, 8))
+		corner(image, Theme.Radius.Small)
 		local model = previews[venueType]:Clone()
 		model.Parent = image
 		local center, size = model:GetBoundingBox()
@@ -351,8 +443,16 @@ local function mountProgression(safe, book, settingsPanel)
 		camera.CFrame = CFrame.lookAt(center.Position + Vector3.new(0.65, 0.45, 1).Unit * size.Magnitude * 1.45, center.Position)
 		camera.Parent = image
 		image.CurrentCamera = camera
+		venueImages[venueType] = image
+		return image
+	end
 
-		local info = label(r, owned and venueName(venueType) or T("shop.vacant"), 17, Palette.BrownDeep)
+	local function venueCard(venueType, owned, active)
+		local r = row(venueType, 116, active and Theme.Color.SurfaceAlt or Theme.Color.Sunken)
+		if active then stroke(r, 0.35, Theme.Color.PrimaryDeep, Theme.Stroke.Thick) end
+		venueImage(venueType).Parent = r
+
+		local info = label(r, owned and venueName(venueType) or T("shop.vacant"), 17, Theme.Color.TextStrong)
 		info.Position = UDim2.fromOffset(94, 9)
 		local detail = owned and T("shop.stage", { level = venueType == "Shop" and level or 1 }) or T("shop.unowned")
 		if owned and venueType == "Shop" then detail ..= " · " .. T("shop.seats", { seats = seats }) end
@@ -365,15 +465,20 @@ local function mountProgression(safe, book, settingsPanel)
 		local action = button(r, venueType .. "Action", active and Palette.CreamLight or Palette.ButterYellow)
 		action.AnchorPoint = Vector2.new(1, 1)
 		action.Position = UDim2.new(1, -6, 1, -6)
-		action.Size = UDim2.fromOffset(96, 44)
+		action.Size = UDim2.fromOffset(104, Theme.Touch.Min)
 		action.TextSize = 13
-		action.TextWrapped = true
-		action.Text = T(active and "shop.active" or owned and "shop.select" or "shop.cost", { price = Localize.money(Shop.Price) })
-		action.Interactable = not active
-		if not active then
-			action.Activated:Connect(function()
-				if owned then moveTo(venueType) else shopRemote:FireServer("purchase") end
-			end)
+		if active then
+			Kit.setEnabled(action, false, T("shop.active"))
+		elseif owned then
+			action.Text = T("shop.select")
+			action.Activated:Connect(function() moveTo(venueType) end)
+		else
+			purchase(action, {
+				price = Shop.Price,
+				feature = "Shop",
+				buyKey = "shop.cost",
+				buy = function() shopRemote:FireServer("purchase") end,
+			})
 		end
 	end
 
@@ -390,8 +495,8 @@ local function mountProgression(safe, book, settingsPanel)
 		shopRow("Furniture", T("shop.furniture"), T("shop.edit"), function() show("layout") end)
 		local upgrade = Shop.Levels[level + 1]
 		if upgrade then
-			shopRow("Expansion", T("shop.expand", { rows = upgrade.rows }), T("shop.cost", { price = Localize.money(upgrade.price) }),
-				function() shopRemote:FireServer("expand") end)
+			local _, b = shopRow("Expansion", T("shop.expand", { rows = upgrade.rows }), " ", function() end)
+			purchase(b, { price = upgrade.price, buyKey = "shop.cost", buy = function() shopRemote:FireServer("expand") end })
 		end
 	end
 
@@ -400,7 +505,7 @@ local function mountProgression(safe, book, settingsPanel)
 		if not plan then return end
 		local help = shopRow("LayoutHelp", T("shop.layoutHelp"), T("shop.back"), function() show("venue") end)
 		help.Size = UDim2.new(1, -6, 0, 72)
-		local grid = row("FloorPlan", 38 * plan.rows + 8, Palette.CreamShade)
+		local grid = row("FloorPlan", 38 * plan.rows + 8, Theme.Color.Sunken)
 		local arrows = { "↑", "←", "↓", "→" }
 		local entryX, entryZ = Shop.entry(level)
 		for z = 1, plan.rows do
@@ -409,10 +514,13 @@ local function mountProgression(safe, book, settingsPanel)
 				local item = furniture[itemId]
 				local reserved = Shop.reserved(level, x, z)
 				local cell = button(grid, "Cell" .. x .. "_" .. z, itemId and itemId == selected and Palette.ButterYellow
-					or item and Palette.SageGreen or reserved and Palette.Path or Palette.CreamLight)
-				cell.Position = UDim2.new((x - 1) / Shop.Columns, 4, 0, 5 + (z - 1) * 38)
-				cell.Size = UDim2.new(1 / Shop.Columns, -8, 0, 34)
+					or item and Palette.CreamLight or Palette.CreamLight)
+				if item and itemId ~= selected then cell.BackgroundColor3 = Theme.Color.Success end
+				if reserved then cell.BackgroundColor3 = Palette.Path end
+				cell.Position = UDim2.new((x - 1) / Shop.Columns, 3, 0, 5 + (z - 1) * 38)
+				cell.Size = UDim2.new(1 / Shop.Columns, -6, 0, 34)
 				cell.TextSize = 13
+				Kit.corner(cell, Theme.Radius.Small)
 				cell.Text = item and (item.x == x and item.z == z and Shop.Items[item.kind].mark .. arrows[item.rotation + 1] or "·")
 					or (x == entryX and z == entryZ and "⇧" or "")
 				cell.Interactable = not reserved
@@ -432,7 +540,7 @@ local function mountProgression(safe, book, settingsPanel)
 				function() shopRemote:FireServer("rotate", selected) end)
 			if item.x then
 				if Channels.Devices[item.kind] then
-						local active = item.active ~= false
+					local active = item.active ~= false
 					shopRow("ToggleDevice", T(active and "equipment.active" or "equipment.inactive"),
 						T(active and "equipment.deactivate" or "equipment.activate"),
 						function() shopRemote:FireServer("toggleDevice", selected) end)
@@ -452,11 +560,94 @@ local function mountProgression(safe, book, settingsPanel)
 		end
 		for _, id in Shop.Order do
 			local itemSpec = Shop.Items[id]
-			shopRow("Buy" .. id, T("shop." .. id), T("shop.cost", { price = Localize.money(itemSpec.price) }),
-				function() shopRemote:FireServer("buy", id) end)
+			local _, b = shopRow("Buy" .. id, T("shop." .. id), " ", function() end)
+			purchase(b, { price = itemSpec.price, buyKey = "shop.cost", buy = function() shopRemote:FireServer("buy", id) end })
 		end
 	end
 
+	local function renderEquipment()
+		local _, cosmetics = shopRow("Cosmetics", T("cosmetic.shopRow"), T("cosmetic.browse"), function()
+			show(nil)
+			openCosmetics()
+			Tips.show("cosmetics")
+		end)
+		Kit.setVariant(cosmetics, "ghost")
+		local reserveHint = label(row("ReserveHint", 30, Theme.Color.SurfaceAlt), T("equipment.reserveHint",
+			{ reserve = Localize.money(Economy.OperatingReserve) }), 12, Theme.Color.TextMuted)
+		reserveHint.Position = UDim2.fromOffset(12, 0)
+		reserveHint.Size = UDim2.new(1, -24, 1, 0)
+		reserveHint.AutomaticSize = Enum.AutomaticSize.None
+		for _, id in Equipment.Order do
+			local item = Equipment.Items[id]
+			local r = row(id, 84, Theme.Color.Sunken)
+			label(r, T("equipment." .. id), 17).Position = UDim2.fromOffset(12, 10)
+			local effect = label(r, T("equipment." .. id .. "Effect", { from = item.starter, to = item.capacity }), 13)
+			effect.Position = UDim2.fromOffset(12, 39)
+			effect.AutomaticSize = Enum.AutomaticSize.None
+			effect.Size = UDim2.new(1, -134, 0, 34)
+			effect.TextWrapped = true
+			effect.TextXAlignment = Enum.TextXAlignment.Left
+			local buy = button(r, "Buy" .. id, Palette.ButterYellow)
+			buy.AnchorPoint = Vector2.new(1, 0.5)
+			buy.Position = UDim2.new(1, -8, 0, 55)
+			buy.Size = UDim2.fromOffset(112, Theme.Touch.Min)
+			buy.TextSize = 13
+			purchase(buy, {
+				price = item.price,
+				feature = id,
+				owned = function() return player:GetAttribute("Equipment" .. id) == true end,
+				blocked = function() return player:GetAttribute("StoreOpen") == true and "equipment.storeOpen" or nil end,
+				buy = function() Net.get("BuyEquipment"):FireServer(id) end,
+			})
+		end
+		local shopSelected = player:GetAttribute("VenueType") == "Shop"
+		for _, id in Channels.DeviceOrder do
+			local owned
+			for index, item in furniture do
+				if item.kind == id then owned = index break end
+			end
+			local spec = Channels.Devices[id]
+			local r, b = shopRow(id, T("shop." .. id) .. " · " .. T("equipment." .. id .. "Effect"), " ", function() end)
+			r.Size = UDim2.new(1, -6, 0, 68)
+			purchase(b, {
+				price = spec.price,
+				feature = id,
+				owned = function() return owned ~= nil end,
+				ownedKey = "equipment.install",
+				ownedAction = shopSelected and function()
+					selected = owned
+					show("layout")
+				end or nil,
+				blocked = function()
+					if not shopSelected then return "equipment.shopOnly" end
+					if player:GetAttribute("StoreOpen") == true then return "equipment.storeOpen" end
+					return nil
+				end,
+				buy = function() Net.get("BuyEquipment"):FireServer(id) end,
+			})
+		end
+	end
+
+	local function renderReceipt()
+		for _, metric in { "Net", "Revenue", "Ingredients", "Refunds", "Wages", "Fees", "Tips", "Served", "Wasted" } do
+			local value = summary[string.lower(metric)] or 0
+			if (metric == "Refunds" or metric == "Wages" or metric == "Fees") and value == 0 then continue end
+			local isCount = metric == "Served" or metric == "Wasted"
+			local isNet = metric == "Net"
+			local r = row(metric, isNet and 52 or 36, isNet and Theme.Color.Primary or Theme.Color.Sunken)
+			local name = label(r, T("ui.shift" .. metric), isNet and 19 or 15)
+			name.AnchorPoint = Vector2.new(0, 0.5)
+			name.Position = UDim2.new(0, 12, 0.5, 0)
+			local formatted = Localize.money(value)
+			if not isCount then formatted = (value < 0 and "−₩" or "₩") .. Localize.money(math.abs(value)) end
+			local amount = label(r, formatted, isNet and 23 or 16, isNet and Theme.Color.TextStrong or Theme.Color.Text)
+			amount.AnchorPoint = Vector2.new(1, 0.5)
+			amount.Position = UDim2.new(1, -12, 0.5, 0)
+			if isNet then Kit.pop(r, 1.06) end
+		end
+	end
+
+	local lastView
 	render = function()
 		shop.Visible = player:GetAttribute("TruckId") ~= nil and player:GetAttribute("StoreOpen") ~= true
 			and not player:GetAttribute("CameraSettingsOpen") and not player:GetAttribute("RecipeBookOpen")
@@ -467,20 +658,24 @@ local function mountProgression(safe, book, settingsPanel)
 		end
 
 		if not view then return end
+		-- 같은 화면을 다시 그리면 스크롤 위치를 지킨다
+		local keepScroll = lastView == view and scroll.CanvasPosition or Vector2.zero
+		lastView = view
+		for _, image in venueImages do image.Parent = nil end
 		for _, r in rows do r:Destroy() end
 		table.clear(rows)
+		table.clear(affordables)
 
 		local inShop = view == "shop"
-		local cash = player:GetAttribute("Cash") or 0
 		local manage = view == "venue" or view == "layout"
 		local purchased = view == "venuePurchased"
 		local notice = view == "closeBeforeMove"
 		local prompt = purchased or notice
 		local devView = view == "dev"
-		bounds.MaxSize = Vector2.new(470, prompt and 260 or 502)
+		bounds.MaxSize = Vector2.new(470, prompt and 260 or 520)
 		title.Text = T(prompt and ("shop." .. view) or devView and "dev.title" or view == "staff" and "staff.title"
 			or manage and "shop.title" or inShop and "equipment.title" or "ui.shiftTitle")
-		balance.Text = T("equipment.balance", { cash = Localize.money(cash) })
+		balance.Text = T("equipment.balance", { cash = Localize.money(cash()) })
 		balance.Visible = not prompt and not devView
 		close.Text = T(purchased and "shop.later" or "ui.progressionClose")
 		choice.Visible = purchased
@@ -488,20 +683,23 @@ local function mountProgression(safe, book, settingsPanel)
 		nextButton.Text = T("equipment.title")
 		nextButton.Visible = view == "receipt"
 		status.Visible = inShop or manage or view == "staff"
-		status.Text = view == "staff" and (staffResult and T("staff." .. staffResult) or "") or manage and (shopResult and T("shop." .. shopResult) or "") or (result and T("equipment." .. result) or "")
-		status.TextColor3 = Palette.BrownDeep
+		local message = view == "staff" and staffResult and T("staff." .. staffResult, { level = Progression.featureLevel("Staff") })
+			or manage and shopResult and T("shop." .. shopResult, { level = Progression.featureLevel("Shop") })
+			or result and T("equipment." .. result, { level = "?" }) or ""
+		status.Text = message
+		status.TextColor3 = Theme.Color.TextStrong
 
 		if prompt then
-			local message = label(row("Message", 76, Palette.CreamShade), T("shop." .. view .. "Help"), 15)
-			message.AutomaticSize = Enum.AutomaticSize.None
-			message.Position = UDim2.fromOffset(12, 0)
-			message.Size = UDim2.new(1, -24, 1, 0)
-			message.TextWrapped = true
-			message.TextXAlignment = Enum.TextXAlignment.Left
+			local text = label(row("Message", 76, Theme.Color.Sunken), T("shop." .. view .. "Help"), 15)
+			text.AutomaticSize = Enum.AutomaticSize.None
+			text.Position = UDim2.fromOffset(12, 0)
+			text.Size = UDim2.new(1, -24, 1, 0)
+			text.TextWrapped = true
+			text.TextXAlignment = Enum.TextXAlignment.Left
 		elseif devView then
 			for _, args in StudioDevPanel.actions do
 				local action, amount = args[1], args[2]
-				local run = button(row(action, 44, Palette.CreamShade), "Dev" .. action, Palette.CreamShade)
+				local run = button(row(action, 44, Theme.Color.Sunken), "Dev" .. action, Palette.CreamShade)
 				run.Size = UDim2.fromScale(1, 1)
 				run.Text = T("dev." .. action .. (amount or ""))
 				run.Activated:Connect(function() Net.get("StudioDev"):FireServer(action, amount) end)
@@ -513,100 +711,54 @@ local function mountProgression(safe, book, settingsPanel)
 		elseif view == "layout" then
 			renderLayout()
 		elseif inShop then
-			local korean = locale() == "ko"
-			shopRow("Cosmetics", korean and "꾸미기 상점" or "Cosmetic shop", korean and "둘러보기" or "Browse", function()
-				show(nil)
-				openCosmetics()
-			end)
-			for _, id in Equipment.Order do
-				local item = Equipment.Items[id]
-				local owned = player:GetAttribute("Equipment" .. id)
-				local r = row(id, 84, Palette.CreamShade)
-				label(r, T("equipment." .. id), 17).Position = UDim2.fromOffset(11, 10)
-				local effect = label(r, T("equipment." .. id .. "Effect", { from = item.starter, to = item.capacity }), 13)
-				effect.Position = UDim2.fromOffset(11, 39)
-				effect.AutomaticSize = Enum.AutomaticSize.None
-				effect.Size = UDim2.new(1, -134, 0, 34)
-				effect.TextWrapped = true
-				effect.TextXAlignment = Enum.TextXAlignment.Left
-				local canBuy = not owned and cash >= item.price and player:GetAttribute("StoreOpen") ~= true
-				local buy = button(r, "Buy" .. id, canBuy and Palette.ButterYellow or Palette.CreamLight)
-				buy.AnchorPoint = Vector2.new(1, 0.5)
-				buy.Position = UDim2.new(1, -8, 0, 55)
-				buy.Size = UDim2.fromOffset(106, 44)
-				buy.TextSize = 13
-				buy.Text = T(owned and "equipment.owned" or canBuy and "equipment.buy" or "equipment.needCash", {
-					price = Localize.money(item.price),
-				})
-				buy.Interactable = canBuy
-				if canBuy then
-					buy.Activated:Connect(function() Net.get("BuyEquipment"):FireServer(id) end)
-				end
-			end
-			local shopSelected = player:GetAttribute("VenueType") == "Shop"
-			local closed = player:GetAttribute("StoreOpen") ~= true
-			for _, id in Channels.DeviceOrder do
-				local owned
-				for index, item in furniture do
-					if item.kind == id then owned = index break end
-				end
-				local spec = Channels.Devices[id]
-				local key = not shopSelected and "equipment.shopOnly" or not closed and "equipment.storeOpen"
-					or owned and "equipment.install" or cash >= spec.price and "equipment.buy" or "equipment.needCash"
-				local action
-				if shopSelected and closed then
-					if owned then
-						action = function()
-							selected = owned
-							show("layout")
-						end
-					elseif cash >= spec.price then
-						action = function() Net.get("BuyEquipment"):FireServer(id) end
-					end
-				end
-				shopRow(id, T("shop." .. id) .. " · " .. T("equipment." .. id .. "Effect"),
-					T(key, { price = Localize.money(spec.price) }), action).Size = UDim2.new(1, -6, 0, 68)
-			end
+			renderEquipment()
 		else
-			for _, metric in { "Net", "Revenue", "Ingredients", "Refunds", "Wages", "Fees", "Tips", "Served", "Wasted" } do
-				local value = summary[string.lower(metric)] or 0
-				if (metric == "Refunds" or metric == "Wages" or metric == "Fees") and value == 0 then continue end
-				local isCount = metric == "Served" or metric == "Wasted"
-				local isNet = metric == "Net"
-				local r = row(metric, isNet and 50 or 35, isNet and Palette.ButterYellow or Palette.CreamShade)
-				local name = label(r, T("ui.shift" .. metric), isNet and 19 or 15)
-				name.AnchorPoint = Vector2.new(0, 0.5)
-				name.Position = UDim2.new(0, 11, 0.5, 0)
-				local formatted = Localize.money(value)
-				if not isCount then formatted = (value < 0 and "−₩" or "₩") .. Localize.money(math.abs(value)) end
-				local amount = label(r, formatted, isNet and 23 or 16, isNet and Palette.BrownDeep or Palette.ToastBrown)
-				amount.AnchorPoint = Vector2.new(1, 0.5)
-				amount.Position = UDim2.new(1, -11, 0.5, 0)
-			end
+			renderReceipt()
 		end
+		task.defer(function()
+			local maxY = math.max(0, scroll.AbsoluteCanvasSize.Y - scroll.AbsoluteWindowSize.Y)
+			scroll.CanvasPosition = Vector2.new(0, math.min(keepScroll.Y, maxY))
+		end)
 	end
 
+	-- 보유금·레벨 변화: 잔액 문구와 구매 버튼 상태만 바꾼다 (행 재생성·스크롤 초기화 없음)
+	local function refreshAffordability()
+		if not view then return end
+		balance.Text = T("equipment.balance", { cash = Localize.money(cash()) })
+		for _, update in affordables do update() end
+	end
+
+	local TIPS = { shop = "equipment", venue = "venue", staff = "staff", layout = "layout" }
 	show = function(nextView)
 		if nextView then closeCosmetics() end
 		if view == "staff" and nextView ~= "staff" then staffRemote:FireServer("hide") end
+		local wasOpen = view ~= nil
+		if nextView ~= view then lastView = nil end
 		view, result, shopResult, staffResult = nextView, nil, nil, nil
 		if nextView == "staff" then
 			staffRoster = nil
 			staffRemote:FireServer("view")
 		end
-		shade.Visible = view ~= nil
-		player:SetAttribute("ProgressionOpen", shade.Visible)
+		player:SetAttribute("ProgressionOpen", view ~= nil)
 		if view then
 			book.Visible = false
 			settingsPanel.Visible = false
 			player:SetAttribute("RecipeBookOpen", false)
 			player:SetAttribute("CameraSettingsOpen", false)
-			scroll.CanvasPosition = Vector2.zero
+			if not wasOpen then Kit.open(shade, panel) end
+			if TIPS[view] then Tips.show(TIPS[view]) end
+		elseif wasOpen then
+			Kit.close(shade, panel)
 		end
 		render()
 	end
+	refs.showProgression = function(nextView)
+		show(nextView)
+		if nextView == "shop" or nextView == "venue" then shopRemote:FireServer("view") end
+	end
 
 	close.Activated:Connect(function() show(nil) end)
+	closeX.Activated:Connect(function() show(nil) end)
 	choice.Activated:Connect(function()
 		show("venue")
 		moveTo("Shop")
@@ -628,12 +780,14 @@ local function mountProgression(safe, book, settingsPanel)
 		level, furniture, seats, shopResult = nextLevel, nextFurniture, nextSeats, message
 		if action == "purchase" and message == "saved" then
 			show("venuePurchased")
+			Tips.show("shop")
 		elseif action == "select" and message == "closeFirst" then
 			show("closeBeforeMove")
 		elseif action == "select" and message == "selected" then
 			if view == "venue" then show(nil) end
 		else
 			render()
+			if message == "noCash" or message == "locked" or message == "limit" then Kit.shake(panel) end
 		end
 		if boughtFurniture and view == "layout" then scroll.CanvasPosition = Vector2.zero end
 	end)
@@ -642,6 +796,7 @@ local function mountProgression(safe, book, settingsPanel)
 		staffRoster, staffCapacity = nextRoster, capacity
 		if message then staffResult = message end
 		render()
+		if message == "noCash" or message == "locked" or message == "limit" then Kit.shake(panel) end
 	end)
 	Net.get("ShiftSummary").OnClientEvent:Connect(function(receipt)
 		summary = receipt
@@ -650,9 +805,13 @@ local function mountProgression(safe, book, settingsPanel)
 	Net.get("BuyEquipment").OnClientEvent:Connect(function(message)
 		result = message
 		render()
+		if message == "purchased" then Kit.pop(panel, 1.03) else Kit.shake(panel) end
 	end)
-	for _, attr in { "TruckId", "VenueType", "InKitchen", "StoreOpen", "Cash", "Language", "CameraSettingsOpen", "RecipeBookOpen" } do
+	for _, attr in { "TruckId", "VenueType", "InKitchen", "StoreOpen", "Language", "CameraSettingsOpen", "RecipeBookOpen" } do
 		player:GetAttributeChangedSignal(attr):Connect(render)
+	end
+	for _, attr in { "Cash", "Level" } do
+		player:GetAttributeChangedSignal(attr):Connect(refreshAffordability)
 	end
 	for _, id in Equipment.Order do
 		player:GetAttributeChangedSignal("Equipment" .. id):Connect(render)
@@ -825,7 +984,7 @@ local function mountTopHUD(safe, cash, status, mobile)
 			refs.panLeft.Position = UDim2.fromOffset(0, arrowY)
 			refs.panRight.Position = UDim2.new(1, -rightInset, 0, arrowY)
 		end
-		settingsScale.Scale = math.min(1, height / 290)
+		settingsScale.Scale = math.min(1, height / 384)
 	end
 	for _, entry in meters do
 		entry[2]:GetPropertyChangedSignal("Text"):Connect(resize)
@@ -870,6 +1029,7 @@ local function mountOrders(gui, guide, cash, status)
 	layer.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
 	layer.DisplayOrder = -1
 	layer.Parent = gui.Parent
+	Kit.enhance(layer)
 
 	local area = Instance.new("Frame")
 	area.Size = UDim2.fromScale(1, 1)
@@ -1024,6 +1184,7 @@ function HUD.init()
 	safe.Position = UDim2.fromOffset(margin, margin)
 	safe.Parent = gui
 	refs.bankPanel = BankPanel.mount(safe)
+	Tips.mount(gui, mobile)
 	local unlockBanner = Instance.new("Frame")
 	unlockBanner.Name = "UnlockBanner"
 	unlockBanner.AnchorPoint = Vector2.new(0.5, 0)
@@ -1156,8 +1317,8 @@ function HUD.init()
 
 	local settingsPanel = Instance.new("Frame")
 	settingsPanel.Name = "CameraSettings"
-	settingsPanel.Size = UDim2.fromOffset(230, 290)
-	settingsPanel.BackgroundColor3 = Palette.MilkCream
+	settingsPanel.Size = UDim2.fromOffset(240, 384)
+	settingsPanel.BackgroundColor3 = Theme.Color.SurfaceAlt
 	settingsPanel.Visible = false
 	settingsPanel.Parent = safe
 	corner(settingsPanel, UDim.new(0, 16))
@@ -1167,28 +1328,29 @@ function HUD.init()
 		local button = Instance.new("TextButton")
 		button.Name = name
 		button.Position = UDim2.fromOffset(10, y)
-		button.Size = UDim2.new(1, -20, 0, 38)
-		button.BackgroundColor3 = Palette.CreamLight
-		button.Font = FONT
+		button.Size = UDim2.new(1, -20, 0, 40)
 		button.TextSize = 15
-		button.TextColor3 = Palette.ToastBrown
 		button.Parent = settingsPanel
-		corner(button, UDim.new(0, 10))
+		Kit.style(button, "ghost")
 		return button
 	end
-	local sensitivityButton = settingRow("Sensitivity", 8)
-	local invertXButton = settingRow("InvertX", 55)
-	local invertYButton = settingRow("InvertY", 102)
-	local restartButton = settingRow("RestartTutorial", 149)
-	local languageButton = settingRow("Language", 196)
+	local settingsTitle = label(settingsPanel, T("ui.settingsTitle"), Theme.Text.Title, Theme.Color.TextStrong)
+	settingsTitle.Position = UDim2.fromOffset(14, 10)
+	local sensitivityButton = settingRow("Sensitivity", 44)
+	local zoomButton = settingRow("Zoom", 90)
+	local invertXButton = settingRow("InvertX", 136)
+	local invertYButton = settingRow("InvertY", 182)
+	local restartButton = settingRow("RestartTutorial", 228)
+	local languageButton = settingRow("Language", 274)
 	restartButton.Text = T("ui.restartTutorial")
 	restartButton.Activated:Connect(function()
 		CoachPanel.restartTutorial()
 		settingsPanel.Visible = false
 		player:SetAttribute("CameraSettingsOpen", false)
 	end)
-	local closeSettings = settingRow("Close", 243)
+	local closeSettings = settingRow("Close", 326)
 	closeSettings.Size = UDim2.new(1, -20, 0, 44)
+	Kit.setVariant(closeSettings, "primary")
 	closeSettings.Text = T("ui.progressionClose")
 	closeSettings.Activated:Connect(function()
 		settingsPanel.Visible = false
@@ -1197,8 +1359,19 @@ function HUD.init()
 	player:GetAttributeChangedSignal("Language"):Connect(function()
 		closeSettings.Text = T("ui.progressionClose")
 	end)
-	local levels = { 0.5, 0.75, 1, 1.25, 1.5, 2 }
+	local levels = Settings.Sensitivities
+	-- 설정은 바로 적용하고(로컬 속성) 서버에 저장한다. 재접속하면 서버가 같은 값을 다시 보내 준다.
+	local function saveSettings()
+		Net.get("Settings"):FireServer({
+			sensitivity = player:GetAttribute("CameraSensitivity") or 1,
+			invertX = player:GetAttribute("CameraInvertX") == true,
+			invertY = player:GetAttribute("CameraInvertY") == true,
+			zoom = player:GetAttribute("CameraZoom") or 2,
+		})
+	end
 	local function refreshSettings()
+		settingsTitle.Text = T("ui.settingsTitle")
+		zoomButton.Text = T("ui.cameraZoom", { value = T("ui.zoom" .. tostring(player:GetAttribute("CameraZoom") or 2)) })
 		languageButton.Text = T("ui.language") .. "  " .. (locale() == "ko" and "한국어" or "English")
 		sensitivityButton.Text = T("ui.cameraSensitivity", { value = tostring(player:GetAttribute("CameraSensitivity") or 1) })
 		invertXButton.Text = T("ui.cameraInvertX") .. "  " .. T(player:GetAttribute("CameraInvertX") and "ui.on" or "ui.off")
@@ -1227,14 +1400,26 @@ function HUD.init()
 			if value == current then player:SetAttribute("CameraSensitivity", levels[i % #levels + 1]) break end
 		end
 		refreshSettings()
+		saveSettings()
 	end)
+	zoomButton.Activated:Connect(function()
+		player:SetAttribute("CameraZoom", (player:GetAttribute("CameraZoom") or 2) % Settings.ZoomLevels + 1)
+		refreshSettings()
+		saveSettings()
+	end)
+	refs.saveSettings = saveSettings
+	for _, attr in { "CameraSensitivity", "CameraInvertX", "CameraInvertY", "CameraZoom" } do
+		player:GetAttributeChangedSignal(attr):Connect(refreshSettings)
+	end
 	invertXButton.Activated:Connect(function()
 		player:SetAttribute("CameraInvertX", not player:GetAttribute("CameraInvertX"))
 		refreshSettings()
+		saveSettings()
 	end)
 	invertYButton.Activated:Connect(function()
 		player:SetAttribute("CameraInvertY", not player:GetAttribute("CameraInvertY"))
 		refreshSettings()
+		saveSettings()
 	end)
 	settingsButton.Activated:Connect(function()
 		settingsPanel.Visible = not settingsPanel.Visible
@@ -1457,7 +1642,7 @@ function HUD.init()
 			refs.recipeUnlock.Text = T("ui.recipeUnlocked")
 			refs.recipeUnlock.TextColor3 = Palette.SageGreen
 		else
-			refs.recipeUnlock.Text = T("ui.recipeLocked") .. "  ·  " .. T("ui.recipeUnlockAt", { count = recipe.unlockServed or 0 })
+			refs.recipeUnlock.Text = T("ui.recipeLocked") .. "  ·  " .. T("ui.recipeUnlockAt", { level = recipe.unlockLevel or 1 })
 			refs.recipeUnlock.TextColor3 = Palette.TomatoRed
 		end
 		local counts = {}
@@ -1656,6 +1841,8 @@ function HUD.init()
 	HUD.refreshKitchen()
 	HUD.refreshStatus()
 
+	-- 모든 버튼에 누름 애니메이션·클릭음 (새로 만들어지는 버튼 포함)
+	Kit.enhance(gui)
 	Net.get("Orders").OnClientEvent:Connect(HUD.setOrders)
 	Net.get("Notify").OnClientEvent:Connect(function(key, args, tone)
 		HUD.notify(T(key, args), tone)

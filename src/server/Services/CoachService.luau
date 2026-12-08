@@ -31,13 +31,15 @@ function CoachService:Start()
 		lastSignature[player] = nil
 		lastSent[player] = nil
 	end)
-	Net.get("Tutorial").OnServerEvent:Connect(function(player, action)
+	Net.get("Tutorial").OnServerEvent:Connect(function(player, action, id)
 		local refs = self.S.PlotService:getTruck(player)
 		if not refs then return end
 		if action == "skip" then
 			self:completeTutorial(player, refs.isShop == true, true)
 		elseif action == "restart" then
 			self:restartTutorial(player, refs.isShop == true)
+		elseif action == "seen" then
+			self:markSeen(player, id)
 		elseif action == "help" and type(player:GetAttribute("CoachEnabled")) == "boolean" then
 			player:SetAttribute("CoachEnabled", not player:GetAttribute("CoachEnabled"))
 			lastSignature[player] = nil
@@ -63,6 +65,24 @@ function CoachService:Start()
 end
 
 ----------------------------------------------------------------------------- 튜토리얼 상태
+
+-- 상황별 첫 이용 안내(tip)와 설비 소개(intro)를 본 기록. 정해진 id만 저장한다.
+CoachService.SeenIds = {
+	bank = true, staff = true, equipment = true, venue = true, shop = true, kiosk = true,
+	delivery = true, cosmetics = true, layout = true,
+	["intro.Window"] = true, ["intro.Customer"] = true, ["intro.BreadBin"] = true, ["intro.ButterDish"] = true,
+	["intro.GriddleSlot"] = true, ["intro.MoldRack"] = true, ["intro.PitcherHome"] = true, ["intro.HamTray"] = true,
+	["intro.BaconTray"] = true, ["intro.CheeseTray"] = true, ["intro.Board"] = true, ["intro.SauceBottle"] = true,
+	["intro.HoldingSlot"] = true, ["intro.WrapStation"] = true, ["intro.Trash"] = true, ["intro.ShopPickup"] = true,
+}
+
+function CoachService:markSeen(player: Player, id)
+	if type(id) ~= "string" or not CoachService.SeenIds[id] then return end
+	local data = self.S.PlayerDataService:get(player)
+	if not data or data.tutorial.seen[id] then return end
+	data.tutorial.seen[id] = true
+	self.S.PlayerDataService:markDirty(player)
+end
 
 -- Keep legacy truck saves intact and track the shop walkthrough independently.
 function CoachService:selectVenue(player: Player, isShop: boolean)
@@ -94,6 +114,10 @@ function CoachService:restartTutorial(player: Player, isShop: boolean)
 	local data = self.S.PlayerDataService:get(player)
 	if not data then return end
 	data.tutorial[isShop and "shopDone" or "done"] = false
+	-- 다시 하기: 설비 소개를 처음부터 다시 보여 준다
+	for id in data.tutorial.seen do
+		if string.sub(id, 1, 6) == "intro." then data.tutorial.seen[id] = nil end
+	end
 	self.S.PlayerDataService:markDirty(player)
 	player:SetAttribute(isShop and "ShopTutorialDone" or "TutorialDone", false)
 	self:selectVenue(player, isShop)
