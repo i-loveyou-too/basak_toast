@@ -31,16 +31,40 @@ SELECTION = {
         "bread_toasted", "egg_patty", "ham", "bacon", "cheese", "butter", "sauce_red",
     )},
     "ing_sauce_red_zigzag": ("ingredients/sauce_red_zigzag.png", 96, 28),
-    # 완성 음식 (주문 카드, 손님 말풍선)
-    "food_egg": ("food/egg.png", 112, 112),
-    "food_ham_egg": ("food/ham_egg.png", 112, 112),
+    # 재료 이름 레터링 (펼친 주문 카드 쌓는 순서 줄)
+    **{f"ingl_{name}": (f"ingredient_labels/{name}.png", 120, 30) for name in (
+        "bread_raw", "bread_toasted", "cheese", "egg_patty", "ham", "sauce_red",
+    )},
+    # 완성 음식 3종 (주문 카드, 손님 말풍선) + 정확한 층 분해도
+    **{f"food_{name}": (f"food/{name}.png", 112, 112) for name in ("egg", "ham_egg", "ham_cheese")},
+    **{f"food_exploded_{name}": (f"food/exploded_{name}.png", 120, 210) for name in ("egg", "ham_egg", "ham_cheese")},
     "panel_speech_bubble": ("panels/speech_bubble.png", 120, 72),
-    # 한글 레터링 (튜토리얼 제목·축하)
+    # 주문 종류 (포장·매장 식사·배달) 와 주문 상태
+    **{f"type_{name}": (f"order_types/{name}.png", 52, 60) for name in ("takeout", "dine_in", "delivery")},
+    **{f"status_{name}": (f"status/{name}.png", 96, 34) for name in ("order", "cooking", "done")},
+    # 한글 레터링 (튜토리얼 안내바·환영·축하)
     **{f"tut_{name}": (f"tutorial/{name}.png", 640, 52) for name in (
         "welcome", "start_truck", "startup_loan", "startup_success", "kitchen_tour", "practice", "grill",
         "hold_cooked", "stack", "bread_on_board", "wrap", "first_customer", "expand_recipe", "free_play",
     )},
-    "fx_first_sale": ("effects/first_sale.png", 520, 72),
+    # 효과 레터링 (축하 팝업, 정산, 보유금)
+    **{f"fx_{name}": (f"effects/{name}.png", 520, 64) for name in (
+        "first_sale", "level_up", "loan_paid", "menu_unlock", "burned", "golden", "perfect",
+        "shift_summary", "next_goal", "sales", "profit", "cash", "xp", "rating",
+    )},
+    # 고정 한글 버튼·제목 레터링
+    **{f"lbl_{name}": (f"labels/{name}.png", 360, 44) for name in (
+        "apply", "back", "basak_egg", "basak_ham_cheese", "basak_ham_egg", "buy", "close_shop",
+        "cosmetics_shop", "decorate", "delivery", "dine_in", "enter_kitchen", "equipment_shop", "help",
+        "open_shop", "open_status", "open_window", "orders", "ready_status", "recipe", "save", "settings",
+        "staff", "takeout", "venue",
+    )},
+    "lbl_brand": ("labels/brand.png", 160, 120),
+    # 관리 화면 레터링
+    **{f"mg_{name}": (f"management/{name}.png", 420, 44) for name in (
+        "assembly_order", "assign", "bank", "buy_store", "delivery_order", "expand_store", "first_order",
+        "hire", "repay", "skill", "stack_order", "toast_dash", "visit_friend", "waiting",
+    )},
 }
 
 

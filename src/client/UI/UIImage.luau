@@ -89,7 +89,7 @@ end
 UIImage.Food = {
 	BasakEgg = "food_egg",
 	BasakHamEgg = "food_ham_egg",
-	BasakHamCheese = "food_ham_egg",
+	BasakHamCheese = "food_ham_cheese",
 }
 
 -- 재료 종류 → 재료 아이콘
