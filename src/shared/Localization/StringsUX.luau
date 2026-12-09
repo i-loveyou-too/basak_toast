@@ -178,6 +178,9 @@ return {
 		["ui.back"] = "뒤로",
 		-- 시안 리뉴얼 (2026-12-09): 짧고 친근한 한 줄 안내 · 주문 카드 · 창업 흐름 · 주방 살펴보기
 		["practice.doneTitle"] = "연습 완료!",
+		["coach.clearTray"] = "보관대의 {item}을(를) 다시 집어요!",
+		["coach.parkOnGriddle"] = "{item}은(는) 빈 철판에 잠시 둬요!",
+		["notify.mainBoardOnly"] = "튜토리얼에서는 가운데 도마에만 쌓아요!",
 		["practice.doneBody"] = "이제 진짜 영업이에요! 영업창을 열고 첫 손님의 주문을 받아 봐요.",
 		["practice.doneButton"] = "영업 시작하기",
 		["tutorial.expandTitle"] = "주문서를 펼쳐 봐요!",
@@ -419,6 +422,9 @@ return {
 		["ui.back"] = "Back",
 		-- Mockup renewal (2026-12-09)
 		["practice.doneTitle"] = "Practice complete!",
+		["coach.clearTray"] = "Pick the {item} back up from the holding tray!",
+		["coach.parkOnGriddle"] = "Rest the {item} on an empty griddle spot!",
+		["notify.mainBoardOnly"] = "In the tutorial, stack only on the main board!",
 		["practice.doneBody"] = "Time for real business! Open the window and take your first customer's order.",
 		["practice.doneButton"] = "Open for business",
 		["tutorial.expandTitle"] = "Open the order ticket!",

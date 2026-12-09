@@ -2122,7 +2122,6 @@ local CHEVRON_W = 28
 local VIEW_FOV = 30
 local VIEW_FILL = 0.94 -- 모델이 미리보기 칸을 채우는 비율
 local VIEW_DIR = Vector3.new(0.42, 0.62, 1).Unit -- 앞쪽 위에서 비스듬히 내려다보는 시점
-local LAYER_GAP = 0.42 -- 분해도 재료 사이 간격 (층 구분이 확실히 보이도록)
 local LAYER_YAW = math.rad(28)
 local URGENT_SECONDS = 30
 local ROW_H, ROW_GAP = 24, 3
@@ -2253,8 +2252,36 @@ local function buildDetail(slot)
 	line.Size = UDim2.new(1, -20, 0, 2)
 	line.Parent = detail
 
+	-- 분해도: 첨부한 재료 그림을 레시피 순서대로 아래(1층)부터 위로 쌓아 보여 준다. 완료된 층에는 ✓.
 	local viewW = 120
-	toastPreview(detail, "ExplodedView", layers, UDim2.fromOffset(8, 8), Vector2.new(viewW, height - 16), LAYER_GAP)
+	local art = Instance.new("Frame")
+	art.Name = "LayerArt"
+	art.Position = UDim2.fromOffset(8, 8)
+	art.Size = UDim2.fromOffset(viewW, height - 16)
+	art.BackgroundColor3 = VIEW_BG
+	art.Parent = detail
+	corner(art, UDim.new(0, 12))
+	local cellH = math.floor((height - 16 - 8) / #layers)
+	for i, layer in layers do
+		local kind = layerKind(layer)
+		local cell = Instance.new("Frame")
+		cell.Name = "Layer" .. i
+		cell.BackgroundColor3 = Palette.ButterYellow
+		cell.BackgroundTransparency = 1
+		cell.Position = UDim2.fromOffset(4, 4 + (#layers - i) * cellH)
+		cell.Size = UDim2.fromOffset(viewW - 8, cellH)
+		cell.Parent = art
+		corner(cell, UDim.new(0, 8))
+		local id = kind == "Sauce" and "ing_sauce_red_zigzag" or UIImage.Ingredient[kind]
+		local image = UIImage.new(cell, id or "", { name = "Image", anchor = Vector2.new(0.5, 0.5),
+			position = UDim2.new(0.5, -6, 0.5, 0), size = UDim2.new(1, -28, 1, -2) })
+		if not image then
+			cardText(cell, "Name", 12, 4, 0, viewW - 36, cellH, Enum.TextXAlignment.Center, Palette.BrownDeep).Text = T("item." .. kind)
+		end
+		local check = cardText(cell, "Check", 14, viewW - 30, 0, 20, cellH, Enum.TextXAlignment.Center, Theme.Color.SuccessText)
+		check.Text = "✓"
+		check.Visible = false
+	end
 
 	local listX = 8 + viewW + 8
 	local listW = ROW_W - listX - 10
@@ -2300,7 +2327,7 @@ local function setExpanded(id)
 		if slot:IsA("Frame") and slot:FindFirstChild("Card") then
 			local open = id ~= nil and slot:GetAttribute("OrderId") == id
 			local detail = slot.Card.Detail
-			if open and not detail:FindFirstChild("ExplodedView") then buildDetail(slot) end
+			if open and not detail:FindFirstChild("LayerArt") then buildDetail(slot) end
 			if not open then
 				-- 접은 카드의 3D 미리보기는 지워 메모리와 렌더링 비용을 아낀다
 				for _, child in detail:GetChildren() do
@@ -2577,22 +2604,17 @@ function applyAssembly()
 					end
 				end
 			end
-			local view = card.Detail:FindFirstChild("ExplodedView")
-			local world = view and view:FindFirstChildOfClass("WorldModel")
-			local stackModel = world and world:FindFirstChildOfClass("Model")
-			if stackModel then
-				for _, food in stackModel:GetChildren() do
-					local index = food:GetAttribute("LayerIndex")
-					local ghost = matches and done > 0 and index and index > done
-					for _, part in food:GetDescendants() do
-						if part:IsA("BasePart") then
-							local base = part:GetAttribute("BaseTransparency")
-							if base == nil then
-								base = part.Transparency
-								part:SetAttribute("BaseTransparency", base)
-							end
-							part.Transparency = ghost and math.max(base, 0.65) or base
-						end
+			-- 재료 그림 분해도: 쌓은 층 ✓, 다음 층 노란 강조, 아직 안 쌓은 층은 흐리게
+			local art = card.Detail:FindFirstChild("LayerArt")
+			if art then
+				for i = 1, total do
+					local cell = art:FindFirstChild("Layer" .. i)
+					if cell then
+						local isDone, isNext = matches and i <= done, matches and i == done + 1
+						cell.BackgroundTransparency = isNext and 0.35 or 1
+						cell.Check.Visible = isDone
+						local image = cell:FindFirstChild("Image")
+						if image then image.ImageTransparency = (matches and done > 0 and i > done) and 0.45 or 0 end
 					end
 				end
 			end

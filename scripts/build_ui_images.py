@@ -30,6 +30,7 @@ SELECTION = {
     **{f"ing_{name}": (f"ingredients/{name}.png", 44, 44) for name in (
         "bread_toasted", "egg_patty", "ham", "bacon", "cheese", "butter", "sauce_red",
     )},
+    "ing_sauce_red_zigzag": ("ingredients/sauce_red_zigzag.png", 96, 28),
     # 완성 음식 (주문 카드, 손님 말풍선)
     "food_egg": ("food/egg.png", 112, 112),
     "food_ham_egg": ("food/ham_egg.png", 112, 112),

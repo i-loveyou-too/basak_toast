@@ -260,6 +260,15 @@ local function render()
 	refs.panel.Visible = show
 	if show then
 		refs.text.Text = T(current.key, localizeArgs(current.args))
+		local art = tutorialDone() == false and venue ~= "Shop" and artFor(current.key, current.args) or nil
+		local shown = art ~= nil and UIImage.apply(refs.textArt, art)
+		if shown then
+			local size = UIImage.size(art)
+			local height = refs.panel.AbsoluteSize.Y > 0 and refs.panel.AbsoluteSize.Y - 6 or 28
+			refs.textArt.Size = UDim2.fromOffset(math.floor(size.X * height / size.Y), height)
+		end
+		refs.textArt.Visible = shown
+		refs.text.Visible = not shown
 		-- 시안: 확성기 아이콘 + 짧은 한 줄. 단계 배지·설비 소개 줄은 안내가 겹쳐 보여 쓰지 않는다.
 		refs.intro.Visible = false
 		refs.badge.Text = "📣"
@@ -284,64 +293,19 @@ local function maybeStartTour()
 	focusTour()
 end
 
-local function celebrateStep()
-	local done = refs.stepDone
-	done.Text = "✓ " .. T("tutorial.stepDone")
-	done.Visible = true
-	done.TextTransparency = 0
-	done.BackgroundTransparency = 0
-	Kit.pop(done, 1.25)
-	local token = (done:GetAttribute("Token") or 0) + 1
-	done:SetAttribute("Token", token)
-	task.delay(1.1, function()
-		if done:GetAttribute("Token") ~= token then return end
-		TweenService:Create(done, TweenInfo.new(0.25), { TextTransparency = 1, BackgroundTransparency = 1 }):Play()
-		task.wait(0.26)
-		if done:GetAttribute("Token") == token then done.Visible = false end
-	end)
-end
-
--- 단계 레터링: 튜토리얼에서 새 단계가 시작될 때 한 번씩 화면 위쪽에 잠깐 띄운다.
-local bannerShown = {}
-local function bannerFor(key, args)
+-- 안내바 안의 한글 레터링(첨부 PNG). 이 단계에 맞는 그림이 있으면 글자 대신 그림만, 없으면 글자만 보여 준다.
+local function artFor(key, args)
+	if string.sub(locale(), 1, 2) ~= "ko" then return nil end -- 레터링은 한글 그림이라 다른 언어는 글자로
 	if key == "coach.takeOrder" then return "tut_first_customer" end
-	if key == "coach.takeButter" or key == "coach.applyButter" or key == "coach.placeOnGriddle" or key == "coach.flip" then return "tut_grill" end
+	if key == "coach.placeOnGriddle" or key == "coach.flip" then return "tut_grill" end
 	if key == "coach.parkExtraOnTray" or key == "coach.pickUpPark" or key == "coach.parkOnTray" then return "tut_hold_cooked" end
-	if key == "coach.stack" then return (args and args.item == "Bread" and not bannerShown.tut_bread_on_board) and "tut_bread_on_board" or "tut_stack" end
+	if key == "coach.stack" then return args and args.item == "Bread" and "tut_bread_on_board" or "tut_stack" end
 	if key == "coach.wrap" then return "tut_wrap" end
 	return nil
 end
 
-local function showBanner(id)
-	if not id or bannerShown[id] or not refs.banner then return end
-	bannerShown[id] = true
-	local banner = refs.banner
-	if not UIImage.apply(banner, id) then return end
-	local size = UIImage.size(id)
-	local height = refs.mobile and 38 or 52
-	banner.Size = UDim2.fromOffset(math.floor(size.X * height / size.Y), height)
-	banner.ImageTransparency = 0
-	Kit.pop(banner, 1.25)
-	local token = (banner:GetAttribute("Token") or 0) + 1
-	banner:SetAttribute("Token", token)
-	task.delay(2.2, function()
-		if banner:GetAttribute("Token") ~= token then return end
-		TweenService:Create(banner, TweenInfo.new(0.35), { ImageTransparency = 1 }):Play()
-		task.wait(0.36)
-		if banner:GetAttribute("Token") == token then banner.Visible = false end
-	end)
-end
-
-local function practiceIntro()
-	if player:GetAttribute("PracticeMode") == true and tourPage == 0 and player:GetAttribute("InKitchen") == true
-		and not (refs.welcome and refs.welcome.Visible) then
-		showBanner("tut_practice")
-	end
-end
-
 local function onCoach(key, args, targets, flags)
 	local previousKey = current.key
-	local wasPassive = current.flags and current.flags.passive
 	local changed = key ~= current.key
 	current = { key = key, args = args or {}, targets = targets or {}, flags = flags or {} }
 	local tutorial = tutorialDone() == false
@@ -349,11 +313,12 @@ local function onCoach(key, args, targets, flags)
 	updateIntro(previousKey)
 	render()
 	if changed and refs.panel.Visible then
-		refs.scale.Scale = 0.92
-		TweenService:Create(refs.scale, TweenInfo.new(0.22, Enum.EasingStyle.Back), { Scale = 1 }):Play()
-		-- 튜토리얼: 행동이 성공해 다음 단계로 넘어가면 짧게 칭찬하고, 새 대상이 화면 밖이면 시점을 돌려 보여 준다.
-		if tutorial and previousKey and not wasPassive and previousKey ~= "coach.waitCustomers" then celebrateStep() end
-		if tutorial and venue ~= "Shop" and tourPage == 0 then showBanner(bannerFor(key, current.args)) end
+		-- 안내가 바뀌면 이전 애니메이션을 멈추고 새 안내만 가볍게 통통 튀게 한다
+		if refs.bounce then refs.bounce:Cancel() end
+		refs.scale.Scale = 0.9
+		refs.bounce = TweenService:Create(refs.scale, TweenInfo.new(0.28, Enum.EasingStyle.Back), { Scale = 1 })
+		refs.bounce:Play()
+		-- 튜토리얼: 새 대상이 화면 밖이면 시점을 돌려 보여 준다.
 		if tutorial and not current.flags.passive and typeof(current.targets[1]) == "Instance" then
 			CameraController.focus(current.targets[1])
 		end
@@ -509,6 +474,14 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	textLimit.Parent = text
 	refs.text = text
 	refs.panel = panel
+	local textArt = Instance.new("ImageLabel")
+	textArt.Name = "TextArt"
+	textArt.LayoutOrder = 3
+	textArt.BackgroundTransparency = 1
+	textArt.ScaleType = Enum.ScaleType.Fit
+	textArt.Visible = false
+	textArt.Parent = panel
+	refs.textArt = textArt
 	-- 설비 소개 한 줄 (지금 할 일 위)
 	local intro = Instance.new("TextLabel")
 	intro.Name = "Intro"
@@ -531,23 +504,6 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	Kit.pad(intro, 10, 4)
 	refs.intro = intro
 	text.LayoutOrder = 3
-	-- 단계 성공 표시 (패널 오른쪽 위에 잠깐)
-	local stepDone = Instance.new("TextLabel")
-	stepDone.Name = "StepDone"
-	stepDone.AnchorPoint = Vector2.new(1, 1)
-	stepDone.Position = UDim2.new(1, 4, 0, -2)
-	stepDone.AutomaticSize = Enum.AutomaticSize.XY
-	stepDone.Size = UDim2.fromOffset(0, 0)
-	stepDone.BackgroundColor3 = Theme.Color.Guide
-	stepDone.TextColor3 = Theme.Color.TextOnDark
-	stepDone.Font = Theme.Font.Display
-	stepDone.TextSize = mobile and 13 or 16
-	stepDone.Visible = false
-	stepDone.ZIndex = 3
-	stepDone.Parent = text -- 패널의 목록 배치에 끼지 않도록 문구 라벨 위에 겹쳐 둔다
-	Kit.corner(stepDone, Theme.Radius.Pill)
-	Kit.pad(stepDone, 10, 3)
-	refs.stepDone = stepDone
 
 	if mobile then
 		text.TextSize = 13
@@ -669,35 +625,19 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 			tourPage = 0
 			touredByVenue[venue] = true
 			render()
-			practiceIntro()
 		end
 	end)
 	tourSkip.Activated:Connect(function()
 		tourPage = 0
 		touredByVenue[venue] = true
 		render()
-		practiceIntro()
 	end)
-
-	-- 단계 레터링 (안내 바 아래 가운데, 잠깐만)
-	local banner = Instance.new("ImageLabel")
-	banner.Name = "StepBanner"
-	banner.BackgroundTransparency = 1
-	banner.ScaleType = Enum.ScaleType.Fit
-	banner.AnchorPoint = Vector2.new(0.5, 0)
-	banner.Position = UDim2.new(0.5, 0, 0, mobile and 72 or 56)
-	banner.Visible = false
-	banner.ZIndex = Theme.Z.Floating
-	banner.Parent = gui
-	refs.banner = banner
 
 	-- 연습 모드: 손님 없이 토스트 하나 → 끝나면 축하하고 영업을 시작하게 한다
 	local wasPractice = player:GetAttribute("PracticeMode") == true
 	player:GetAttributeChangedSignal("PracticeMode"):Connect(function()
 		local practice = player:GetAttribute("PracticeMode") == true
-		if practice and not wasPractice then
-			bannerShown.tut_practice = nil
-		elseif wasPractice and not practice and tutorialDone() == false then
+		if wasPractice and not practice and tutorialDone() == false then
 			ProgressHUD.celebrate({
 				party = true,
 				art = "tut_first_customer",
@@ -940,7 +880,6 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	player:GetAttributeChangedSignal("InKitchen"):Connect(function()
 		maybeStartTour()
 		render()
-		practiceIntro()
 	end)
 	player:GetAttributeChangedSignal("CoachEnabled"):Connect(render)
 	player:GetAttributeChangedSignal("Language"):Connect(function()

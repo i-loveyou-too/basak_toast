@@ -61,6 +61,9 @@ local function putAway(s, held)
 		return result("coach.trash", { station("Trash") })
 	elseif COOKABLE[k] and not held.fresh and freeTray(s) then
 		return result("coach.parkExtraOnTray", { { kind = "tray", index = freeTray(s) } }, { item = k })
+	elseif s.practice and COOKABLE[k] and not held.fresh and freeSlot(s) then
+		-- 연습(타지 않음): 보관대가 꽉 찼으면 익은 재료를 빈 철판 칸에 잠시 둔다
+		return result("coach.parkOnGriddle", { { kind = "slot", index = freeSlot(s) } }, { item = k })
 	elseif k == "EggPitcher" then
 		return result("coach.returnTool", { station("PitcherHome") }, { item = k })
 	elseif k == "EggMold" then
@@ -140,6 +143,15 @@ function Coach.next(s, Menu)
 		end
 	end
 
+	-- 튜토리얼(도마 하나): 보관대 칸에 쌓여 버린 재료는 다시 집어 메인 도마로 옮긴다 (예전 진행·실수 복구)
+	if s.singleBoard and not held then
+		for _, tray in s.tray or {} do
+			if tray.stacked and tray.item then
+				return result("coach.clearTray", { { kind = "tray", index = tray.index } }, { item = tray.item.kind })
+			end
+		end
+	end
+
 	if not active then
 		if held then
 			return putAway(s, held)
@@ -153,6 +165,12 @@ function Coach.next(s, Menu)
 	local extra = #board > 0 and board[1] ~= "Bread"
 	for kind, count in boardCounts do
 		if count > (recipeCounts[kind] or 0) then extra = true end
+	end
+	-- 튜토리얼은 주문서 순서 그대로 쌓는다: 순서가 어긋난 층(잘못 뿌린 소스 등)이 있으면 맨 위부터 다시 빼게 한다
+	if s.singleBoard then
+		for i, kind in board do
+			if recipe[i] ~= kind then extra = true break end
+		end
 	end
 	if extra then
 		if held then return putAway(s, held) end
@@ -234,7 +252,7 @@ function Coach.next(s, Menu)
 			if s.practice and not s.parkedOnce and freeTray(s) then
 				return result("coach.parkExtraOnTray", { { kind = "tray", index = freeTray(s) } }, { item = k })
 			end
-			if k == nextKind or fallback then
+			if k == nextKind or (fallback and not s.singleBoard) then
 				return result("coach.stack", { { kind = "board" } }, { item = k })
 			end
 			return putAway(s, held)

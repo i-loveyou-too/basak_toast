@@ -561,7 +561,7 @@ function CookingService:pushLayer(ts, board, item, player)
 	table.insert(layers, item)
 	self:updateBoard(board)
 	if not board.staffJob then
-		ts.activeBoard = board.index
+		if not self:singleBoard(ts) or board.index == 0 then ts.activeBoard = board.index end
 		if #layers == 1 then self.S.OrderService:markCooking(player) end
 	end
 	Feedback.fx(player, item.kind == "Sauce" and "Sauce" or "Stack", item.model:GetPivot().Position)
@@ -684,7 +684,7 @@ H.HoldingSlot = function(self, player, ts, target)
 		return Feedback.notify(player, "notify.trayCookableOnly", nil, "bad")
 	end
 	IS:release(player)
-	if held.kind == "Bread" then
+	if held.kind == "Bread" and not self:singleBoard(ts) then
 		return self:pushLayer(ts, tray.board, held, player)
 	end
 	self:placeOnHoldingTray(ts, tray, held, player)
@@ -831,13 +831,26 @@ function CookingService:flip(player, item)
 	end)
 end
 
+-- 튜토리얼(푸드트럭 첫 토스트)에서는 메인 도마 하나에만 조립한다. 보관대는 재료를 잠시 두는 곳으로만 쓴다.
+-- 일반 영업은 보관대 칸도 조립대로 쓰는 기존의 자유로운 방식을 그대로 둔다.
+function CookingService:singleBoard(ts): boolean
+	local owner = ts.refs and ts.refs.owner
+	return owner ~= nil and not ts.refs.isShop and owner:GetAttribute("TutorialDone") == false
+end
+
 function CookingService:useBoard(player, ts, board)
+	local single = self:singleBoard(ts) and board.index ~= 0
 	if player:GetAttribute("SauceReady") == true then
+		if single then return Feedback.notify(player, "notify.mainBoardOnly", nil, "info") end
 		return self:applySauce(player, ts, board)
 	end
 	local held = IS:getHeld(player)
 	local layers = board.layers
-	ts.activeBoard = board.index
+	if not single then ts.activeBoard = board.index end
+	if held and single then
+		-- 튜토리얼: 다른 칸에는 쌓지 않는다 (이전에 쌓인 재료를 집는 것은 허용 → 복구)
+		return Feedback.notify(player, "notify.mainBoardOnly", nil, "info")
+	end
 	if held then
 		if not STACKABLE[held.kind] then
 			return Feedback.notify(player, "notify.cantStack", nil, "bad")

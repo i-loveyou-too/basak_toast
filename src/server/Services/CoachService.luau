@@ -211,15 +211,18 @@ function CoachService:snapshot(player: Player, refs)
 		sauceReady = player:GetAttribute("SauceReady") == true,
 		practice = not refs.isShop and CoachService.inPractice(player),
 	}
+	-- 튜토리얼은 메인 도마 하나만 조립 대상으로 본다 (상단 안내·주문서 진행도·강조가 같은 도마를 가리키게)
+	snap.singleBoard = S.CookingService:singleBoard(ts)
 	local activeBoard = ts.boards[ts.activeBoard] or ts.board
-	if #activeBoard.layers == 0 then activeBoard = ts.board end
+	if #activeBoard.layers == 0 or snap.singleBoard then activeBoard = ts.board end
 	for _, layer in activeBoard.layers do
 		table.insert(snap.board, layer.kind)
 	end
 	for i, tray in ts.holdingSlots do
 		local it = tray.item
 		local assembled = tray.board.layers[1]
-		snap.tray[i] = { index = i, item = assembled and { id = assembled.id, kind = assembled.kind, burnt = false } or (it and { id = it.id, kind = it.kind, burnt = burnt(it) } or nil) }
+		snap.tray[i] = { index = i, item = assembled and { id = assembled.id, kind = assembled.kind, burnt = false } or (it and { id = it.id, kind = it.kind, burnt = burnt(it) } or nil),
+			stacked = assembled ~= nil }
 	end
 	for i, slot in ts.slots do
 		if not slot.enabled then continue end
@@ -289,6 +292,7 @@ function CoachService:resolve(target, refs, ts): Instance?
 	elseif kind == "slot" then
 		return refs.slots[target.index]
 	elseif kind == "board" then
+		if self.S.CookingService:singleBoard(ts) then return refs.board end
 		local board = ts.boards[ts.activeBoard]
 		if board and #board.layers > 0 then return board.part end
 		for _, candidate in ts.boards do
