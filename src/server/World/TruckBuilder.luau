@@ -1,7 +1,7 @@
 --!nonstrict
 -- 소형 중고 푸드트럭 + 내부 주방 (Phase 0 원본 디자인, 코드 생성 그레이박스)
 -- 로컬 좌표계: +X = 운전석, +Z = 영업창(손님 쪽), y = 0 지면
--- 주요 치수: 바닥 상판 y=1.4, 조리대 상판 y=4.2, 철판 상판 y=4.57, 지붕 y≈9
+-- 주요 치수: 바닥 상판 y=1.4, 조리대·영업창 하단 y=4.2, 철판 상판 y=4.57
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -20,6 +20,20 @@ local FLOOR_TOP = 1.4
 local COUNTER_TOP = 4.2
 local GRIDDLE_TOP = 4.57
 local ORDER_STEP_TOP = 1.1 -- 손님 발판 윗면 (OrderStep)
+local WINDOW_WIDTH = 12.6
+local WINDOW_TOP = 9.0
+local WINDOW_HEIGHT = WINDOW_TOP - COUNTER_TOP
+local SHUTTER_Z = 4.6
+local WALL_WIDTH = 17.6
+local WALL_BOTTOM = 1.2
+local WALL_TOP = 9.35
+local WALL_HEIGHT = WALL_TOP - WALL_BOTTOM
+local WALL_CENTER = (WALL_TOP + WALL_BOTTOM) / 2
+local ROOF_LIFT = WALL_TOP - 8.6
+local AWNING_WIDTH = WINDOW_WIDTH + 0.3
+local AWNING_BOTTOM = 9.05
+local AWNING_DEPTH = 2.6
+local AWNING_Z = 5.6
 
 function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storefront: boolean?)
 	local model = Instance.new("Model")
@@ -70,20 +84,25 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 
 		---------------------------------------------------------------- 적재함(주방) 외벽
 		local wallColor = Palette.MilkCream
+		local pillarWidth = (WALL_WIDTH - WINDOW_WIDTH) / 2
+		local pillarX = (WINDOW_WIDTH + pillarWidth) / 2
+		local windowCenter = (COUNTER_TOP + WINDOW_TOP) / 2
 		-- 뒷벽 (z-)
-		P({ name = "WallBack", size = Vector3.new(17.6, 7.4, 0.4), cf = L(0, 4.9, -4.3), color = wallColor })
+		P({ name = "WallBack", size = Vector3.new(WALL_WIDTH, WALL_HEIGHT, 0.4), cf = L(0, WALL_CENTER, -4.3), color = wallColor })
 		-- 앞벽 (z+, 영업창)
-		P({ name = "WallFrontLow", size = Vector3.new(17.6, 3.0, 0.4), cf = L(0, 2.7, 4.3), color = wallColor })
-		P({ name = "WallFrontTop", size = Vector3.new(17.6, 1.2, 0.4), cf = L(0, 8.0, 4.3), color = wallColor })
-		P({ name = "PillarL", size = Vector3.new(2.5, 3.2, 0.4), cf = L(-7.55, 5.8, 4.3), color = wallColor })
-		P({ name = "PillarR", size = Vector3.new(2.5, 3.2, 0.4), cf = L(7.55, 5.8, 4.3), color = wallColor })
+		P({ name = "WallFrontLow", size = Vector3.new(WALL_WIDTH, COUNTER_TOP - WALL_BOTTOM, 0.4),
+			cf = L(0, (COUNTER_TOP + WALL_BOTTOM) / 2, 4.3), color = wallColor })
+		P({ name = "WallFrontTop", size = Vector3.new(WALL_WIDTH, WALL_TOP - WINDOW_TOP, 0.4),
+			cf = L(0, (WALL_TOP + WINDOW_TOP) / 2, 4.3), color = wallColor })
+		P({ name = "PillarL", size = Vector3.new(pillarWidth, WINDOW_HEIGHT, 0.4), cf = L(-pillarX, windowCenter, 4.3), color = wallColor })
+		P({ name = "PillarR", size = Vector3.new(pillarWidth, WINDOW_HEIGHT, 0.4), cf = L(pillarX, windowCenter, 4.3), color = wallColor })
 		-- 옆벽
-		P({ name = "WallEndRear", size = Vector3.new(0.4, 7.4, 8.2), cf = L(-8.8, 4.9, 0), color = wallColor })
-		P({ name = "WallEndFront", size = Vector3.new(0.4, 7.4, 8.2), cf = L(8.8, 4.9, 0), color = wallColor })
+		P({ name = "WallEndRear", size = Vector3.new(0.4, WALL_HEIGHT, 8.2), cf = L(-8.8, WALL_CENTER, 0), color = wallColor })
+		P({ name = "WallEndFront", size = Vector3.new(0.4, WALL_HEIGHT, 8.2), cf = L(8.8, WALL_CENTER, 0), color = wallColor })
 		-- 둥근 세로 모서리
 		for _, x in { -8.8, 8.8 } do
 			for _, z in { -4.3, 4.3 } do
-				Shapes.cylinderY({ name = "Corner", height = 7.4, diameter = 0.9, cf = L(x, 4.9, z), color = wallColor, parent = body })
+				Shapes.cylinderY({ name = "Corner", height = WALL_HEIGHT, diameter = 0.9, cf = L(x, WALL_CENTER, z), color = wallColor, parent = body })
 			end
 		end
 		-- 버터색 하단 띠 (밖에서 보이는 브랜드 컬러)
@@ -93,7 +112,8 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 		P({ name = "TrimFront", size = Vector3.new(17.6, 0.16, 0.08), cf = L(0, 3.45, 4.54), color = Palette.ToastBrown, collide = false })
 		P({ name = "TrimBack", size = Vector3.new(17.6, 0.16, 0.08), cf = L(0, 3.45, -4.54), color = Palette.ToastBrown, collide = false })
 		-- 지붕
-		Shapes.roundedBoxX({ name = "Roof", size = Vector3.new(18.6, 0.8, 9.6), radius = 0.4, cf = L(0, 8.95, 0), color = Palette.ButterYellow, parent = body })
+		Shapes.roundedBoxX({ name = "Roof", size = Vector3.new(18.6, 0.8, 9.6), radius = 0.4,
+			cf = L(0, 8.95 + ROOF_LIFT, 0), color = Palette.ButterYellow, parent = body })
 		-- 바닥
 		P({ name = "Floor", size = Vector3.new(17.2, 0.2, 8.2), cf = L(0, FLOOR_TOP - 0.1, 0), color = Palette.Wood, parent = interior })
 
@@ -139,27 +159,39 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 		Shapes.label(sign, Enum.NormalId.Back, "BASAK TOAST", Palette.ToastBrown, { ppu = 40 })
 	else
 		---------------------------------------------------------------- 차양 (버터/크림 줄무늬) + 지붕 간판
-		local stripeW = 11.6 / 8
+		local stripeW = AWNING_WIDTH / 8
+		local slope = math.rad(14)
+		local awningY = AWNING_BOTTOM + 0.22 + AWNING_DEPTH / 2 * math.sin(slope)
+		local edgeZ = AWNING_Z + AWNING_DEPTH / 2 * math.cos(slope)
 		for i = 0, 7 do
-			local x = -5.8 + stripeW * (i + 0.5)
+			local x = -AWNING_WIDTH / 2 + stripeW * (i + 0.5)
 			local color = (i % 2 == 0) and Palette.ButterYellow or Palette.CreamLight
-			P({ name = "Awning", size = Vector3.new(stripeW, 0.12, 2.8), cf = L(x, 8.05, 5.75) * CFrame.Angles(math.rad(20), 0, 0), color = color, collide = false })
-			Shapes.ball({ name = "Scallop", size = Vector3.new(stripeW * 0.9, stripeW * 0.9, stripeW * 0.9), cf = L(x, 7.45, 7.05), color = color, collide = false, parent = body })
+			P({ name = "Awning", size = Vector3.new(stripeW, 0.12, AWNING_DEPTH),
+				cf = L(x, awningY, AWNING_Z) * CFrame.Angles(slope, 0, 0), color = color, collide = false, query = false })
+			Shapes.ball({ name = "Scallop", size = Vector3.new(stripeW * 0.95, 0.32, 0.30),
+				cf = L(x, AWNING_BOTTOM + 0.16, edgeZ), color = color, collide = false, query = false, parent = body })
 		end
-		for _, x in { -5.6, 5.6 } do
-			P({ name = "AwningArm", size = Vector3.new(0.12, 0.12, 2.9), cf = L(x, 7.55, 5.7) * CFrame.Angles(math.rad(20), 0, 0), color = Palette.ToastBrown, collide = false })
+		local armX = AWNING_WIDTH / 2 - 0.08
+		for _, x in { -armX, armX } do
+			P({ name = "AwningArm", size = Vector3.new(0.12, 0.12, AWNING_DEPTH),
+				cf = L(x, awningY - 0.13, AWNING_Z) * CFrame.Angles(slope, 0, 0),
+				color = Palette.ToastBrown, collide = false, query = false })
 		end
 
-		sign = P({ name = "RoofSign", size = Vector3.new(8.4, 1.9, 0.4), cf = L(0.6, 10.55, 0.6), color = Palette.CreamLight })
+		sign = P({ name = "RoofSign", size = Vector3.new(8.4, 1.9, 0.4), cf = L(0.6, 10.55 + ROOF_LIFT, 0.6), color = Palette.CreamLight })
 		Shapes.label(sign, Enum.NormalId.Back, "BASAK TOAST", Palette.ToastBrown, { ppu = 40, padding = 0.06 })
 		Shapes.label(sign, Enum.NormalId.Front, "BASAK TOAST", Palette.ToastBrown, { ppu = 40, padding = 0.06, name = "LabelBack" })
-		P({ name = "SignFrame", size = Vector3.new(8.7, 2.2, 0.3), cf = L(0.6, 10.55, 0.6), color = Palette.ToastBrown })
+		P({ name = "SignFrame", size = Vector3.new(8.7, 2.2, 0.3), cf = L(0.6, 10.55 + ROOF_LIFT, 0.6), color = Palette.ToastBrown })
 		-- 간판 왼쪽 토스트 아이콘
-		local icon = Shapes.roundedSlab({ name = "ToastIcon", size = Vector3.new(2.0, 0.5, 1.9), radius = 0.5, cf = L(-4.6, 10.6, 0.6) * CFrame.Angles(math.pi / 2, 0, 0), color = Cooking.Colors.Bread.perfect, parent = body })
+		local iconCFrame = L(-4.6, 10.6 + ROOF_LIFT, 0.6) * CFrame.Angles(math.pi / 2, 0, 0)
+		local icon = Shapes.roundedSlab({ name = "ToastIcon", size = Vector3.new(2.0, 0.5, 1.9), radius = 0.5,
+			cf = iconCFrame, color = Cooking.Colors.Bread.perfect, parent = body })
 		icon:SetAttribute("Decor", true)
-		Shapes.roundedSlab({ name = "ToastIconEgg", size = Vector3.new(1.3, 0.56, 1.2), radius = 0.3, cf = L(-4.6, 10.6, 0.6) * CFrame.Angles(math.pi / 2, 0, 0), color = Palette.ButterYellow, parent = body })
+		Shapes.roundedSlab({ name = "ToastIconEgg", size = Vector3.new(1.3, 0.56, 1.2), radius = 0.3,
+			cf = iconCFrame, color = Palette.ButterYellow, parent = body })
 		for _, x in { -2.6, 3.8 } do
-			Shapes.cylinderY({ name = "SignPost", height = 1.4, diameter = 0.25, cf = L(x, 9.6, 0.6), color = Palette.ToastBrown, parent = body })
+			Shapes.cylinderY({ name = "SignPost", height = 1.4, diameter = 0.25,
+				cf = L(x, 9.6 + ROOF_LIFT, 0.6), color = Palette.ToastBrown, parent = body })
 		end
 
 		-- 바깥 선반 + 메뉴판
@@ -181,20 +213,41 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 			{ "CabLower", "CabUpper", "Windshield", "SideWindow", "Headlight", "HeadlightRim", "Bumper", "Grille" })
 		fit(body, "truck_wheels", L(2.6, 0, 0), 17.95, 2, 9,
 			{ "Tire", "Hub", "Fender" })
-		fit(body, "truck_roof", L(0, 8.55, 0), 18.6, 0.85, 9.6, { "Roof" })
-		fit(body, "truck_wall", L(0, 1.2, -4.3), 17.6, 7.4, 0.41, { "WallBack", "BandBack", "TrimBack" }, { cosmeticSlot = "Truck" })
-		fit(body, "truck_awning", L(0, 7.22, 5.8), 11.6, 0.96, 2.95, { "Awning", "Scallop", "AwningArm" })
-		fit(body, "truck_sign", L(0.15, 9.25, 0.59), 11.1, 2.42, 0.52,
+		fit(body, "truck_roof", L(0, 8.55 + ROOF_LIFT, 0), 18.6, 0.85, 9.6, { "Roof" })
+		fit(body, "truck_wall", L(0, WALL_BOTTOM, -4.3), WALL_WIDTH, WALL_HEIGHT, 0.41,
+			{ "WallBack", "BandBack", "TrimBack" }, { cosmeticSlot = "Truck" })
+		fit(body, "truck_awning", L(0, AWNING_BOTTOM, AWNING_Z), AWNING_WIDTH, 0.78, AWNING_DEPTH,
+			{ "Awning", "Scallop", "AwningArm" })
+		fit(body, "truck_sign", L(0.15, 9.25 + ROOF_LIFT, 0.59), 11.1, 2.42, 0.52,
 			{ "SignFrame", "ToastIcon", "ToastIconEgg", "SignPost" })
 	end
 
 	---------------------------------------------------------------- 롤업 셔터 (영업창 개폐, GDD 6.1)
-	local shutterClosedSize = Vector3.new(12.6, 3.2, 0.12)
-	local shutterOpenSize = Vector3.new(12.6, 0.22, 0.12)
-	local shutter = P({ name = "Shutter", collide = not storefront, size = shutterClosedSize, cf = L(0, 5.8, 4.6), color = Palette.ButterYellow })
+	local shutterTop = storefront and 7.4 or WINDOW_TOP
+	local function shutterPose(height)
+		return { size = Vector3.new(WINDOW_WIDTH, height, 0.12), cf = L(0, shutterTop - height / 2, SHUTTER_Z) }
+	end
+	local shutterClosed = shutterPose(shutterTop - COUNTER_TOP)
+	local shutterOpen = shutterPose(0.22)
+	local shutter = P({ name = "Shutter", collide = not storefront, size = shutterClosed.size,
+		cf = shutterClosed.cf, color = Palette.ButterYellow })
 	shutter:SetAttribute("Interact", "Window")
 	shutter:SetAttribute("TruckId", id)
 	local shutterGui = Shapes.label(shutter, Enum.NormalId.Back, "준비 중", Palette.ToastBrown, { ppu = 30, padding = 0.25, name = "ClosedLabel" })
+	local shutterHandle
+	if not storefront then
+		P({ name = "ShutterHousing", size = Vector3.new(WINDOW_WIDTH + 0.26, 0.3, 0.32),
+			cf = L(0, WINDOW_TOP + 0.15, SHUTTER_Z), color = Palette.ButterYellow, collide = false, query = false })
+		-- 열린 창을 통과하는 손님 클릭을 막지 않도록 기둥 안쪽에 개폐 손잡이를 둔다.
+		local handleX = WINDOW_WIDTH / 2 + 0.34
+		local handleY = (COUNTER_TOP + WINDOW_TOP) / 2
+		Shapes.cylinderZ({ name = "ShutterHandleBase", length = 0.12, diameter = 0.62, cf = L(handleX, handleY, 4.05),
+			color = Palette.ToastBrown, collide = false, query = false, parent = body })
+		shutterHandle = Shapes.cylinderZ({ name = "ShutterHandle", length = 0.16, diameter = 0.46,
+			cf = L(handleX, handleY, 3.94), color = Palette.ButterYellow, collide = false, parent = body })
+		shutterHandle:SetAttribute("Interact", "Window")
+		shutterHandle:SetAttribute("TruckId", id)
+	end
 
 	---------------------------------------------------------------- 실내: 조리대
 	-- 앞 조리대 (영업창 아래, 철판 포함)
@@ -226,7 +279,9 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 		Skin.attach(interior, "tomato", L(4.7, COUNTER_TOP, -3.72), Vector3.new(0.49, 0.09, 0.49), {})
 	end
 	-- 조명
-	local lampPart = Shapes.cylinderY({ name = "CeilingLamp", height = 0.2, diameter = 1.4, cf = L(0, 8.45, 0), color = Palette.CreamLight, collide = false, parent = interior })
+	local lampY = storefront and 8.45 or 8.45 + ROOF_LIFT
+	local lampPart = Shapes.cylinderY({ name = "CeilingLamp", height = 0.2, diameter = 1.4,
+		cf = L(0, lampY, 0), color = Palette.CreamLight, collide = false, parent = interior })
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromHex("FFE9C4")
 	light.Brightness = 0.75
@@ -500,9 +555,10 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 		boardTop = L(4.75, COUNTER_TOP + 0.15, 1.4),
 		wrapPoint = L(4.75, COUNTER_TOP + 0.2, 3.3),
 		shutter = shutter,
+		shutterHandle = shutterHandle,
 		shutterGui = shutterGui,
-		shutterOpen = { size = shutterOpenSize, cf = L(0, 7.4 - shutterOpenSize.Y / 2, 4.6) },
-		shutterClosed = { size = shutterClosedSize, cf = L(0, 5.8, 4.6) },
+		shutterOpen = shutterOpen,
+		shutterClosed = shutterClosed,
 		standCFrame = L(0, FLOOR_TOP + 3.0, -2.4) * CFrame.Angles(0, math.pi, 0),
 		cameraPoint = cameraPoint,
 		rearDoor = door,

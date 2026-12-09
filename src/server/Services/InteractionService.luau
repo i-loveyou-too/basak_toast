@@ -101,7 +101,7 @@ function InteractionService:onInteract(player: Player, target, mode, ticketId)
 		return self.S.CustomerService:pickup(player, refs, ticketId)
 	elseif kind == "StaffHandoff" and target == refs.staffHandoff and target.CanQuery then
 		return self.S.StaffService:handoff(player, refs, ticketId)
-	elseif kind == "Window" then
+	elseif kind == "Window" and (target == refs.shutter or target == refs.shutterHandle) then
 		return self.S.CustomerService:toggleOpen(player, ts)
 	end
 	return self.S.CookingService:handle(player, ts, target, kind, mode)

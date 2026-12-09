@@ -197,6 +197,10 @@ function CustomerService:setOpen(truckId: string, open: boolean)
 	Anim.tween(refs.shutter, 0.6, { Size = target.size, CFrame = target.cf }, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
 	refs.shutterGui.Enabled = not open
 	refs.shutter:SetAttribute("Open", open)
+	if refs.shutterHandle then
+		refs.shutterHandle:SetAttribute("Open", open)
+		refs.shutterHandle.Color = open and Palette.SageGreen or Palette.ButterYellow
+	end
 	local owner = refs.owner
 	if owner then
 		owner:SetAttribute("StoreOpen", open)
