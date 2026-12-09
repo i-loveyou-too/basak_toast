@@ -21,6 +21,7 @@ local Localize = require(Shared.Localization.Localize)
 local Net = require(Shared.Constants.Net)
 local Theme = require(script.Parent.Theme)
 local Kit = require(script.Parent.Kit)
+local UIImage = require(script.Parent.UIImage)
 
 local player = Players.LocalPlayer
 local ProgressHUD = {}
@@ -140,6 +141,14 @@ local function nextCelebration()
 	if not item then return end
 	celebrating = true
 	refs.celebTitle.Text = item.title
+	-- 한글 레터링 그림이 있으면 제목 글자 대신 쓴다
+	local art = item.art and UIImage.apply(refs.celebArt, item.art)
+	if art then
+		local size = UIImage.size(item.art)
+		local height = refs.mobile and 44 or 60
+		refs.celebArt.Size = UDim2.fromOffset(math.floor(size.X * height / size.Y), height)
+	end
+	refs.celebTitle.Visible = not art
 	refs.celebBody.Text = item.body
 	refs.celebButton.Text = item.button or T("tip.ok")
 	refs.celebAction = item.action
@@ -164,6 +173,7 @@ local function celebrate(item)
 	table.insert(celebrationQueue, item)
 	nextCelebration()
 end
+ProgressHUD.celebrate = celebrate
 
 local function onLevelUp(payload)
 	local lines = {}
@@ -319,6 +329,15 @@ function ProgressHUD.mount(safe: Frame, gui: ScreenGui, options)
 	local celebTitle = Kit.label(celebCard, { size = Theme.text(Theme.Text.Headline, refs.mobile), color = Theme.Color.TextStrong, order = 2,
 		alignX = Enum.TextXAlignment.Center })
 	celebTitle.ZIndex = Theme.Z.Celebration
+	local celebArt = Instance.new("ImageLabel")
+	celebArt.Name = "TitleArt"
+	celebArt.BackgroundTransparency = 1
+	celebArt.ScaleType = Enum.ScaleType.Fit
+	celebArt.LayoutOrder = 2
+	celebArt.Visible = false
+	celebArt.ZIndex = Theme.Z.Celebration
+	celebArt.Parent = celebCard
+	refs.celebArt = celebArt
 	local celebBody = Kit.label(celebCard, { font = Theme.Font.Body, size = Theme.text(Theme.Text.Body, refs.mobile), wrap = true,
 		width = UDim.new(1, 0), order = 3, alignX = Enum.TextXAlignment.Center })
 	celebBody.ZIndex = Theme.Z.Celebration
@@ -412,12 +431,26 @@ function ProgressHUD.mount(safe: Frame, gui: ScreenGui, options)
 	player:GetAttributeChangedSignal("TutorialDone"):Connect(function()
 		local done = player:GetAttribute("TutorialDone")
 		if wasDone == false and done == true then
+			-- 첫 판매 → 주문서 펼치기 안내 → 자유 플레이 안내 순서로 보여 주고 튜토리얼을 끝낸다
 			celebrate({
 				party = true,
+				art = "fx_first_sale",
 				title = T("tutorial.firstSaleTitle"),
 				body = T("tutorial.firstSaleBody"),
-				button = T("tutorial.firstSaleNext"),
-				action = function() toggleGoals(true) end,
+				button = T("welcome.next"),
+			})
+			celebrate({
+				art = "tut_expand_recipe",
+				title = T("tutorial.expandTitle"),
+				body = T("tutorial.expandBody"),
+				button = T("welcome.next"),
+			})
+			celebrate({
+				party = true,
+				art = "tut_free_play",
+				title = T("tutorial.freePlayTitle"),
+				body = T("tutorial.freePlayBody"),
+				button = T("tutorial.freePlayButton"),
 			})
 		end
 		wasDone = done

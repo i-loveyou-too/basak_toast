@@ -303,6 +303,8 @@ function PlayerDataService:publish(player: Player)
 	player:SetAttribute("TipsSeen", table.concat(seen, ","))
 	if self.S and self.S.ProgressionService then self.S.ProgressionService:publish(player) end
 	player:SetAttribute("TutorialDone", data.tutorial.done == true)
+	-- 첫 튜토리얼의 연습 모드(손님 없이 토스트 하나 만들기). 끝나면 practiceDone 이 저장된다.
+	player:SetAttribute("PracticeMode", data.tutorial.done ~= true and data.tutorial.practiceDone ~= true)
 	player:SetAttribute("ShopTutorialDone", data.tutorial.shopDone == true)
 	player:SetAttribute("ShopOwned", (data.shop and data.shop.level or 0) > 0)
 	if player:GetAttribute("CoachEnabled") == nil then

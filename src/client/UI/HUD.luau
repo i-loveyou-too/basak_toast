@@ -31,6 +31,7 @@ local CoachPanel = require(script.Parent.CoachPanel)
 local CameraController = require(script.Parent.Parent.Controllers.CameraController)
 local Theme = require(script.Parent.Theme)
 local Kit = require(script.Parent.Kit)
+local UIImage = require(script.Parent.UIImage)
 local Tips = require(script.Parent.Tips)
 local ProgressHUD = require(script.Parent.ProgressHUD)
 local Economy = require(Shared.Config.Economy)
@@ -95,6 +96,10 @@ local function venueName(venueType)
 	return T(venueType == "Shop" and "shop.store" or "shop.truck")
 end
 
+local RAIL_ART = {
+	RecipeBookButton = "icon_orders", CameraSettingsButton = "icon_camera", EquipmentShop = "icon_spatula",
+	VenueManagement = "icon_shop", HelpButton = "icon_help", Exit = "icon_left", StudioDevToggle = "icon_settings",
+}
 local function iconButton(parent, name)
 	local button = Instance.new("TextButton")
 	button.Name = name
@@ -109,12 +114,19 @@ local function iconButton(parent, name)
 	face.Name = "Face"
 	face.AnchorPoint = Vector2.new(0.5, 0.5)
 	face.Position = UDim2.fromScale(0.5, 0.5)
-	face.Size = UDim2.fromOffset(34, 34)
+	face.Size = UDim2.fromOffset(40, 40)
 	face.BackgroundColor3 = Palette.CreamLight
 	face.Parent = button
-	corner(face, UDim.new(0, 10))
-	stroke(face, 0.72)
+	corner(face, UDim.new(0, 12))
+	stroke(face, 0.6)
 	drawIcon(button)
+	-- 첨부 입체 아이콘이 있으면 그 그림을 쓰고, 없으면(이미지 API 불가) 기존 선 아이콘을 둔다
+	local art = UIImage.new(button, RAIL_ART[name] or "", { name = "Art", anchor = Vector2.new(0.5, 0.5),
+		position = UDim2.fromScale(0.5, 0.5), size = UDim2.fromOffset(30, 30) })
+	if art then
+		art.ZIndex = 2
+		button.Icon.Visible = false
+	end
 	Kit.press(button)
 	button:GetPropertyChangedSignal("GuiState"):Connect(function()
 		local state = button.GuiState
@@ -958,8 +970,13 @@ local function mountTopHUD(safe, cash, status, mobile)
 	local cashPad = cash:FindFirstChildOfClass("UIPadding")
 	cashPad.PaddingLeft, cashPad.PaddingRight = UDim.new(0, 0), UDim.new(0, 2)
 	cash.Size = UDim2.fromOffset(0, STATS_H)
-	cash.Coin.Size = UDim2.fromOffset(20, 20)
-	cash.Coin.Position = UDim2.new(0, 0, 0.5, -10)
+	cash.Coin.Size = UDim2.fromOffset(22, 22)
+	cash.Coin.Position = UDim2.new(0, 0, 0.5, -11)
+	if UIImage.new(cash.Coin, "icon_coin", { name = "Art" }) then
+		cash.Coin.BackgroundTransparency = 1
+		local coinStroke = cash.Coin:FindFirstChildOfClass("UIStroke")
+		if coinStroke then coinStroke.Enabled = false end
+	end
 	refs.cashText.TextSize = mobile and 16 or 19
 	refs.cashText.Position = UDim2.new(0, 26, 0.5, 0)
 
@@ -2268,8 +2285,11 @@ local function buildDetail(slot)
 		row.BackgroundColor3 = Palette.CreamShade
 		row.Parent = rows
 		corner(row, UDim.new(1, 0))
-		cardText(row, "Text", 14, 10, 0, listW - 20, ROW_H, Enum.TextXAlignment.Left, Palette.BrownDeep).Text =
-			i .. ". " .. T("item." .. layerKind(layer))
+		local rowText = cardText(row, "Text", 14, 10, 0, listW - 20, ROW_H, Enum.TextXAlignment.Left, Palette.BrownDeep)
+		rowText.Text = i .. ". " .. T("item." .. layerKind(layer))
+		local icon = UIImage.new(row, UIImage.Ingredient[layerKind(layer)] or "", { name = "Icon",
+			anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -6, 0.5, 0), size = UDim2.fromOffset(ROW_H - 2, ROW_H - 2) })
+		if icon then rowText.Size = UDim2.fromOffset(listW - 20 - ROW_H, ROW_H) end
 	end
 end
 
@@ -2342,8 +2362,23 @@ local function makeCard(t)
 
 	local menu = Menu.Items[t.menuId]
 	if menu then
-		local thumb = toastPreview(head, "Thumb", menu.layers, UDim2.fromOffset(8, (HEAD_H - THUMB_H) / 2),
-			Vector2.new(THUMB_W, THUMB_H), 0.015)
+		-- 완성 음식 그림(첨부 에셋)이 있는 메뉴는 그림, 없으면 3D 미리보기
+		local thumb
+		local foodArt = UIImage.Food[t.menuId]
+		if foodArt and UIImage.content(foodArt) then
+			thumb = Instance.new("Frame")
+			thumb.Name = "Thumb"
+			thumb.Position = UDim2.fromOffset(8, (HEAD_H - THUMB_H) / 2)
+			thumb.Size = UDim2.fromOffset(THUMB_W, THUMB_H)
+			thumb.BackgroundColor3 = VIEW_BG
+			thumb.Parent = head
+			corner(thumb, UDim.new(0, 10))
+			UIImage.new(thumb, foodArt, { name = "Food", anchor = Vector2.new(0.5, 0.5),
+				position = UDim2.fromScale(0.5, 0.5), size = UDim2.fromScale(0.92, 0.92) })
+		else
+			thumb = toastPreview(head, "Thumb", menu.layers, UDim2.fromOffset(8, (HEAD_H - THUMB_H) / 2),
+				Vector2.new(THUMB_W, THUMB_H), 0.015)
+		end
 		-- 조립 진행 배지: 도마에 쌓인 재료가 이 메뉴의 순서와 맞으면 "3/5"
 		local build = Instance.new("TextLabel")
 		build.Name = "BuildPill"
@@ -2362,7 +2397,20 @@ local function makeCard(t)
 
 	local textW = ROW_W - TEXT_X - CHEVRON_W - 4
 	cardText(head, "Title", 17, TEXT_X, 7, textW, 22)
-	cardText(head, "Fulfilment", 13, TEXT_X, 33, 60, 20, Enum.TextXAlignment.Left, Palette.BrownSoft)
+	local fulfilment = cardText(head, "Fulfilment", 13, TEXT_X, 33, 60, 20, Enum.TextXAlignment.Left, Palette.BrownSoft)
+	local fulfilmentIcon = Instance.new("ImageLabel")
+	fulfilmentIcon.Name = "FulfilmentIcon"
+	fulfilmentIcon.BackgroundTransparency = 1
+	fulfilmentIcon.ScaleType = Enum.ScaleType.Fit
+	fulfilmentIcon.Position = UDim2.fromOffset(TEXT_X, 33)
+	fulfilmentIcon.Size = UDim2.fromOffset(20, 20)
+	fulfilmentIcon.Parent = head
+	local art = t.channel == "Delivery" and "icon_delivery" or t.fulfilment == "DineIn" and "icon_dine_in" or "icon_bag"
+	if UIImage.apply(fulfilmentIcon, art) then
+		fulfilment.Position = UDim2.fromOffset(TEXT_X + 22, 33)
+		fulfilment.Size = UDim2.fromOffset(40, 20)
+		slot:SetAttribute("FulfilmentArt", true)
+	end
 	local timeW = 44
 	local barX = TEXT_X + 64
 	local barBack = Instance.new("Frame")
@@ -2595,12 +2643,13 @@ function HUD.setOrders(list)
 		local dineIn = t.fulfilment == "DineIn"
 		local mark = t.channel == "Kiosk" and (Channels.Devices.Kiosk.mark .. " ") or ""
 		head.Title.Text = string.format("%s#%02d %s ×%d", mark, tonumber(t.number) or 0, shortMenuName(t.menuId), t.quantity or 1)
+		local art = slot:GetAttribute("FulfilmentArt") == true
 		if delivery then
-			head.Fulfilment.Text = "🛵 " .. T("order.delivery")
+			head.Fulfilment.Text = (art and "" or "🛵 ") .. T("order.delivery")
 		elseif dineIn then
-			head.Fulfilment.Text = "🍴 " .. T("order.dine")
+			head.Fulfilment.Text = (art and "" or "🍴 ") .. T("order.dine")
 		else
-			head.Fulfilment.Text = "🛍 " .. T("order.takeout")
+			head.Fulfilment.Text = (art and "" or "🛍 ") .. T("order.takeout")
 		end
 		local card = slot.Card
 		card:SetAttribute("Deadline", t.deadline)

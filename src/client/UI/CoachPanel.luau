@@ -17,6 +17,8 @@ local Localize = require(Shared.Localization.Localize)
 local Net = require(Shared.Constants.Net)
 local Theme = require(script.Parent.Theme)
 local Kit = require(script.Parent.Kit)
+local UIImage = require(script.Parent.UIImage)
+local ProgressHUD = require(script.Parent.ProgressHUD)
 local CameraController = require(script.Parent.Parent.Controllers.CameraController)
 
 local player = Players.LocalPlayer
@@ -299,6 +301,44 @@ local function celebrateStep()
 	end)
 end
 
+-- 단계 레터링: 튜토리얼에서 새 단계가 시작될 때 한 번씩 화면 위쪽에 잠깐 띄운다.
+local bannerShown = {}
+local function bannerFor(key, args)
+	if key == "coach.takeOrder" then return "tut_first_customer" end
+	if key == "coach.takeButter" or key == "coach.applyButter" or key == "coach.placeOnGriddle" or key == "coach.flip" then return "tut_grill" end
+	if key == "coach.parkExtraOnTray" or key == "coach.pickUpPark" or key == "coach.parkOnTray" then return "tut_hold_cooked" end
+	if key == "coach.stack" then return (args and args.item == "Bread" and not bannerShown.tut_bread_on_board) and "tut_bread_on_board" or "tut_stack" end
+	if key == "coach.wrap" then return "tut_wrap" end
+	return nil
+end
+
+local function showBanner(id)
+	if not id or bannerShown[id] or not refs.banner then return end
+	bannerShown[id] = true
+	local banner = refs.banner
+	if not UIImage.apply(banner, id) then return end
+	local size = UIImage.size(id)
+	local height = refs.mobile and 38 or 52
+	banner.Size = UDim2.fromOffset(math.floor(size.X * height / size.Y), height)
+	banner.ImageTransparency = 0
+	Kit.pop(banner, 1.25)
+	local token = (banner:GetAttribute("Token") or 0) + 1
+	banner:SetAttribute("Token", token)
+	task.delay(2.2, function()
+		if banner:GetAttribute("Token") ~= token then return end
+		TweenService:Create(banner, TweenInfo.new(0.35), { ImageTransparency = 1 }):Play()
+		task.wait(0.36)
+		if banner:GetAttribute("Token") == token then banner.Visible = false end
+	end)
+end
+
+local function practiceIntro()
+	if player:GetAttribute("PracticeMode") == true and tourPage == 0 and player:GetAttribute("InKitchen") == true
+		and not (refs.welcome and refs.welcome.Visible) then
+		showBanner("tut_practice")
+	end
+end
+
 local function onCoach(key, args, targets, flags)
 	local previousKey = current.key
 	local wasPassive = current.flags and current.flags.passive
@@ -313,6 +353,7 @@ local function onCoach(key, args, targets, flags)
 		TweenService:Create(refs.scale, TweenInfo.new(0.22, Enum.EasingStyle.Back), { Scale = 1 }):Play()
 		-- 튜토리얼: 행동이 성공해 다음 단계로 넘어가면 짧게 칭찬하고, 새 대상이 화면 밖이면 시점을 돌려 보여 준다.
 		if tutorial and previousKey and not wasPassive and previousKey ~= "coach.waitCustomers" then celebrateStep() end
+		if tutorial and venue ~= "Shop" and tourPage == 0 then showBanner(bannerFor(key, current.args)) end
 		if tutorial and not current.flags.passive and typeof(current.targets[1]) == "Instance" then
 			CameraController.focus(current.targets[1])
 		end
@@ -333,6 +374,9 @@ local function refreshWelcomeText()
 	local shop = venue == "Shop"
 	local page = shop and 0 or welcomePage
 	refs.welcomeAmount.Visible = page == 2
+	local art = page == 1 and "tut_welcome" or page == 2 and "tut_start_truck" or page == 3 and "tut_startup_success" or nil
+	local hasArt = art ~= nil and UIImage.apply(refs.welcomeArt, art)
+	refs.welcomeTitle.Visible = not hasArt
 	refs.welcomeControls.Visible = page <= 1
 	refs.welcomeSkip.Visible = page <= 1
 	if shop then
@@ -544,6 +588,12 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	Kit.corner(tourLabel, Theme.Radius.Pill)
 	Kit.pad(tourLabel, 12, 0)
 	refs.tourLabel = tourLabel
+	local tourArt = UIImage.new(tourTop, "tut_kitchen_tour", { name = "LabelArt", size = UDim2.fromOffset(112, 28),
+		position = UDim2.fromOffset(0, -2) })
+	if tourArt then
+		tourArt.ScaleType = Enum.ScaleType.Fit
+		tourLabel.Visible = false
+	end
 	local tourCount = Kit.label(tourTop, { text = "", size = 15, color = Palette.ToastBrown })
 	tourCount.AnchorPoint = Vector2.new(1, 0)
 	tourCount.Position = UDim2.fromScale(1, 0)
@@ -619,11 +669,44 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 			tourPage = 0
 			touredByVenue[venue] = true
 			render()
+			practiceIntro()
 		end
 	end)
 	tourSkip.Activated:Connect(function()
 		tourPage = 0
 		touredByVenue[venue] = true
+		render()
+		practiceIntro()
+	end)
+
+	-- 단계 레터링 (안내 바 아래 가운데, 잠깐만)
+	local banner = Instance.new("ImageLabel")
+	banner.Name = "StepBanner"
+	banner.BackgroundTransparency = 1
+	banner.ScaleType = Enum.ScaleType.Fit
+	banner.AnchorPoint = Vector2.new(0.5, 0)
+	banner.Position = UDim2.new(0.5, 0, 0, mobile and 72 or 56)
+	banner.Visible = false
+	banner.ZIndex = Theme.Z.Floating
+	banner.Parent = gui
+	refs.banner = banner
+
+	-- 연습 모드: 손님 없이 토스트 하나 → 끝나면 축하하고 영업을 시작하게 한다
+	local wasPractice = player:GetAttribute("PracticeMode") == true
+	player:GetAttributeChangedSignal("PracticeMode"):Connect(function()
+		local practice = player:GetAttribute("PracticeMode") == true
+		if practice and not wasPractice then
+			bannerShown.tut_practice = nil
+		elseif wasPractice and not practice and tutorialDone() == false then
+			ProgressHUD.celebrate({
+				party = true,
+				art = "tut_first_customer",
+				title = T("practice.doneTitle"),
+				body = T("practice.doneBody"),
+				button = T("practice.doneButton"),
+			})
+		end
+		wasPractice = practice
 		render()
 	end)
 
@@ -740,6 +823,17 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	title.TextColor3 = Palette.ToastBrown
 	title.ZIndex = 22
 	title.Parent = card
+	-- 한글 레터링 제목 (첨부 에셋). 그림을 못 쓰면 위 글자 제목을 쓴다.
+	local titleArt = Instance.new("ImageLabel")
+	titleArt.Name = "TitleArt"
+	titleArt.LayoutOrder = 2
+	titleArt.BackgroundTransparency = 1
+	titleArt.ScaleType = Enum.ScaleType.Fit
+	titleArt.Size = UDim2.new(1, 0, 0, mobile and 40 or 58)
+	titleArt.Visible = false
+	titleArt.ZIndex = 22
+	titleArt.Parent = card
+	refs.welcomeArt = titleArt
 	-- 창업 대출 금액 (2쪽에서만)
 	local amount = Instance.new("TextLabel")
 	amount.Name = "Amount"
@@ -846,6 +940,7 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	player:GetAttributeChangedSignal("InKitchen"):Connect(function()
 		maybeStartTour()
 		render()
+		practiceIntro()
 	end)
 	player:GetAttributeChangedSignal("CoachEnabled"):Connect(render)
 	player:GetAttributeChangedSignal("Language"):Connect(function()

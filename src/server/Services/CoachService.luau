@@ -20,6 +20,7 @@ local CoachService = {}
 
 local lastSignature = {}
 local lastSent = {}
+local practiceParked = {} -- 연습 중 보관대를 한 번 써 봤는지 (보관 단계를 꼭 거치게)
 local OPEN_ORDER = { Accepted = true, Cooking = true, Ready = true }
 
 function CoachService:Init(S)
@@ -30,6 +31,7 @@ function CoachService:Start()
 	Players.PlayerRemoving:Connect(function(player)
 		lastSignature[player] = nil
 		lastSent[player] = nil
+		practiceParked[player] = nil
 	end)
 	Net.get("Tutorial").OnServerEvent:Connect(function(player, action, id)
 		local refs = self.S.PlotService:getTruck(player)
@@ -92,20 +94,72 @@ function CoachService:selectVenue(player: Player, isShop: boolean)
 	lastSent[player] = nil
 end
 
+----------------------------------------------------------------------------- 연습 모드
+-- 푸드트럭 첫 튜토리얼은 영업과 분리된 연습부터 한다: 손님 없이 연습 주문 하나를 천천히 만든다.
+-- 연습 중에는 재료가 타지 않고(CookingService), 시간 제한·재료비·평판 변화가 없다.
+-- 포장한 토스트를 손에 들면 연습 완료 → 영업창을 열고 첫 실제 손님을 받도록 안내한다.
+
+function CoachService.inPractice(player: Player?): boolean
+	return player ~= nil and player:GetAttribute("PracticeMode") == true
+end
+
+local function practiceTicket(S, player)
+	for _, t in S.OrderService:list(player.UserId) do
+		if t.practice and OPEN_ORDER[t.status] then return t end
+	end
+	return nil
+end
+
+function CoachService:ensurePracticeOrder(player: Player)
+	local S = self.S
+	if practiceTicket(S, player) then return end
+	local Progression = require(Shared.Config.Progression)
+	local ticket = S.OrderService:create(player.UserId, nil, Progression.TutorialMenu, nil, nil, "Takeout")
+	ticket.practice = true
+	ticket.tutorial = true
+	S.OrderService:accept(ticket, nil, nil)
+end
+
+function CoachService:finishPractice(player: Player)
+	local data = self.S.PlayerDataService:get(player)
+	if not data then return end
+	data.tutorial.practiceDone = true
+	self.S.PlayerDataService:markDirty(player)
+	local ticket = practiceTicket(self.S, player)
+	if ticket then
+		ticket.status = "Served"
+		self.S.OrderService:broadcast(player.UserId)
+		self.S.OrderService:removeLater(ticket)
+	end
+	-- 연습 토스트는 정리하고 빈손으로 영업을 시작한다
+	local held = self.S.ItemService:getHeld(player)
+	if held and (held.kind == "WrappedToast" or held.kind == "Toast") then
+		self.S.ItemService:destroy(self.S.ItemService:release(player))
+	end
+	practiceParked[player] = nil
+	player:SetAttribute("PracticeMode", false)
+	lastSignature[player] = nil
+end
+
 function CoachService:completeTutorial(player: Player, isShop: boolean, skipped: boolean?)
 	local data = self.S.PlayerDataService:get(player)
 	if not data then return end
 	local key = isShop and "shopDone" or "done"
 	if data.tutorial[key] then return end
 	data.tutorial[key] = true
-	if not isShop then data.tutorial.skipped = skipped == true end
+	if not isShop then
+		data.tutorial.skipped = skipped == true
+		data.tutorial.practiceDone = true
+		player:SetAttribute("PracticeMode", false)
+		local ticket = practiceTicket(self.S, player)
+		if ticket then self.S.OrderService:cancel(ticket) end
+	end
 	self.S.PlayerDataService:markDirty(player)
 	player:SetAttribute(isShop and "ShopTutorialDone" or "TutorialDone", true)
-	-- 첫 판매 뒤에도 연습 판매 몇 번은 "지금 할 일"을 켜 둔다(복잡한 메뉴를 순서대로 익히도록).
-	-- 건너뛰었거나 매장 튜토리얼이면 바로 끈다. 연습이 끝나면 ProgressionService가 끈다.
-	local practice = not skipped and not isShop and data.tutorial.coachAuto ~= false
-	if not practice then data.tutorial.coachAuto = false end
-	player:SetAttribute("CoachEnabled", practice)
+	-- 첫 판매 축하 → 주문서 펼치기 → 자유 플레이 안내(클라이언트) 뒤 튜토리얼을 완전히 끝낸다:
+	-- "지금 할 일"은 끄고, 필요하면 ? 버튼으로 다시 켠다.
+	data.tutorial.coachAuto = false
+	player:SetAttribute("CoachEnabled", false)
 	lastSignature[player] = nil
 	Feedback.notify(player, skipped and "notify.tutorialSkipped" or "notify.tutorialDone", nil, "good")
 end
@@ -114,6 +168,11 @@ function CoachService:restartTutorial(player: Player, isShop: boolean)
 	local data = self.S.PlayerDataService:get(player)
 	if not data then return end
 	data.tutorial[isShop and "shopDone" or "done"] = false
+	if not isShop then
+		data.tutorial.practiceDone = false
+		player:SetAttribute("PracticeMode", true)
+		practiceParked[player] = nil
+	end
 	-- 다시 하기: 설비 소개를 처음부터 다시 보여 준다
 	for id in data.tutorial.seen do
 		if string.sub(id, 1, 6) == "intro." then data.tutorial.seen[id] = nil end
@@ -150,6 +209,7 @@ function CoachService:snapshot(player: Player, refs)
 		pitcherOut = ts.pitcherOut,
 		wrapWaiting = ts.wrapWaiting ~= nil,
 		sauceReady = player:GetAttribute("SauceReady") == true,
+		practice = not refs.isShop and CoachService.inPractice(player),
 	}
 	local activeBoard = ts.boards[ts.activeBoard] or ts.board
 	if #activeBoard.layers == 0 then activeBoard = ts.board end
@@ -246,7 +306,20 @@ function CoachService:resolve(target, refs, ts): Instance?
 end
 
 function CoachService:update(player: Player, refs)
+	if not refs.isShop and CoachService.inPractice(player) and player:GetAttribute("InKitchen") == true then
+		self:ensurePracticeOrder(player)
+		local held = self.S.ItemService:getHeld(player)
+		if held and held.kind == "WrappedToast" then
+			self:finishPractice(player)
+		end
+	end
 	local snap, ts = self:snapshot(player, refs)
+	if snap.practice then
+		for _, tray in snap.tray do
+			if tray.item then practiceParked[player] = true end
+		end
+		snap.parkedOnce = practiceParked[player] == true
+	end
 	local r = Coach.next(snap, Menu)
 	local instances = {}
 	local names = {}

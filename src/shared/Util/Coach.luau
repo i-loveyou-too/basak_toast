@@ -78,7 +78,8 @@ function Coach.next(s, Menu)
 	if s.sauceReady then
 		return result("coach.sauceHere", { { kind = "board" } })
 	end
-	if not s.windowOpen then
+	-- 연습 모드는 영업과 분리: 영업창을 열지 않고 연습 주문 하나를 만든다
+	if not s.windowOpen and not s.practice then
 		return result("coach.openWindow", { { kind = "window" } })
 	end
 
@@ -229,6 +230,10 @@ function Coach.next(s, Menu)
 			end
 			-- 주문서 순서대로: 다음 층이면 쌓고, 아니면 보관대에 둔다(보관대가 꽉 찼을 때만 순서를 앞당겨 쌓는다).
 			local fallback = (need[k] or 0) > 0 and not freeTray(s) and (#board > 0 or k == "Bread") and (k ~= "Bread" or nextKind == "Bread")
+			-- 연습: 다 익은 재료를 처음 한 번은 보관대에 올려 보게 한다 (굽기 → 보관 → 조립 → 포장)
+			if s.practice and not s.parkedOnce and freeTray(s) then
+				return result("coach.parkExtraOnTray", { { kind = "tray", index = freeTray(s) } }, { item = k })
+			end
 			if k == nextKind or fallback then
 				return result("coach.stack", { { kind = "board" } }, { item = k })
 			end

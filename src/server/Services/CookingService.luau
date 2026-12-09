@@ -341,10 +341,19 @@ end
 
 function CookingService:step(dt: number)
 	for _, ts in self.trucks do
+		-- 연습 모드: 재료가 완벽하게 익은 상태에서 멈춘다(타지 않음)
+		local owner = ts.refs and ts.refs.owner
+		local practice = owner ~= nil and not ts.refs.isShop and owner:GetAttribute("PracticeMode") == true
 		for _, slot in ts.slots do
 			local item = slot.item
 			if item and item.cook then
-				item.cook[item.cook.down] += dt
+				local side = item.cook.down
+				local value = item.cook[side] + dt
+				if practice then
+					local profile = Doneness.profile(item.kind, side)
+					if profile then value = math.min(value, math.max(item.cook[side], profile.perfectEnd)) end
+				end
+				item.cook[side] = value
 			end
 		end
 	end

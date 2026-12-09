@@ -348,7 +348,9 @@ function CustomerService:spawn(truckId: string)
 			c.deadline = now() + CFG.OrderingPatience
 			c.ticket = self.S.OrderService:create(owner.UserId, c.id, c.menuId, c.deadline, CFG.OrderingPatience, c.fulfilment)
 		end
-		self:setBubble(c, "❗", 1) -- 주문할 준비가 됐다는 작은 표시
+		-- 머리 위 말풍선에 주문한 완성 토스트를 그린다 (클라이언트 CustomerBubbleController)
+		model:SetAttribute("OrderMenu", c.menuId)
+		self:setBubble(c, " ", 1)
 		Feedback.fx(owner, "Order", model:GetPivot().Position)
 	end)
 end
@@ -367,6 +369,7 @@ function CustomerService:leave(c, mood: string)
 		store.spots[c.spot] = nil
 		if not refs.isShop then self:advanceLine(c.truckId) end
 	end
+	c.model:SetAttribute("OrderMenu", nil)
 	if mood == "happy" then
 		self:setBubble(c, "😋", nil)
 	elseif mood == "meh" then
@@ -478,7 +481,9 @@ function CustomerService:tick()
 			if refs.plan.devices.Kiosk then self:tickKiosk(refs, store) end
 			if refs.plan.devices.DeliveryTablet and not inTutorial(refs) then Delivery.tick(self.S, refs, store, t) end
 		end
-		if store.open and refs.owner and t >= store.nextSpawn then
+		-- 연습 모드(첫 튜토리얼)에는 손님이 오지 않는다
+		local practice = not refs.isShop and refs.owner ~= nil and refs.owner:GetAttribute("PracticeMode") == true
+		if store.open and refs.owner and not practice and t >= store.nextSpawn then
 			if inTutorial(refs) then
 				store.nextSpawn = t + 2
 				if self:activeCount(truckId) == 0 then
@@ -538,7 +543,8 @@ function CustomerService:acceptGuest(player, refs, c)
 	end
 	c.state = refs.isShop and "MovingToWait" or "Waiting"
 	model:SetAttribute("State", c.state)
-	self:setBubble(c, "", 1)
+	c.model:SetAttribute("OrderMenu", c.menuId)
+	self:setBubble(c, " ", 1)
 	local message = c.channel == "Kiosk" and "notify.kioskPaid" or "notify.orderTaken"
 	Feedback.notify(player, message, { menu = menuName }, "good")
 	Feedback.fx(player, "Order")
