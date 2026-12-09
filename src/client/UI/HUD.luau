@@ -2640,8 +2640,8 @@ function applyAssembly()
 		if menu then
 			local total = #menu.layers
 			local tutorial = player:GetAttribute("VenueType") ~= "Shop" and player:GetAttribute("TutorialDone") == false
-			local progress = tutorial and tutorialAssembly
-			local active = not tutorial or (progress and progress.id == slot:GetAttribute("OrderId"))
+			local progress = tutorial and tutorialAssembly or nil
+			local active = not tutorial or (progress ~= nil and progress.id == slot:GetAttribute("OrderId"))
 			local done = active and (tutorial and progress.done or Menu.matchingPrefix(menu.layers, placed)) or 0
 			local canContinue = active and (tutorial and progress.valid or not tutorial and done == #placed)
 			local thumb = card.Head:FindFirstChild("Thumb")

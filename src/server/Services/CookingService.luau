@@ -1148,7 +1148,8 @@ function CookingService:releaseStaffSlot(ts, slot, discard)
 end
 
 function CookingService:reserveStaffBoard(ts, job)
-	for index = 0, #ts.holdingSlots + #ts.refs.extraBoards do
+	local first = self:singleBoard(ts) and 1 or 0
+	for index = first, #ts.holdingSlots + #ts.refs.extraBoards do
 		local board = ts.boards[index]
 		local tray = ts.holdingSlots[index]
 		if board and board.part.CanQuery and #board.layers == 0 and not board.staffJob and (not tray or not tray.item) then

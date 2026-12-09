@@ -113,7 +113,8 @@ function Coach.next(s, Menu)
 		and (#held.layers ~= #recipe or Menu.matchingPrefix(recipe, held.layers) ~= #recipe) then
 		return result("coach.trash", { station("Trash") })
 	end
-	if s.singleBoard and s.toastTray and active and not held then
+	if s.singleBoard and s.toastTray and active then
+		if held then return putAway(s, held) end
 		return result("coach.takeStoredToast", { { kind = "tray", index = s.toastTray } })
 	end
 
