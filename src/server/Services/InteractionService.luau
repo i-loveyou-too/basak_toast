@@ -72,7 +72,7 @@ function InteractionService:onInteract(player: Player, target, mode, ticketId)
 	if not root or not pos or (pos - root.Position).Magnitude > Cooking.InteractRange then
 		return
 	end
-	if self.S.ItemService:isBusy(player) then
+	if kind ~= "Window" and self.S.ItemService:isBusy(player) then
 		return
 	end
 

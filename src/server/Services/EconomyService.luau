@@ -176,8 +176,8 @@ function EconomyService:earnSale(player: Player, price: number, tip: number, fee
 	self.S.PlayerDataService:markDirty(player)
 end
 
-function EconomyService:recordWaste(player: Player)
-	self:ledger(player).wasted += 1
+function EconomyService:recordWaste(player: Player, count: number?)
+	self:ledger(player).wasted += count or 1
 end
 
 function EconomyService:netProfit(player: Player): number

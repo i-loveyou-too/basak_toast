@@ -95,6 +95,7 @@ end
 
 function ItemService:setBusy(player: Player, value: boolean)
 	self.busy[player.UserId] = value or nil
+	player:SetAttribute("KitchenBusy", value)
 end
 
 local function bumpVersion(player: Player)
@@ -112,6 +113,7 @@ function ItemService:hold(player: Player, item)
 	model.Parent = heldFolder
 	player:SetAttribute("Held", item.kind)
 	player:SetAttribute("HeldCooked", item.cook ~= nil and item.cook.flips > 0)
+	player:SetAttribute("HeldHeated", item.cook ~= nil and (item.cook.a > 0 or item.cook.b > 0))
 	bumpVersion(player)
 end
 
@@ -125,6 +127,7 @@ function ItemService:release(player: Player)
 	end
 	player:SetAttribute("Held", "")
 	player:SetAttribute("HeldCooked", false)
+	player:SetAttribute("HeldHeated", false)
 	bumpVersion(player)
 	return item
 end
@@ -141,7 +144,7 @@ function ItemService:clearPlayer(player: Player)
 	if item then
 		self:destroy(item)
 	end
-	self.busy[player.UserId] = nil
+	self:setBusy(player, false)
 end
 
 -- 토스트 모델: 조리대 재료 모델들을 하나로 묶는다

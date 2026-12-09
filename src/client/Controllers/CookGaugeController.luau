@@ -2,6 +2,7 @@
 -- 조리 게이지: 철판 위 재료 바로 위에 굽기 진행 막대와 상태 문구를 띄운다(내 주방 재료만).
 --   크림(생) → 연노랑(덜 익음) → 초록(적정) → 주황(타기 직전) → 빨강(탐) 구간 위로 표시점이 움직인다.
 --   "뒤집어요!" · "완성!" · "곧 타요!" · "탔어요" · "굳는 중" · "틀 빼기!"처럼 지금 할 일을 짧게 알려 준다.
+--   완벽해요·타버렸어요 알림도 따로 띄우지 않고 이 게이지 문구가 그 순간 크게 튀어 오르는 것으로 통합한다.
 -- 서버는 면이 바뀔 때만 (CookBase, CookSince)를 보내고, 여기서 시간을 보간한다(네트워크 부담 최소화).
 
 local Players = game:GetService("Players")
@@ -18,7 +19,9 @@ local UIImage = require(script.Parent.Parent.UI.UIImage)
 local player = Players.LocalPlayer
 local CookGauge = {}
 
-local WIDTH, BAR_H = 66, 9
+local WIDTH, BAR_H, HEIGHT = 54, 7, 28
+local POP_TIME = 0.45 -- 완성·탐으로 바뀌는 순간 게이지가 커졌다 돌아오는 시간
+local EGG_NOTE_TIME = 1.4 -- 계란 틀을 뺀 직후 "깔끔해요"/"퍼졌어요"를 보여 주는 시간
 local COLORS = {
 	Raw = Color3.fromHex("F4E9D6"),
 	Undercooked = Color3.fromHex("F2DFA0"),
@@ -52,8 +55,8 @@ local function build(model)
 	if not anchor then return nil end
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "BasakCookGauge"
-	gui.Size = UDim2.fromOffset(WIDTH + 8, 34)
-	gui.StudsOffsetWorldSpace = Vector3.new(0, 0.75, 0)
+	gui.Size = UDim2.fromOffset(WIDTH + 8, HEIGHT)
+	gui.StudsOffsetWorldSpace = Vector3.new(0, 0.6, 0)
 	gui.AlwaysOnTop = true
 	gui.LightInfluence = 0
 	gui.MaxDistance = 40
@@ -67,10 +70,10 @@ local function build(model)
 	text.BackgroundTransparency = 0.05
 	text.AnchorPoint = Vector2.new(0.5, 0)
 	text.Position = UDim2.fromScale(0.5, 0)
-	text.Size = UDim2.fromOffset(0, 16)
+	text.Size = UDim2.fromOffset(0, 14)
 	text.AutomaticSize = Enum.AutomaticSize.X
 	text.Font = Theme.Font.Display
-	text.TextSize = 12
+	text.TextSize = 11
 	text.TextColor3 = Theme.Color.Text
 	text.Parent = gui
 	local tc = Instance.new("UICorner")
@@ -116,7 +119,7 @@ local function build(model)
 	marker.ZIndex = 2
 	marker.Parent = bar
 
-	return { gui = gui, text = text, bar = bar, marker = marker, segments = segments, layout = nil }
+	return { gui = gui, text = text, bar = bar, marker = marker, segments = segments, layout = nil, state = nil, popAt = 0 }
 end
 
 -- 구간 폭을 굽기 프로필에 맞춘다 (같은 프로필이면 다시 계산하지 않음)
@@ -166,7 +169,7 @@ local function update(model, g, now)
 		UIImage.setText(g.text, T(set and "gauge.lift" or "gauge.setting"))
 		g.text.BackgroundColor3 = set and Theme.Color.Primary or Theme.Color.Surface
 		pulse = set and 1 + 0.08 * math.abs(math.sin(now * 6)) or 1
-		g.gui.Size = UDim2.fromOffset((WIDTH + 8) * pulse, 34 * pulse)
+		g.gui.Size = UDim2.fromOffset((WIDTH + 8) * pulse, HEIGHT * pulse)
 		return true
 	end
 
@@ -182,6 +185,17 @@ local function update(model, g, now)
 	elseif state == "Burnt" then
 		key, bg = "gauge.burnt", COLORS.Burnt
 	end
+	-- 완벽·탐으로 바뀌는 순간: 별도 팝업 대신 게이지 자체를 잠깐 크게
+	if state ~= g.state then
+		if g.state ~= nil and (state == "Perfect" or state == "Burnt") then g.popAt = now end
+		g.state = state
+	end
+	-- 계란 틀을 뺀 직후 잠깐 모양 결과를 같은 자리에 보여 준다
+	local lifted = kind == "Egg" and model:GetAttribute("EggLiftedAt")
+	if lifted and now - lifted < EGG_NOTE_TIME and state ~= "Burnt" then
+		local early = model:GetAttribute("EggLiftedEarly") == true
+		key, bg = early and "gauge.eggRunny" or "gauge.eggNice", early and COLORS.Overcooked or COLORS.Perfect
+	end
 	local art = key == "gauge.done" and "fx_golden" or key == "gauge.burnt" and "fx_burned" or nil
 	UIImage.setText(g.text, T(key), art)
 	g.text.BackgroundColor3 = bg
@@ -189,7 +203,9 @@ local function update(model, g, now)
 	if state == "Perfect" or state == "Overcooked" then
 		pulse = 1 + (state == "Overcooked" and 0.12 or 0.07) * math.abs(math.sin(now * (state == "Overcooked" and 9 or 5)))
 	end
-	g.gui.Size = UDim2.fromOffset((WIDTH + 8) * pulse, 34 * pulse)
+	local pop = now - g.popAt
+	if pop < POP_TIME then pulse = math.max(pulse, 1 + 0.35 * math.sin(math.pi * pop / POP_TIME)) end
+	g.gui.Size = UDim2.fromOffset((WIDTH + 8) * pulse, HEIGHT * pulse)
 	return true
 end
 

@@ -299,12 +299,18 @@ function Service:kitchenTask(state, worker)
 		elseif roles.Pack and job.meal.kind == "Toast" and job.ticket.fulfilment == "Takeout" and not ts.wrapBusy
 			and not ts.wrapWaiting and not ts.staffWrap then
 			ts.staffWrap = job
+			S.CookingService:updateWrapStation(ts)
 			self:run(state, worker, "Pack", job, nil, function(valid, duration, speed)
 				if not approach(refs, worker, refs.wrapPoint.Position, speed) then return "route" end
 				if not valid() then return end
 				Visual.reach(worker.model)
 				return valid() and Kitchen.pack(S, state, job, valid, duration)
-			end, function() if ts.staffWrap == job then ts.staffWrap = nil end end)
+			end, function()
+				if ts.staffWrap == job then
+					ts.staffWrap = nil
+					S.CookingService:updateWrapStation(ts)
+				end
+			end)
 			return true
 		end
 		if job.meal.kind == "Toast" and job.ticket.fulfilment == "Takeout" then

@@ -78,7 +78,10 @@ function Kitchen.discard(S, state)
 		end
 	end
 	if job.board and job.board.staffJob == job then S.CookingService:releaseStaffBoard(job.board) end
-	if ts.staffWrap == job then ts.staffWrap = nil end
+	if ts.staffWrap == job then
+		ts.staffWrap = nil
+		S.CookingService:updateWrapStation(ts)
+	end
 	for _, item in job.parts do S.ItemService:destroy(item) end
 	if job.meal then S.ItemService:destroy(job.meal) end
 	if waste then S.EconomyService:recordWaste(state.owner) end

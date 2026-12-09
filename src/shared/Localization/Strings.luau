@@ -876,10 +876,12 @@ local Strings = {
 	},
 }
 
--- UI/UX 리뉴얼 문구를 병합한다 (같은 키는 StringsUX가 우선).
-for lang, entries in require(script.Parent.StringsUX) do
-	for key, value in entries do
-		Strings[lang][key] = value
+-- UI/UX 리뉴얼 문구를 병합한다 (같은 키는 StringsUX가 우선). 영업 흐름 문구(StringsShift)가 마지막.
+for _, extra in { require(script.Parent.StringsUX), require(script.Parent.StringsShift) } do
+	for lang, entries in extra do
+		for key, value in entries do
+			Strings[lang][key] = value
+		end
 	end
 end
 

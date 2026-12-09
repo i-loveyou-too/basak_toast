@@ -121,53 +121,57 @@ function CookingService:setupTruck(refs)
 	self.trucks[refs.id] = ts
 	self:updateRack(ts)
 	self:updateButter(ts)
+	self:updateWrapStation(ts)
 	return ts
 end
 
-function CookingService:resetTruck(truckId: string)
+function CookingService:resetTruck(truckId: string): number
 	local ts = self.trucks[truckId]
-	if not ts then
-		return
+	if not ts then return 0 end
+
+	local wasted = 0
+	local function discard(item)
+		if not item then return end
+		if item.kind ~= "EggMold" and item.kind ~= "EggPitcher" then wasted += 1 end
+		IS:destroy(item)
 	end
+
+	local owner = ts.refs.owner
+	if owner and owner:GetAttribute("TruckId") == truckId then
+		discard(IS:release(owner))
+		IS:setBusy(owner, false)
+		owner:SetAttribute("SauceReady", false)
+	end
+
+	ts.butter = 0
 	for _, slot in ts.slots do
-		if slot.item then
-			IS:destroy(slot.item)
-		end
-		if slot.mold then
-			IS:destroy(slot.mold)
-		end
-		slot.item, slot.mold = nil, nil
+		discard(slot.item)
+		IS:destroy(slot.mold)
+		slot.item, slot.mold, slot.staffJob = nil, nil, nil
+		slot.part:SetAttribute("StaffReserved", nil)
 		self:updateSlot(slot)
 	end
 	for _, board in ts.boards do
-		for _, layer in board.layers do IS:destroy(layer) end
-		board.layers = {}
-		self:updateBoard(board)
+		if #board.layers > 0 then wasted += 1 end
+		self:releaseStaffBoard(board)
 	end
 	for _, tray in ts.holdingSlots do
-		if tray.item then IS:destroy(tray.item) end
+		discard(tray.item)
 		tray.item = nil
-		tray.part:SetAttribute("Occupied", false)
 		tray.part:SetAttribute("StoredKind", "")
 	end
+
+	discard(ts.wrapping)
+	discard(ts.wrapWaiting)
+	ts.wrapBusy, ts.wrapping, ts.wrapWaiting, ts.staffWrap = false, nil, nil, nil
+	self:updateWrapStation(ts)
+	ts.gauged = {}
 	ts.activeBoard = 0
-	if ts.refs.owner then ts.refs.owner:SetAttribute("SauceReady", false) end
 	ts.molds = ts.moldCapacity
 	ts.pitcherOut = false
-	ts.butter = 0
-	for _, slot in ts.slots do
-		self:updateSlot(slot)
-	end
-	ts.wrapBusy = false
-	ts.wrapping = nil
-	if ts.wrapWaiting then
-		IS:destroy(ts.wrapWaiting)
-		ts.wrapWaiting = nil
-	end
-	for _, child in ts.refs.itemsFolder:GetChildren() do
-		child:Destroy()
-	end
 	self:updateRack(ts)
+	ts.refs.itemsFolder:ClearAllChildren()
+	return wasted
 end
 
 ----------------------------------------------------------------------------- 표시 상태
@@ -186,10 +190,12 @@ end
 
 function CookingService:updateRack(ts)
 	local rack = ts.refs.stations.MoldRack
+	rack:SetAttribute("Available", ts.molds > 0)
 	for i = 1, Equipment.Items.EggMolds.capacity do
 		setVisible(rack:FindFirstChild("Mold" .. i), i <= ts.molds)
 	end
 	local home = ts.refs.stations.PitcherHome
+	home:SetAttribute("Available", not ts.pitcherOut)
 	setVisible(home:FindFirstChild("Pitcher"), not ts.pitcherOut)
 end
 
@@ -270,14 +276,11 @@ function CookingService:boardHeight(board): number
 	return h
 end
 
+-- 완성 판정: 맨 아래 식빵 위에 재료를 올리고 마지막 식빵을 덮은 순간.
+-- 레시피와 달라도 완성으로 확정한다(품질·정확도는 판매 때 기존 방식으로 판정).
 function CookingService:boardComplete(board): boolean
 	local layers = board.layers
-	if #layers < 5 or layers[1].kind ~= "Bread" then return false end
-	local bread = 0
-	for _, layer in layers do
-		if layer.kind == "Bread" then bread += 1 end
-	end
-	return bread >= 2
+	return #layers >= 3 and layers[1].kind == "Bread" and layers[#layers].kind == "Bread"
 end
 
 local function tutorialRecipe(self, ts)
@@ -290,6 +293,39 @@ local function canAddTutorialLayer(recipe, layers, kind)
 	return not recipe or (Menu.matchingPrefix(recipe, layers) == #layers and recipe[#layers + 1] == kind)
 end
 
+-- 완성된 토스트는 재료를 하나의 묶음 모델로 합친다. 어느 재료를 눌러도 묶음 전체가 대상이 되고
+-- (호버 강조도 토스트 전체), 서버는 잠긴 도마에서 재료 추가·분해를 받지 않는다.
+function CookingService:lockBoard(board)
+	local first = board.layers[1]
+	if not first or not first.model then return end
+	local group = board.group
+	if not group or not group.Parent then
+		group = Instance.new("Model")
+		group.Name = "AssembledToast"
+		group.Parent = first.model.Parent
+		board.group = group
+	end
+	group:SetAttribute("Interact", "Board")
+	group:SetAttribute("BoardIndex", board.index)
+	group:SetAttribute("TruckId", first.truckId)
+	group:SetAttribute("Complete", true)
+	group:SetAttribute("Count", #board.layers)
+	for _, layer in board.layers do
+		if layer.model then
+			layer.model:SetAttribute("Interact", nil)
+			layer.model.Parent = group
+		end
+	end
+end
+
+function CookingService:unlockBoard(board)
+	board.locked = false
+	if board.group then
+		board.group:Destroy()
+		board.group = nil
+	end
+end
+
 function CookingService:updateBoard(board, ts)
 	board.part:SetAttribute("Count", #board.layers)
 	-- 클라이언트 주문 카드가 '조립 진행도'를 보여 줄 수 있게 쌓인 순서를 공개한다 (표시 전용)
@@ -299,7 +335,9 @@ function CookingService:updateBoard(board, ts)
 	local recipe = ts and board == ts.board and tutorialRecipe(self, ts)
 	local complete = recipe and Menu.matchingPrefix(recipe, board.layers) == #recipe and #board.layers == #recipe
 	if not recipe then complete = self:boardComplete(board) end
-	board.part:SetAttribute("Complete", complete)
+	board.part:SetAttribute("Complete", complete == true)
+	board.locked = complete == true
+	if board.locked then self:lockBoard(board) end
 	local top = board.layers[#board.layers]
 	board.part:SetAttribute("Top", top and top.kind or "")
 	board.part:SetAttribute("Occupied", #board.layers > 0)
@@ -420,7 +458,6 @@ function CookingService:refresh()
 						if state == "Perfect" then
 							Feedback.fx(owner, "Ding", pos)
 						elseif state == "Overcooked" then
-							Feedback.notify(owner, "notify.aboutToBurn", { item = item.kind }, "bad")
 							Feedback.fx(owner, "Warning", pos)
 						elseif state == "Burnt" then
 							Feedback.fx(owner, "Burnt", pos)
@@ -485,6 +522,7 @@ function CookingService:placeCookable(ts, slot, item, player)
 	end
 	item.model:SetAttribute("Interact", "Item")
 	item.model:SetAttribute("OnHoldingTray", false)
+	item.model:SetAttribute("StaffReserved", slot.staffJob ~= nil)
 	item.model.Parent = ts.refs.itemsFolder
 	item.model:PivotTo(slotTop(slot) * CFrame.Angles(0, math.rad(math.random(-4, 4)), 0))
 	self:attachSteam(item, true)
@@ -526,6 +564,7 @@ function CookingService:placeMold(ts, slot, mold, player)
 	slot.mold = mold
 	mold.slot = slot
 	mold.location = "Griddle"
+	mold.model:SetAttribute("StaffReserved", slot.staffJob ~= nil)
 	mold.model.Parent = ts.refs.itemsFolder
 	mold.model:PivotTo(slotTop(slot))
 	self:updateSlot(slot)
@@ -781,14 +820,15 @@ function CookingService:clickMold(player, ts, mold)
 	local egg = slot.item
 	if egg and egg.kind == "Egg" and egg.inMold then
 		egg.inMold = false
-		if egg.cook.a < Cooking.EggSetTime then
+		local early = egg.cook.a < Cooking.EggSetTime
+		egg.model:SetAttribute("EggLiftedEarly", early)
+		egg.model:SetAttribute("EggLiftedAt", workspace:GetServerTimeNow())
+		if early then
 			egg.shape = Cooking.EggRunnyShapeQuality
 			ItemVisuals.addSpill(egg.model)
 			self:applyVisual(egg)
-			Feedback.notify(player, "notify.eggRunny", nil, "bad")
 		else
 			egg.shape = 1
-			Feedback.notify(player, "notify.eggNice", nil, "good")
 		end
 	end
 	slot.mold = nil
@@ -829,6 +869,7 @@ end
 -- 뒤집기: 살짝 튀어 오르며 180도 회전 → 착지 순간 Down/Up 색을 교환
 function CookingService:flip(player, item)
 	item.animating = true
+	item.model:SetAttribute("Flipping", true)
 	item.cook.flips += 1
 	local model = item.model
 	local base = model:GetPivot()
@@ -842,7 +883,9 @@ function CookingService:flip(player, item)
 		item.cook.down = item.cook.down == "a" and "b" or "a"
 		self:applyVisual(item)
 		Anim.pivot(model, base, 0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		if not model.Parent then return end
 		item.animating = false
+		model:SetAttribute("Flipping", false)
 	end)
 end
 
@@ -856,6 +899,14 @@ end
 function CookingService:useBoard(player, ts, board)
 	local single = self:singleBoard(ts) and board.index ~= 0
 	local recipe = board == ts.board and tutorialRecipe(self, ts) or nil
+	if board.locked and #board.layers > 0 then
+		-- 완성된 토스트: 재료 추가·소스·분해 없이 토스트 전체만 집는다
+		if not single then ts.activeBoard = board.index end
+		if player:GetAttribute("SauceReady") == true or IS:getHeld(player) then
+			return Feedback.notify(player, "notify.toastLocked", nil, "info")
+		end
+		return self:takeToast(player, ts, board)
+	end
 	if player:GetAttribute("SauceReady") == true then
 		if single then return Feedback.notify(player, "notify.mainBoardOnly", nil, "info") end
 		return self:applySauce(player, ts, board)
@@ -911,10 +962,10 @@ H.SauceBottle = function(self, player, ts)
 	end
 	local hasBase = false
 	if self:singleBoard(ts) then
-		hasBase = #ts.board.layers > 0
+		hasBase = #ts.board.layers > 0 and not ts.board.locked
 	else
 		for _, board in ts.boards do
-			if #board.layers > 0 then hasBase = true break end
+			if #board.layers > 0 and not board.locked then hasBase = true break end
 		end
 	end
 	if not hasBase then
@@ -933,6 +984,9 @@ function CookingService:applySauce(player, ts, board)
 		return Feedback.notify(player, "notify.mainBoardOnly", nil, "info")
 	end
 	local layers = board.layers
+	if board.locked then
+		return Feedback.notify(player, "notify.toastLocked", nil, "info")
+	end
 	if not canAddTutorialLayer(tutorialRecipe(self, ts), layers, "Sauce") then
 		player:SetAttribute("SauceReady", false)
 		return Feedback.notify(player, "notify.tutorialLayer", nil, "info")
@@ -957,6 +1011,7 @@ function CookingService:finishToast(player, ts, board)
 	local layers = board.layers
 	board.layers = {}
 	local toast = IS:createToast(player, ts.id, layers, board.top)
+	self:unlockBoard(board)
 	self:updateBoard(board)
 	return toast
 end
@@ -964,6 +1019,12 @@ end
 function CookingService:takeToast(player, ts, board)
 	IS:hold(player, self:finishToast(player, ts, board))
 	Feedback.fx(player, "Pick")
+end
+
+function CookingService:updateWrapStation(ts)
+	local station = ts.refs.stations.WrapStation
+	station:SetAttribute("Busy", ts.wrapBusy or ts.staffWrap ~= nil)
+	station:SetAttribute("Ready", ts.wrapWaiting ~= nil)
 end
 
 function CookingService:beginWrap(player, ts, held)
@@ -1000,17 +1061,16 @@ H.WrapStation = function(self, player, ts)
 	end
 	ts.wrapBusy = true
 	ts.wrapping = held
+	self:updateWrapStation(ts)
 	IS:setBusy(player, true)
 	IS:release(player)
 	self:beginWrap(player, ts, held)
 	local model = held.model
 	task.delay(0.6, function()
-		if ts.wrapping ~= held then
-			IS:destroy(held)
-			return
-		end
+		if ts.wrapping ~= held then return end
 		ts.wrapping = nil
 		ts.wrapBusy = false
+		self:updateWrapStation(ts)
 		IS:setBusy(player, false)
 		if not player.Parent or not model.Parent then
 			IS:destroy(held)
@@ -1022,6 +1082,7 @@ H.WrapStation = function(self, player, ts)
 			-- 그 사이 손이 찼다면 포장대 위에 둔다 (빈손으로 포장대 클릭 시 집기)
 			held.location = "Station"
 			ts.wrapWaiting = held
+			self:updateWrapStation(ts)
 			return
 		end
 		IS:hold(player, held)
@@ -1034,6 +1095,7 @@ H.WrapStation = function(self, player, ts, target)
 	local waiting = ts.wrapWaiting
 	if waiting and not IS:getHeld(player) then
 		ts.wrapWaiting = nil
+		self:updateWrapStation(ts)
 		IS:hold(player, waiting)
 		return Feedback.fx(player, "Pick")
 	end
@@ -1162,6 +1224,7 @@ end
 
 function CookingService:releaseStaffBoard(board)
 	for _, item in board.layers do IS:destroy(item) end
+	self:unlockBoard(board)
 	board.layers, board.staffJob = {}, nil
 	board.part:SetAttribute("StaffReserved", nil)
 	self:updateBoard(board)

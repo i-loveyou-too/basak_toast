@@ -114,8 +114,9 @@ local function hintFor(target: Instance): string?
 		return nil
 	elseif kind == "HoldingSlot" then
 		if (target:GetAttribute("Count") or 0) > 0 then
+			if target:GetAttribute("Complete") then return empty and T("hint.takeToast") or T("hint.toastLocked") end
 			if STACKABLE[held] then return T("hint.stack") end
-			return target:GetAttribute("Complete") and T("hint.takeToast") or T("hint.undoLayer")
+			return T("hint.undoLayer")
 		end
 		if empty then
 			if target:GetAttribute("StoredKind") == "WrappedToast" then return T("hint.trayTakeReady") end
@@ -150,6 +151,9 @@ local function hintFor(target: Instance): string?
 		end
 		return T("hint.flip") .. "  ·  " .. state
 	elseif kind == "Board" then
+		if target:GetAttribute("Complete") then
+			return empty and T("hint.takeToast") or T("hint.toastLocked")
+		end
 		if STACKABLE[held] then
 			return T("hint.stack")
 		end

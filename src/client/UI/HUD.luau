@@ -1086,13 +1086,6 @@ local function mountTopHUD(safe, cash, status, mobile)
 	local buttons = { refs.recipeButton, refs.settingsButton, refs.shopButton, refs.venueButton, refs.help, refs.exit }
 	if refs.devButton then table.insert(buttons, refs.devButton) end
 
-	if mobile then
-		refs.toasts.Position = UDim2.new(0.5, 0, 1, -44)
-		refs.toasts.Size = UDim2.new(1, 0, 0, 36)
-		local toastBounds = Instance.new("UISizeConstraint")
-		toastBounds.MaxSize = Vector2.new(456, 36)
-		toastBounds.Parent = refs.toasts
-	end
 	refs.settingsPanel.AnchorPoint = Vector2.new(0.5, 0.5)
 	refs.settingsPanel.Position = UDim2.fromScale(0.5, 0.5)
 	refs.settingsPanel.ZIndex = 20
@@ -1363,16 +1356,16 @@ function HUD.init()
 	cs.Thickness = 1.5
 	refs.crosshair = cross
 
-	-- 하단: 상호작용 안내 + 손 상태
+	-- 왼쪽 아래 고정: 상황별 조작법(행동 버튼·안내) + 손에 든 재료. 조리대 가운데를 가리지 않게 작게 둔다.
 	local bottom = Instance.new("Frame")
 	bottom.Name = "Bottom"
 	bottom.BackgroundTransparency = 1
-	bottom.AnchorPoint = Vector2.new(0.5, 1)
-	bottom.Position = UDim2.new(0.5, 0, 1, -8)
-	bottom.Size = UDim2.fromOffset(600, 110)
+	bottom.AnchorPoint = Vector2.new(0, 1)
+	bottom.Position = UDim2.new(0, 0, 1, -4)
+	bottom.Size = UDim2.fromOffset(mobile and 300 or 440, 110)
 	bottom.Parent = safe
 	local bl = Instance.new("UIListLayout")
-	bl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	bl.HorizontalAlignment = Enum.HorizontalAlignment.Left
 	bl.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	bl.Padding = UDim.new(0, 6)
 	bl.SortOrder = Enum.SortOrder.LayoutOrder
@@ -1380,19 +1373,19 @@ function HUD.init()
 
 	local hint = pill("Hint", bottom)
 	hint.LayoutOrder = 1
-	hint.Size = UDim2.fromOffset(0, 38)
+	hint.Size = UDim2.fromOffset(0, 30)
 	hint.BackgroundColor3 = Palette.ButterYellow
 	hint.Visible = false
-	local hintText = label(hint, "", 19)
+	local hintText = label(hint, "", 15)
 	hintText.Position = UDim2.fromScale(0, 0.5)
 	hintText.AnchorPoint = Vector2.new(0, 0.5)
 	refs.hint, refs.hintText = hint, hintText
 
 	local held = pill("Held", bottom)
 	held.LayoutOrder = 2
-	held.Size = UDim2.fromOffset(0, 32)
+	held.Size = UDim2.fromOffset(0, 26)
 	held.Visible = false
-	local heldText = label(held, "", 16, Palette.BrownSoft)
+	local heldText = label(held, "", 14, Palette.BrownSoft)
 	heldText.Position = UDim2.fromScale(0, 0.5)
 	heldText.AnchorPoint = Vector2.new(0, 0.5)
 	refs.held, refs.heldText = held, heldText
@@ -1414,22 +1407,22 @@ function HUD.init()
 	else
 		actionBar.LayoutOrder = 0
 		actionBar.Parent = bottom
-		Kit.list(actionBar, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Center)
+		Kit.list(actionBar, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left)
 	end
 	refs.actionBar = actionBar
 	refs.actionButtons = {}
 
-	-- 알림 (화면 상단 중앙)
+	-- 일반 알림: 우측 상단 여백(오른쪽 아이콘 줄 왼쪽). 최신 알림이 맨 위.
 	local toasts = Instance.new("Frame")
 	toasts.Name = "Toasts"
 	toasts.BackgroundTransparency = 1
-	toasts.AnchorPoint = Vector2.new(0.5, 1)
-	toasts.Position = UDim2.new(0.5, 0, 1, -128)
-	toasts.Size = UDim2.fromOffset(620, 170)
+	toasts.AnchorPoint = Vector2.new(1, 0)
+	toasts.Position = UDim2.new(1, -(ICON_HIT + 8), 0, 0)
+	toasts.Size = UDim2.fromOffset(mobile and 260 or 320, 170)
 	toasts.Parent = safe
 	local tl = Instance.new("UIListLayout")
-	tl.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	tl.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	tl.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	tl.VerticalAlignment = Enum.VerticalAlignment.Top
 	tl.Padding = UDim.new(0, 6)
 	tl.SortOrder = Enum.SortOrder.LayoutOrder
 	tl.Parent = toasts
@@ -1862,6 +1855,15 @@ function HUD.init()
 	end)
 	local closeProgression = mountProgression(safe, book, refs.settingsPanel)
 	refs.levelBadge, refs.opsPanel, refs.goalsSheet = ProgressHUD.mount(safe, gui, { mobile = mobile, showProgression = refs.showProgression })
+	-- 알림은 우측 상단: 주방 밖 운영 패널이 같은 자리에 뜨면 그 아래로 내린다
+	local function placeToasts()
+		local ops = refs.opsPanel
+		local y = ops and ops.Visible and ops.AbsoluteSize.Y + 6 or 0
+		refs.toasts.Position = UDim2.new(1, -(ICON_HIT + 8), 0, y)
+	end
+	refs.opsPanel:GetPropertyChangedSignal("Visible"):Connect(placeToasts)
+	refs.opsPanel:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeToasts)
+	placeToasts()
 	-- 매장 모드: 주방 근처에 오면 '주방 들어가기' 버튼을 띄운다 (멀리서 찾아 헤매지 않게)
 	task.spawn(function()
 		while true do
@@ -2160,15 +2162,15 @@ function HUD.setActions(actions)
 	end
 	for order, a in actions do
 		local size = refs.mobile and UDim2.fromOffset(Theme.Touch.Action + 22, Theme.Touch.Action)
-			or UDim2.fromOffset(0, 40)
+			or UDim2.fromOffset(0, 32)
 		local b = Kit.button(refs.actionBar, {
 			name = a.id, variant = a.variant or "ghost", order = order, size = size,
 			text = refs.mobile and a.text or ((a.key and ("[" .. a.key .. "] ") or "") .. a.text),
-			textSize = refs.mobile and 14 or 16, radius = Theme.Radius.Large,
+			textSize = refs.mobile and 14 or 14, radius = Theme.Radius.Large,
 		})
 		if not refs.mobile then
 			b.AutomaticSize = Enum.AutomaticSize.X
-			Kit.pad(b, 14, 0)
+			Kit.pad(b, 10, 0)
 		end
 		b.ZIndex = Theme.Z.Floating
 		if refs.mobile and ACTION_ART[a.id] then UIImage.setText(b, a.text, ACTION_ART[a.id]) end
@@ -2208,7 +2210,7 @@ end
 
 function HUD.notify(text: string, tone: string?)
 	local f = pill("Toast", refs.toasts)
-	f.Size = UDim2.fromOffset(0, refs.mobile and 30 or 36)
+	f.Size = UDim2.fromOffset(0, refs.mobile and 26 or 30)
 	toastCounter += 1
 	f.LayoutOrder = -toastCounter -- 최신 알림이 위로
 	if tone == "good" then
@@ -2216,13 +2218,14 @@ function HUD.notify(text: string, tone: string?)
 	elseif tone == "bad" then
 		f.BackgroundColor3 = Color3.fromHex("F3D2C8")
 	end
-	local l = label(f, text, refs.mobile and 14 or 18)
+	local l = label(f, text, refs.mobile and 13 or 15)
 	if refs.mobile then
 		f.AutomaticSize = Enum.AutomaticSize.None
-		f.Size = UDim2.new(1, -96, 0, 32)
+		f.Size = UDim2.new(1, 0, 0, 28)
 		l.AutomaticSize = Enum.AutomaticSize.None
 		l.Size = UDim2.fromScale(1, 1)
 		l.TextWrapped = true
+		l.TextXAlignment = Enum.TextXAlignment.Right
 	end
 	l.Position = UDim2.fromScale(0, 0.5)
 	l.AnchorPoint = Vector2.new(0, 0.5)

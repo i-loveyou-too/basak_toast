@@ -189,7 +189,6 @@ function PlotService:release(player: Player)
 	for id, refs in self.trucks do
 		if refs.owner == player then
 			self.S.CustomerService:clearTruck(id)
-			self.S.CookingService:resetTruck(id)
 			self.S.CookingService:applyEquipment(id, nil)
 			refs.owner = nil
 			refs.ownerTag.Enabled = false

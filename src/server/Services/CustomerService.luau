@@ -405,15 +405,14 @@ function CustomerService:clearTruck(truckId: string)
 	local store = self.stores[truckId]
 	local refs = self.S.PlotService.trucks[truckId]
 	local wasOpen = store and store.open
+	if not store or not refs then return end
 	self:setOpen(truckId, false)
 	if self.S.StaffService then self.S.StaffService:close(truckId) end
-	if store then
-		store.spots = {}
-		store.waiting = {}
-		store.pickup = nil
-		store.kiosk = nil
-		if refs.isShop then Delivery.close(self.S, refs, store) end
-	end
+	store.spots = {}
+	store.waiting = {}
+	store.pickup = nil
+	store.kiosk = nil
+	if refs.isShop then Delivery.close(self.S, refs, store) end
 	for id, c in self.byId do
 		if c.truckId == truckId then
 			if refs.isShop then
@@ -425,7 +424,9 @@ function CustomerService:clearTruck(truckId: string)
 			self.byId[id] = nil
 		end
 	end
-	if wasOpen and refs and refs.owner then
+	local wasted = self.S.CookingService:resetTruck(truckId)
+	if wasOpen and refs.owner then
+		self.S.EconomyService:recordWaste(refs.owner, wasted)
 		return self.S.EconomyService:closeShift(refs.owner)
 	end
 end

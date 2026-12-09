@@ -17,10 +17,9 @@ local function locale() return player:GetAttribute("Language") or "ko" end
 
 local EffectsController = {}
 
-local POPUPS = {
-	Ding = { key = "notify.perfect", art = "fx_perfect", color = Palette.ButterYellow },
-	Burnt = { key = "notify.burnt", art = "fx_burned", color = Color3.fromHex("E8B8AC") },
-}
+-- 완벽(Ding)·탐(Burnt) 표시는 재료 위 조리 게이지(CookGaugeController)에 통합했다.
+-- 같은 자리에 말풍선이 두 개 겹치지 않도록 여기서는 따로 띄우지 않는다(효과음은 AudioController).
+local POPUPS = {}
 
 local function popup(text: string, color: Color3, position: Vector3, id: string)
 	local anchor = Instance.new("Part")
