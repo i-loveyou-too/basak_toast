@@ -19,6 +19,7 @@ local messages = {
 }
 
 local Kit = require(script.Parent.Kit)
+local UIImage = require(script.Parent.UIImage)
 local Theme = require(script.Parent.Theme)
 
 local function rounded(object, radius)
@@ -159,7 +160,7 @@ function Shop.mount(parent, player)
 	end
 
 	render = function()
-		title.Text = T("cosmetic.shopRow")
+		UIImage.setText(title, T("cosmetic.shopRow"), "lbl_cosmetics_shop")
 		cash.Text = T("cosmetic.cash")
 		robux.Text = T("cosmetic.robux")
 		cash.BackgroundColor3 = useCash and Palette.ButterYellow or Palette.CreamShade
@@ -184,7 +185,12 @@ function Shop.mount(parent, player)
 			end
 		end
 		local verb, label = currentAction(selected)
-		action.Text = label
+		local price = verb == "buy" and item.cash
+		if price then
+			UIImage.priceButton(action, label, "lbl_buy", "₩" .. Localize.money(price))
+		else
+			UIImage.priceButton(action, label, verb == "equip" and "lbl_apply" or nil)
+		end
 		action.Interactable = verb ~= nil
 		action.BackgroundColor3 = verb and Palette.ButterYellow or Palette.CreamShade
 		local message = messages[response]

@@ -129,9 +129,18 @@ local function oldest(list, statuses, fulfilment)
 	return best
 end
 
+function OrderService:tutorialOrder(player: Player)
+	local practice = player:GetAttribute("PracticeMode") == true
+	for _, ticket in self:list(player.UserId) do
+		if ticket.tutorial and ACTIVE[ticket.status] and (ticket.practice == true) == practice then
+			return ticket
+		end
+	end
+end
+
 function OrderService:markCooking(player: Player)
-	local t = oldest(self:list(player.UserId), { Accepted = true })
-	if t then
+	local t = self:tutorialOrder(player) or oldest(self:list(player.UserId), { Accepted = true })
+	if t and t.status == "Accepted" then
 		t.status = "Cooking"
 		self:broadcast(player.UserId)
 	end

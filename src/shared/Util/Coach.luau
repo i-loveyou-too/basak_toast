@@ -78,14 +78,6 @@ function Coach.next(s, Menu)
 	if not s.inKitchen then
 		return result("coach.enterTruck", { { kind = "door" } })
 	end
-	if s.sauceReady then
-		return result("coach.sauceHere", { { kind = "board" } })
-	end
-	-- 연습 모드는 영업과 분리: 영업창을 열지 않고 연습 주문 하나를 만든다
-	if not s.windowOpen and not s.practice then
-		return result("coach.openWindow", { { kind = "window" } })
-	end
-
 	local held = s.held
 	local active = nil
 	for _, o in s.orders do
@@ -93,6 +85,36 @@ function Coach.next(s, Menu)
 			active = o
 			break
 		end
+	end
+
+	local recipe = active and Menu.Items[active.menuId].layers
+	local board = s.board
+	local prefix = recipe and Menu.matchingPrefix(recipe, board)
+	if s.sauceReady then
+		if s.singleBoard and (not recipe or prefix ~= #board or recipe[prefix + 1] ~= "Sauce") then
+			return result("coach.cancelSauce", { station("SauceBottle") })
+		end
+		return result("coach.sauceHere", { { kind = "board" } })
+	end
+	-- 연습 모드는 영업과 분리: 영업창을 열지 않고 연습 주문 하나를 만든다.
+	if not s.windowOpen and not s.practice then
+		return result("coach.openWindow", { { kind = "window" } })
+	end
+	if s.singleBoard and s.wrapping then
+		local waiting = result("coach.wrapping", { station("WrapStation") })
+		waiting.passive = true
+		return waiting
+	end
+	if s.singleBoard and s.wrapWaiting then
+		if held then return putAway(s, held) end
+		return result("coach.takeWrapped", { station("WrapStation") })
+	end
+	if s.singleBoard and held and held.layers and recipe
+		and (#held.layers ~= #recipe or Menu.matchingPrefix(recipe, held.layers) ~= #recipe) then
+		return result("coach.trash", { station("Trash") })
+	end
+	if s.singleBoard and s.toastTray and active and not held then
+		return result("coach.takeStoredToast", { { kind = "tray", index = s.toastTray } })
 	end
 
 	-- 1. 포장된 토스트는 바로 손님에게
@@ -125,13 +147,13 @@ function Coach.next(s, Menu)
 	-- 2. 철판 위 급한 일 (뒤집기는 손에 무엇을 들고 있어도 가능)
 	for _, slot in s.slots do
 		local it = slot.item
-		if it and not it.inMold and it.flips == 0 and (READY[it.downState] or it.downState == "Burnt") then
-			return result(it.downState == "Burnt" and "coach.flipBurnt" or "coach.flip", { { kind = "item", id = it.id } }, { item = it.kind }, true)
+		if it and not it.animating and not it.inMold and it.flips == 0 and READY[it.downState] then
+			return result("coach.flip", { { kind = "item", id = it.id } }, { item = it.kind }, true)
 		end
 	end
 	for _, slot in s.slots do
 		local it = slot.item
-		if it and it.inMold and it.set and slot.moldId then
+		if it and it.inMold and it.set and slot.moldId and not (held and held.kind == "EggPitcher") then
 			return result("coach.liftMold", { { kind = "item", id = slot.moldId } }, nil, true)
 		end
 	end
@@ -159,19 +181,13 @@ function Coach.next(s, Menu)
 		return result("coach.waitCustomers")
 	end
 
-	local recipe = Menu.Items[active.menuId].layers
-	local board = s.board
 	local recipeCounts, boardCounts = Menu.counts(recipe), Menu.counts(board)
 	local extra = #board > 0 and board[1] ~= "Bread"
 	for kind, count in boardCounts do
 		if count > (recipeCounts[kind] or 0) then extra = true end
 	end
 	-- 튜토리얼은 주문서 순서 그대로 쌓는다: 순서가 어긋난 층(잘못 뿌린 소스 등)이 있으면 맨 위부터 다시 빼게 한다
-	if s.singleBoard then
-		for i, kind in board do
-			if recipe[i] ~= kind then extra = true break end
-		end
-	end
+	if s.singleBoard and prefix ~= #board then extra = true end
 	if extra then
 		if held then return putAway(s, held) end
 		return result("coach.fixBoard", { { kind = "board" } }, { menu = active.menuId })
@@ -255,9 +271,12 @@ function Coach.next(s, Menu)
 			if k == nextKind or (fallback and not s.singleBoard) then
 				return result("coach.stack", { { kind = "board" } }, { item = k })
 			end
+			if s.singleBoard and not freeTray(s) and (need[k] or 0) == 0 then
+				return result("coach.trash", { station("Trash") })
+			end
 			return putAway(s, held)
 		elseif k == "Cheese" then
-			if (need.Cheese or 0) > 0 then
+			if (need.Cheese or 0) > 0 and (not s.singleBoard or nextKind == k) then
 				return result("coach.stack", { { kind = "board" } }, { item = k })
 			end
 			return putAway(s, held)
@@ -273,7 +292,7 @@ function Coach.next(s, Menu)
 	end
 	for _, slot in s.slots do
 		local it = slot.item
-		if it and it.kind == nextKind and it.flips > 0 and READY[it.downState] and not it.burnt then
+		if it and it.kind == nextKind and not it.animating and it.flips > 0 and READY[it.downState] and not it.burnt then
 			return result("coach.pickUp", { { kind = "item", id = it.id } }, { item = it.kind }, true)
 		end
 	end
@@ -287,14 +306,14 @@ function Coach.next(s, Menu)
 	if freeTray(s) then
 		for _, slot in s.slots do
 			local it = slot.item
-			if it and not it.inMold and it.flips > 0 and READY[it.downState] and not it.burnt and it.kind ~= nextKind then
+			if it and not it.animating and not it.inMold and it.flips > 0 and READY[it.downState] and not it.burnt and it.kind ~= nextKind then
 				return result("coach.pickUpPark", { { kind = "item", id = it.id } }, { item = it.kind }, true)
 			end
 		end
 	end
 	for _, slot in s.slots do
 		local it = slot.item
-		if it and it.burnt and it.flips > 0 then
+		if it and not it.animating and not it.inMold and it.burnt then
 			return result("coach.discardBurnt", { { kind = "item", id = it.id } }, { item = it.kind })
 		end
 	end
@@ -326,6 +345,16 @@ function Coach.next(s, Menu)
 		local it = slot.item
 		if it and it.kind == nextKind then
 			table.insert(cooking, { kind = "item", id = it.id })
+		end
+	end
+	if s.singleBoard and #cooking == 0 and not freeSlot(s) then
+		for _, slot in s.slots do
+			local it = slot.item
+			if it and not it.animating and not it.inMold and it.flips > 0 and (need[it.kind] or 0) == 0 then
+				return result("coach.clearGriddle", { { kind = "item", id = it.id } }, { item = it.kind })
+			elseif slot.moldId and not it then
+				return result("coach.liftMold", { { kind = "item", id = slot.moldId } })
+			end
 		end
 	end
 	local waiting = result("coach.waitCooking", cooking, { item = nextKind })

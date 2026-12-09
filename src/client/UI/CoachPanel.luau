@@ -44,27 +44,6 @@ local truckTour = {
 	{ title = "tour.wrap", key = "tour.wrapBody", kinds = { "WrapStation" } },
 }
 
--- 튜토리얼 단계: 코치 문구 키를 5개 묶음으로 나눠 진행도를 보여 준다(한 번 오른 단계는 내려가지 않음).
-local PHASES = {
-	{ name = "phase.open", keys = { "coach.enterTruck", "coach.openWindow", "coach.waitCustomers", "coach.takeOrder" } },
-	{ name = "phase.bread", keys = { "coach.takeButter", "coach.applyButter", "coach.take", "coach.placeOnGriddle", "coach.flip", "coach.flipBurnt" } },
-	{ name = "phase.egg", keys = { "coach.takeMold", "coach.placeMold", "coach.takePitcher", "coach.pour", "coach.liftMold" } },
-	{ name = "phase.build", keys = { "coach.pickUp", "coach.stack", "coach.sauce", "coach.sauceHere", "coach.takeFromTray", "coach.fixBoard", "coach.takeToast" } },
-	{ name = "phase.serve", keys = { "coach.wrap", "coach.takeWrapped", "coach.serve", "shop.coachPickup", "shop.coachDine" } },
-}
-local phaseOf = {}
-for index, phase in PHASES do
-	for _, key in phase.keys do phaseOf[key] = index end
-end
-local phaseReached = 0
--- 설비 소개: 코치가 처음 가리키는 설비에 한 줄 설명을 덧붙이고 카메라를 돌려 보여 준다.
-local INTRO_KINDS = {
-	Window = true, Customer = true, BreadBin = true, ButterDish = true, GriddleSlot = true, MoldRack = true,
-	PitcherHome = true, HamTray = true, BaconTray = true, CheeseTray = true, Board = true, SauceBottle = true,
-	HoldingSlot = true, WrapStation = true, Trash = true, ShopPickup = true,
-}
-local introKind = nil -- 지금 소개 중인 설비
-local introSeenLocal = {}
 local shopTour = {
 	{ title = "tour.shopWindow", key = "tutorial.shopTour1", kinds = { "Window" } },
 	{ title = "tour.shopPickup", key = "tutorial.shopTour2", kinds = { "ShopPickup", "WrapStation" } },
@@ -204,49 +183,19 @@ local function applyTargets()
 	end
 end
 
-local function introSeen(kind)
-	if introSeenLocal[kind] then return true end
-	for id in string.gmatch(player:GetAttribute("TipsSeen") or "", "[^,]+") do
-		if id == "intro." .. kind then return true end
-	end
-	return false
-end
-
-local function targetKind(inst)
-	if typeof(inst) ~= "Instance" then return nil end
-	local kind = inst:GetAttribute("Interact")
-	if kind == "Item" then
-		local itemKind = inst:GetAttribute("Kind")
-		return itemKind == "EggMold" and "GriddleSlot" or nil
-	end
-	return kind
-end
-
--- 튜토리얼 중 새 설비가 대상이 되면 소개 문구를 고른다. 이전 소개는 플레이어가 행동해 문구가 바뀌면 본 것으로 저장.
-local function updateIntro(previousKey)
-	if introKind and current.key ~= previousKey then
-		introSeenLocal[introKind] = true
-		Net.get("Tutorial"):FireServer("seen", "intro." .. introKind)
-		introKind = nil
-	end
-	if tutorialDone() ~= false or current.flags.passive then return end
-	local kind = targetKind(current.targets[1])
-	if kind and INTRO_KINDS[kind] and not introSeen(kind) then
-		introKind = kind
-	end
-end
-
 local function renderTour()
 	local card = refs.tourCard
 	local page = tour[tourPage]
 	card.Visible = page ~= nil and player:GetAttribute("InKitchen") == true
 	if not card.Visible then return end
-	refs.tourLabel.Text = T("tour.title")
+	UIImage.setText(refs.tourLabel, T("tour.title"), "tut_kitchen_tour")
 	refs.tourCount.Text = tourPage .. "/" .. #tour
 	refs.tourName.Text = T(page.title)
 	refs.tourBody.Text = T(page.key)
 	refs.tourPrev.Text = "◀ " .. T("tour.prev")
-	refs.tourNext.Text = T(tourPage == #tour and "tour.start" or "tour.next") .. " ▶"
+	local last = tourPage == #tour
+	UIImage.setText(refs.tourNext, T(last and "tour.start" or "tour.next") .. " ▶",
+		last and player:GetAttribute("PracticeMode") == true and "tut_practice" or nil)
 	refs.tourSkip.Text = T("tour.skip")
 	Kit.setEnabled(refs.tourPrev, tourPage > 1)
 	for i, dot in refs.tourDots do
@@ -255,23 +204,29 @@ local function renderTour()
 	end
 end
 
+local GUIDE_ART = {
+	["coach.enterTruck"] = "lbl_enter_kitchen",
+	["coach.openWindow"] = "lbl_open_window",
+	["coach.waitCustomers"] = "mg_waiting",
+	["coach.takeOrder"] = "mg_first_order",
+	["coach.placeOnGriddle"] = "tut_grill",
+	["coach.parkExtraOnTray"] = "tut_hold_cooked",
+	["coach.wrap"] = "tut_wrap",
+}
+
+local function guideArt(key, args)
+	if key == "coach.stack" then
+		return args.item == "Bread" and "tut_bread_on_board" or "tut_stack"
+	end
+	return GUIDE_ART[key]
+end
+
 local function render()
 	local show = visible()
 	refs.panel.Visible = show
 	if show then
-		refs.text.Text = T(current.key, localizeArgs(current.args))
-		local art = tutorialDone() == false and venue ~= "Shop" and artFor(current.key, current.args) or nil
-		local shown = art ~= nil and UIImage.apply(refs.textArt, art)
-		if shown then
-			local size = UIImage.size(art)
-			local height = refs.panel.AbsoluteSize.Y > 0 and refs.panel.AbsoluteSize.Y - 6 or 28
-			refs.textArt.Size = UDim2.fromOffset(math.floor(size.X * height / size.Y), height)
-		end
-		refs.textArt.Visible = shown
-		refs.text.Visible = not shown
-		-- 시안: 확성기 아이콘 + 짧은 한 줄. 단계 배지·설비 소개 줄은 안내가 겹쳐 보여 쓰지 않는다.
-		refs.intro.Visible = false
-		refs.badge.Text = "📣"
+		local art = tutorialDone() == false and guideArt(current.key, current.args) or nil
+		UIImage.setText(refs.text, T(current.key, localizeArgs(current.args)), art)
 		refs.panelStroke.Color = current.flags.urgent and URGENT or Palette.ToastBrown
 		refs.panelStroke.Thickness = current.flags.urgent and 2.5 or 1.5
 		refs.panelStroke.Transparency = current.flags.urgent and 0 or 0.55
@@ -293,24 +248,11 @@ local function maybeStartTour()
 	focusTour()
 end
 
--- 안내바 안의 한글 레터링(첨부 PNG). 이 단계에 맞는 그림이 있으면 글자 대신 그림만, 없으면 글자만 보여 준다.
-local function artFor(key, args)
-	if string.sub(locale(), 1, 2) ~= "ko" then return nil end -- 레터링은 한글 그림이라 다른 언어는 글자로
-	if key == "coach.takeOrder" then return "tut_first_customer" end
-	if key == "coach.placeOnGriddle" or key == "coach.flip" then return "tut_grill" end
-	if key == "coach.parkExtraOnTray" or key == "coach.pickUpPark" or key == "coach.parkOnTray" then return "tut_hold_cooked" end
-	if key == "coach.stack" then return args and args.item == "Bread" and "tut_bread_on_board" or "tut_stack" end
-	if key == "coach.wrap" then return "tut_wrap" end
-	return nil
-end
-
 local function onCoach(key, args, targets, flags)
-	local previousKey = current.key
-	local changed = key ~= current.key
+	local changed = key ~= current.key or (targets and targets[1]) ~= current.targets[1]
+		or (args and args.item) ~= current.args.item
 	current = { key = key, args = args or {}, targets = targets or {}, flags = flags or {} }
 	local tutorial = tutorialDone() == false
-	if tutorial and phaseOf[key] then phaseReached = math.max(phaseReached, phaseOf[key]) end
-	updateIntro(previousKey)
 	render()
 	if changed and refs.panel.Visible then
 		-- 안내가 바뀌면 이전 애니메이션을 멈추고 새 안내만 가볍게 통통 튀게 한다
@@ -339,32 +281,36 @@ local function refreshWelcomeText()
 	local shop = venue == "Shop"
 	local page = shop and 0 or welcomePage
 	refs.welcomeAmount.Visible = page == 2
+	refs.welcomeLoanArt.Visible = false
 	local art = page == 1 and "tut_welcome" or page == 2 and "tut_start_truck" or page == 3 and "tut_startup_success" or nil
-	local hasArt = art ~= nil and UIImage.apply(refs.welcomeArt, art)
+	local hasArt = UIImage.apply(refs.welcomeArt, UIImage.korean() and art or nil)
 	refs.welcomeTitle.Visible = not hasArt
 	refs.welcomeControls.Visible = page <= 1
 	refs.welcomeSkip.Visible = page <= 1
 	if shop then
-		refs.welcomeLogo.Text = "🏪"
+		UIImage.setText(refs.welcomeLogo, "🏪")
 		refs.welcomeTitle.Text = T("tutorial.shopTitle")
 		refs.welcomeBody.Text = T("tutorial.shopBody")
-		refs.welcomeStart.Text = T("tutorial.start")
+		UIImage.setText(refs.welcomeStart, T("tutorial.start"))
 	elseif page == 1 then
-		refs.welcomeLogo.Text = "🚚✨"
+		UIImage.setText(refs.welcomeLogo, "🚚✨", "lbl_brand")
 		refs.welcomeTitle.Text = T("welcome.p1Title")
 		refs.welcomeBody.Text = T("welcome.p1Body")
-		refs.welcomeStart.Text = T("welcome.next")
+		UIImage.setText(refs.welcomeStart, T("welcome.next"))
 	elseif page == 2 then
-		refs.welcomeLogo.Text = "📋"
+		UIImage.setText(refs.welcomeLogo, "📋")
 		refs.welcomeTitle.Text = T("welcome.p2Title")
-		refs.welcomeAmount.Text = T("welcome.loanLabel") .. "\n" .. T("welcome.amount", { amount = Localize.money(loanAmount()) })
+		local amount = T("welcome.amount", { amount = Localize.money(loanAmount()) })
+		local loanArt = UIImage.apply(refs.welcomeLoanArt, UIImage.korean() and "tut_startup_loan" or nil)
+		refs.welcomeAmount.Text = loanArt and amount or T("welcome.loanLabel") .. "\n" .. amount
+		refs.welcomeAmount.Size = UDim2.new(1, 0, 0, loanArt and (refs.mobile and 34 or 52) or (refs.mobile and 64 or 96))
 		refs.welcomeBody.Text = T("welcome.p2Body")
-		refs.welcomeStart.Text = T("welcome.found")
+		UIImage.setText(refs.welcomeStart, T("welcome.found"))
 	else
-		refs.welcomeLogo.Text = "🎉🚚🎉"
+		UIImage.setText(refs.welcomeLogo, "🎉🚚🎉")
 		refs.welcomeTitle.Text = T("welcome.p3Title")
 		refs.welcomeBody.Text = T("welcome.p3Body")
-		refs.welcomeStart.Text = T("welcome.tour")
+		UIImage.setText(refs.welcomeStart, T("welcome.tour"), "tut_kitchen_tour")
 	end
 end
 
@@ -397,7 +343,7 @@ end
 
 ----------------------------------------------------------------------------- 생성
 
-function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
+function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean, setAssembly)
 	refs.mobile = mobile
 	-- 안내바 (화면 맨 위 Safe Area, 얇은 한 줄). 조리대·손님 시야를 가리지 않도록 높이를 고정한다.
 	local BAR_H = mobile and 28 or 36
@@ -415,100 +361,35 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	local sizeLimit = Instance.new("UISizeConstraint")
 	sizeLimit.MaxSize = Vector2.new(720, BAR_H)
 	sizeLimit.Parent = panel
-	local layout = Instance.new("UIListLayout")
-	layout.FillDirection = Enum.FillDirection.Horizontal
-	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	layout.VerticalAlignment = Enum.VerticalAlignment.Center
-	layout.Padding = UDim.new(0, 8)
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Parent = panel
-	local p = Instance.new("UIPadding")
-	p.PaddingLeft = UDim.new(0, 6)
-	p.PaddingRight = UDim.new(0, 12)
-	p.Parent = panel
-	if mobile then
-		panel.BackgroundTransparency = 0.05
-		p.PaddingLeft, p.PaddingRight = UDim.new(0, 4), UDim.new(0, 8)
-	end
+	panel.ClipsDescendants = true
 	local scale = Instance.new("UIScale")
 	scale.Parent = panel
 	refs.scale = scale
 
 	local badge = Instance.new("TextLabel")
 	badge.Name = "Badge"
-	badge.LayoutOrder = 1
 	badge.BackgroundTransparency = 1
-	badge.TextColor3 = Palette.ToastBrown
-	badge.Font = FONT
-	badge.TextSize = 16
-	badge.AutomaticSize = Enum.AutomaticSize.XY
-	badge.Size = UDim2.fromOffset(0, 0)
+	badge.Position = UDim2.fromOffset(6, 0)
+	badge.Size = UDim2.new(0, 26, 1, 0)
+	badge.Text = "📣"
+	badge.TextSize = mobile and 12 or 16
 	badge.Parent = panel
-	corner(badge, UDim.new(1, 0))
-	local bp = Instance.new("UIPadding")
-	bp.PaddingLeft = UDim.new(0, 10)
-	bp.PaddingRight = UDim.new(0, 10)
-	bp.PaddingTop = UDim.new(0, 3)
-	bp.PaddingBottom = UDim.new(0, 3)
-	bp.Parent = badge
-	refs.badge = badge
 
 	local text = Instance.new("TextLabel")
-	text.Name = "Text"
-	text.LayoutOrder = 2
+	text.Name = "Instruction"
 	text.BackgroundTransparency = 1
 	text.Font = FONT
-	text.TextSize = 19
+	text.TextScaled = true
 	text.TextColor3 = Palette.ToastBrown
-	text.TextWrapped = false
-	text.TextTruncate = Enum.TextTruncate.AtEnd
-	text.AutomaticSize = Enum.AutomaticSize.X
-	text.Size = UDim2.new(0, 0, 1, 0)
+	text.Position = UDim2.fromOffset(32, 2)
+	text.Size = UDim2.new(1, -64, 1, -4)
 	text.Parent = panel
-	-- 한 줄에 다 안 들어가면 문구만 줄이고(말줄임) 배지·소개는 그대로 둔다.
-	local textFlex = Instance.new("UIFlexItem")
-	textFlex.FlexMode = Enum.UIFlexMode.Shrink
-	textFlex.Parent = text
-	local textLimit = Instance.new("UISizeConstraint")
-	textLimit.MaxSize = Vector2.new(mobile and 300 or 520, BAR_H)
+	local textLimit = Instance.new("UITextSizeConstraint")
+	textLimit.MaxTextSize = mobile and 15 or 19
+	textLimit.MinTextSize = 9
 	textLimit.Parent = text
 	refs.text = text
 	refs.panel = panel
-	local textArt = Instance.new("ImageLabel")
-	textArt.Name = "TextArt"
-	textArt.LayoutOrder = 3
-	textArt.BackgroundTransparency = 1
-	textArt.ScaleType = Enum.ScaleType.Fit
-	textArt.Visible = false
-	textArt.Parent = panel
-	refs.textArt = textArt
-	-- 설비 소개 한 줄 (지금 할 일 위)
-	local intro = Instance.new("TextLabel")
-	intro.Name = "Intro"
-	intro.LayoutOrder = 2
-	intro.BackgroundColor3 = Theme.Color.SuccessSoft
-	intro.Font = Theme.Font.Body
-	intro.TextSize = mobile and 11 or 13
-	intro.TextColor3 = Theme.Color.SuccessText
-	intro.TextWrapped = false
-	intro.TextTruncate = Enum.TextTruncate.AtEnd
-	intro.AutomaticSize = Enum.AutomaticSize.X
-	intro.Size = UDim2.new(0, 0, 0, mobile and 18 or 22)
-	local introFlex = Instance.new("UIFlexItem")
-	introFlex.FlexMode = Enum.UIFlexMode.Shrink
-	introFlex.ShrinkRatio = 2
-	introFlex.Parent = intro
-	intro.Visible = false
-	intro.Parent = panel
-	Kit.corner(intro, Theme.Radius.Medium)
-	Kit.pad(intro, 10, 4)
-	refs.intro = intro
-	text.LayoutOrder = 3
-
-	if mobile then
-		text.TextSize = 13
-		badge.TextSize = 12
-	end
 
 	-- 주방 살펴보기 카드 (화면 아래 가운데, 조리대 위를 가리지 않게 작게)
 	local tourCard = Instance.new("Frame")
@@ -544,12 +425,6 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	Kit.corner(tourLabel, Theme.Radius.Pill)
 	Kit.pad(tourLabel, 12, 0)
 	refs.tourLabel = tourLabel
-	local tourArt = UIImage.new(tourTop, "tut_kitchen_tour", { name = "LabelArt", size = UDim2.fromOffset(112, 28),
-		position = UDim2.fromOffset(0, -2) })
-	if tourArt then
-		tourArt.ScaleType = Enum.ScaleType.Fit
-		tourLabel.Visible = false
-	end
 	local tourCount = Kit.label(tourTop, { text = "", size = 15, color = Palette.ToastBrown })
 	tourCount.AnchorPoint = Vector2.new(1, 0)
 	tourCount.Position = UDim2.fromScale(1, 0)
@@ -637,13 +512,13 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	local wasPractice = player:GetAttribute("PracticeMode") == true
 	player:GetAttributeChangedSignal("PracticeMode"):Connect(function()
 		local practice = player:GetAttribute("PracticeMode") == true
-		if wasPractice and not practice and tutorialDone() == false then
+		if wasPractice and not practice and tutorialDone() == false and player:GetAttribute("TutorialSkipped") ~= true then
 			ProgressHUD.celebrate({
 				party = true,
-				art = "tut_first_customer",
 				title = T("practice.doneTitle"),
 				body = T("practice.doneBody"),
 				button = T("practice.doneButton"),
+				buttonArt = "lbl_open_shop",
 			})
 		end
 		wasPractice = practice
@@ -777,7 +652,7 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	-- 창업 대출 금액 (2쪽에서만)
 	local amount = Instance.new("TextLabel")
 	amount.Name = "Amount"
-	amount.LayoutOrder = 3
+	amount.LayoutOrder = 4
 	amount.BackgroundColor3 = Palette.CreamLight
 	amount.Size = UDim2.new(1, 0, 0, mobile and 64 or 96)
 	amount.Font = FONT
@@ -789,8 +664,18 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	amount.Parent = card
 	corner(amount, UDim.new(0, 18))
 	refs.welcomeAmount = amount
+	local loanArt = Instance.new("ImageLabel")
+	loanArt.Name = "LoanTitle"
+	loanArt.LayoutOrder = 3
+	loanArt.BackgroundTransparency = 1
+	loanArt.Size = UDim2.new(1, 0, 0, 28)
+	loanArt.ScaleType = Enum.ScaleType.Fit
+	loanArt.Visible = false
+	loanArt.ZIndex = 22
+	loanArt.Parent = card
+	refs.welcomeLoanArt = loanArt
 	local body = Instance.new("TextLabel")
-	body.LayoutOrder = 4
+	body.LayoutOrder = 5
 	body.BackgroundTransparency = 1
 	body.Size = UDim2.new(1, 0, 0, 0)
 	body.AutomaticSize = Enum.AutomaticSize.Y
@@ -803,7 +688,7 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	body.ZIndex = 22
 	body.Parent = card
 	local controls = Instance.new("TextLabel")
-	controls.LayoutOrder = 5
+	controls.LayoutOrder = 6
 	refs.welcomeControls = controls
 	controls.BackgroundColor3 = Palette.CreamLight
 	controls.Size = UDim2.new(1, 0, 0, 0)
@@ -823,14 +708,14 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	ctp.PaddingRight = UDim.new(0, 10)
 	ctp.Parent = controls
 	local start = button(card, T("tutorial.start"))
-	start.LayoutOrder = 6
+	start.LayoutOrder = 7
 	start.Size = UDim2.fromOffset(240, 52)
 	start.BackgroundColor3 = Palette.SageGreen
 	start.TextColor3 = Palette.CreamLight
 	refs.welcomeStart = start
 	start.ZIndex = 22
 	local skip = Instance.new("TextButton")
-	skip.LayoutOrder = 7
+	skip.LayoutOrder = 8
 	refs.welcomeSkip = skip
 	skip.BackgroundTransparency = 1
 	skip.Size = UDim2.fromOffset(200, 24)
@@ -855,7 +740,11 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 		closeWelcome()
 	end)
 
-	Net.get("Coach").OnClientEvent:Connect(onCoach)
+	Net.get("Coach").OnClientEvent:Connect(function(key, args, targets, flags)
+		if flags.venue ~= player:GetAttribute("TruckId") then return end
+		setAssembly(flags.assembly)
+		onCoach(key, args, targets, flags)
+	end)
 	local function refreshTutorial()
 		if tutorialDone() == true then
 			tourPage = 0
@@ -866,6 +755,7 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 		render()
 	end
 	local function refreshVenue()
+		setAssembly(nil)
 		venue = player:GetAttribute("VenueType")
 		tour = venue == "Shop" and shopTour or truckTour
 		tourPage = 0
@@ -907,11 +797,12 @@ function CoachPanel.restartTutorial()
 	shownByVenue[venue] = nil
 	touredByVenue[venue] = nil
 	tourPage = 0
-	phaseReached = 0
-	introKind = nil
-	table.clear(introSeenLocal)
 	Net.get("Tutorial"):FireServer("restart")
 	maybeShowWelcome()
+end
+
+function CoachPanel.guiding(): boolean
+	return tutorialDone() == false and (tourPage > 0 or visible())
 end
 
 function CoachPanel.welcomeOpen(): boolean

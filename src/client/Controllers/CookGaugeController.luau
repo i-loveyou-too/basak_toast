@@ -13,6 +13,7 @@ local Cooking = require(Shared.Config.Cooking)
 local Doneness = require(Shared.Util.Doneness)
 local Localize = require(Shared.Localization.Localize)
 local Theme = require(script.Parent.Parent.UI.Theme)
+local UIImage = require(script.Parent.Parent.UI.UIImage)
 
 local player = Players.LocalPlayer
 local CookGauge = {}
@@ -150,22 +151,25 @@ local function update(model, g, now)
 	local since = model:GetAttribute("CookSince")
 	local flips = model:GetAttribute("CookFlips") or 0
 	if not kind or not since then return false end
+	local profile = Doneness.profile(kind, side)
+	if not profile then return false end
 	local t = base + math.max(0, now - since)
+	if player:GetAttribute("PracticeMode") == true and player:GetAttribute("VenueType") ~= "Shop" then
+		t = math.min(t, math.max(base, profile.perfectEnd))
+	end
 	local pulse = 1
 
 	if kind == "Egg" and model:GetAttribute("InMold") then
 		layoutSetting(g)
 		local set = t >= Cooking.EggSetTime
 		g.marker.Position = UDim2.fromScale(math.clamp(t / Cooking.EggSetTime, 0, 1), 0.5)
-		g.text.Text = T(set and "gauge.lift" or "gauge.setting")
+		UIImage.setText(g.text, T(set and "gauge.lift" or "gauge.setting"))
 		g.text.BackgroundColor3 = set and Theme.Color.Primary or Theme.Color.Surface
 		pulse = set and 1 + 0.08 * math.abs(math.sin(now * 6)) or 1
 		g.gui.Size = UDim2.fromOffset((WIDTH + 8) * pulse, 34 * pulse)
 		return true
 	end
 
-	local profile = Doneness.profile(kind, side)
-	if not profile then return false end
 	local span = profile.burntAt * 1.12
 	layoutSegments(g, profile, span)
 	g.marker.Position = UDim2.fromScale(math.clamp(t / span, 0, 1), 0.5)
@@ -178,7 +182,8 @@ local function update(model, g, now)
 	elseif state == "Burnt" then
 		key, bg = "gauge.burnt", COLORS.Burnt
 	end
-	g.text.Text = T(key)
+	local art = key == "gauge.done" and "fx_golden" or key == "gauge.burnt" and "fx_burned" or nil
+	UIImage.setText(g.text, T(key), art)
 	g.text.BackgroundColor3 = bg
 	g.text.TextColor3 = state == "Burnt" and Theme.Color.TextOnDark or Theme.Color.Text
 	if state == "Perfect" or state == "Overcooked" then

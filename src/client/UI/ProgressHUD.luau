@@ -83,14 +83,17 @@ local function refreshBadge()
 	local lv, xp, nextXp = level(), player:GetAttribute("LevelXp") or 0, player:GetAttribute("LevelXpNext") or 0
 	refs.levelText.Text = T("progress.level", { level = lv })
 	refs.xpBar.set(nextXp > 0 and xp / nextXp or 1)
-	refs.repText.Text = "★" .. string.format("%.1f", player:GetAttribute("Reputation") or 3.5)
+	local art = refs.ratingArt
+	local shown = art ~= nil and UIImage.korean()
+	if art then art.Visible = shown end
+	refs.repText.Text = (shown and "" or "★") .. string.format("%.1f", player:GetAttribute("Reputation") or 3.5)
 end
 
 local function renderGoals()
 	for _, child in refs.goalList:GetChildren() do
 		if child:IsA("GuiObject") then child:Destroy() end
 	end
-	refs.goalTitle.Text = T("progress.goalsTitle")
+	UIImage.setText(refs.goalTitle, T("progress.goalsTitle"), "fx_next_goal")
 	for order, goal in goals() do
 		local row = Instance.new("Frame")
 		row.Name = "Goal" .. order
@@ -111,6 +114,7 @@ local function renderGoals()
 		if goal.action and refs.showProgression then
 			local b = Kit.button(row, { text = T("equipment.title"), variant = "primary", order = 3,
 				size = UDim2.fromOffset(120, 36), textSize = 14 })
+			UIImage.setText(b, T("equipment.title"), "lbl_equipment_shop")
 			b.Activated:Connect(function()
 				refs.sheet.Visible = false
 				refs.showProgression(goal.action)
@@ -140,17 +144,11 @@ local function nextCelebration()
 	local item = table.remove(celebrationQueue, 1)
 	if not item then return end
 	celebrating = true
-	refs.celebTitle.Text = item.title
-	-- 한글 레터링 그림이 있으면 제목 글자 대신 쓴다
-	local art = item.art and UIImage.apply(refs.celebArt, item.art)
-	if art then
-		local size = UIImage.size(item.art)
-		local height = refs.mobile and 44 or 60
-		refs.celebArt.Size = UDim2.fromOffset(math.floor(size.X * height / size.Y), height)
-	end
-	refs.celebTitle.Visible = not art
-	refs.celebBody.Text = item.body
-	refs.celebButton.Text = item.button or T("tip.ok")
+	local shown = UIImage.setText(refs.celebTitle, item.title, item.art)
+	refs.celebTitle.Size = UDim2.new(1, 0, 0, shown and (refs.mobile and 44 or 60) or 34)
+	refs.celebBody.Text = (shown and item.artBody or item.body) or ""
+	refs.celebBody.Visible = refs.celebBody.Text ~= ""
+	UIImage.setText(refs.celebButton, item.button or T("tip.ok"), item.buttonArt)
 	refs.celebAction = item.action
 	Kit.open(refs.celeb, refs.celebCard)
 	Kit.pop(refs.celebStar, 1.5)
@@ -184,8 +182,11 @@ local function onLevelUp(payload)
 	if payload.feature then table.insert(lines, "🔓 " .. T("progress.rewardFeature", { feature = T("feature." .. payload.feature) })) end
 	celebrate({
 		title = T("progress.levelUpTitle", { level = payload.level }),
+		art = "fx_level_up",
+		artBody = T("progress.level", { level = payload.level }) .. (#lines > 0 and "\n" .. table.concat(lines, "\n") or ""),
 		body = table.concat(lines, "\n"),
 		button = T("progress.goalsTitle"),
+		buttonArt = "fx_next_goal",
 		action = function() toggleGoals(true) end,
 		autoClose = 6,
 	})
@@ -257,14 +258,18 @@ function ProgressHUD.mount(safe: Frame, gui: ScreenGui, options)
 	levelText.Position = UDim2.new(0, 10, 0.5, 0)
 	levelText.AnchorPoint = Vector2.new(0, 0.5)
 	refs.levelText = levelText
-	refs.xpBar = Kit.progress(badge, { size = UDim2.new(1, refs.mobile and -100 or -110, 0, 6),
+	refs.xpBar = Kit.progress(badge, { size = UDim2.new(1, refs.mobile and -110 or -122, 0, 6),
 		position = UDim2.new(0, 50, 0.5, -3), color = Theme.Color.Primary })
 	local repText = Kit.label(badge, { text = "★3.5", size = 13, color = Theme.Color.TextMuted })
+	local ratingArt = UIImage.new(repText, "fx_rating", { anchor = Vector2.new(1, 0.5),
+		position = UDim2.new(0, -3, 0.5, 0), size = UDim2.fromOffset(22, 14) })
+	refs.ratingArt = ratingArt
 	repText.AnchorPoint = Vector2.new(1, 0.5)
 	repText.Position = UDim2.new(1, -10, 0.5, 0)
 	refs.repText = repText
 	badge.Activated:Connect(function() toggleGoals() end)
 	refs.xpFloat = Kit.label(safe, { text = "", size = 14, color = Theme.Color.SuccessText })
+	UIImage.new(refs.xpFloat, "fx_xp", { name = "XpArt", position = UDim2.new(1, 4, 0, 0), size = UDim2.fromOffset(42, 18) })
 	refs.xpFloat.Visible = false
 
 	-- 다음 목표 시트
@@ -318,6 +323,7 @@ function ProgressHUD.mount(safe: Frame, gui: ScreenGui, options)
 	celebCard.Size = UDim2.fromScale(1, 0)
 	celebCard.AutomaticSize = Enum.AutomaticSize.Y
 	celebCard.BackgroundColor3 = Theme.Color.SurfaceAlt
+	celebCard.ClipsDescendants = true
 	celebCard.ZIndex = Theme.Z.Celebration
 	celebCard.Parent = celeb
 	Kit.corner(celebCard, Theme.Radius.XLarge)
@@ -327,17 +333,10 @@ function ProgressHUD.mount(safe: Frame, gui: ScreenGui, options)
 	local star = Kit.label(celebCard, { text = "🎉", size = 40, order = 1 })
 	star.ZIndex = Theme.Z.Celebration
 	local celebTitle = Kit.label(celebCard, { size = Theme.text(Theme.Text.Headline, refs.mobile), color = Theme.Color.TextStrong, order = 2,
-		alignX = Enum.TextXAlignment.Center })
+		width = UDim.new(1, 0), height = 34, alignX = Enum.TextXAlignment.Center })
+	celebTitle.TextScaled = true
+	Instance.new("UITextSizeConstraint", celebTitle).MaxTextSize = Theme.text(Theme.Text.Headline, refs.mobile)
 	celebTitle.ZIndex = Theme.Z.Celebration
-	local celebArt = Instance.new("ImageLabel")
-	celebArt.Name = "TitleArt"
-	celebArt.BackgroundTransparency = 1
-	celebArt.ScaleType = Enum.ScaleType.Fit
-	celebArt.LayoutOrder = 2
-	celebArt.Visible = false
-	celebArt.ZIndex = Theme.Z.Celebration
-	celebArt.Parent = celebCard
-	refs.celebArt = celebArt
 	local celebBody = Kit.label(celebCard, { font = Theme.Font.Body, size = Theme.text(Theme.Text.Body, refs.mobile), wrap = true,
 		width = UDim.new(1, 0), order = 3, alignX = Enum.TextXAlignment.Center })
 	celebBody.ZIndex = Theme.Z.Celebration
@@ -393,7 +392,10 @@ function ProgressHUD.mount(safe: Frame, gui: ScreenGui, options)
 		if gained > 0 then
 			-- 판매 직후 배지 옆에 "+16 XP"를 잠깐 띄운다
 			local float = refs.xpFloat
-			float.Text = T("progress.saleXp", { xp = gained })
+			local art = float:FindFirstChild("XpArt")
+			local shown = art ~= nil and UIImage.korean()
+			if art then art.Visible = shown end
+			float.Text = shown and ("+" .. gained) or T("progress.saleXp", { xp = gained })
 			-- 배지는 상단 통합 바(다른 화면 층)에 있으므로 화면 좌표로 바로 아래에 띄운다
 			local origin = safe.AbsolutePosition
 			float.Position = UDim2.fromOffset(badge.AbsolutePosition.X - origin.X + 40,
@@ -430,7 +432,7 @@ function ProgressHUD.mount(safe: Frame, gui: ScreenGui, options)
 	local wasDone = player:GetAttribute("TutorialDone")
 	player:GetAttributeChangedSignal("TutorialDone"):Connect(function()
 		local done = player:GetAttribute("TutorialDone")
-		if wasDone == false and done == true then
+		if wasDone == false and done == true and player:GetAttribute("TutorialSkipped") ~= true then
 			-- 첫 판매 → 주문서 펼치기 안내 → 자유 플레이 안내 순서로 보여 주고 튜토리얼을 끝낸다
 			celebrate({
 				party = true,
@@ -443,6 +445,7 @@ function ProgressHUD.mount(safe: Frame, gui: ScreenGui, options)
 				art = "tut_expand_recipe",
 				title = T("tutorial.expandTitle"),
 				body = T("tutorial.expandBody"),
+				artBody = "",
 				button = T("welcome.next"),
 			})
 			celebrate({

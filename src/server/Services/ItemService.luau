@@ -111,6 +111,7 @@ function ItemService:hold(player: Player, item)
 	model:PivotTo(CFrame.identity)
 	model.Parent = heldFolder
 	player:SetAttribute("Held", item.kind)
+	player:SetAttribute("HeldCooked", item.cook ~= nil and item.cook.flips > 0)
 	bumpVersion(player)
 end
 
@@ -123,6 +124,7 @@ function ItemService:release(player: Player)
 		item.location = "None"
 	end
 	player:SetAttribute("Held", "")
+	player:SetAttribute("HeldCooked", false)
 	bumpVersion(player)
 	return item
 end

@@ -149,6 +149,7 @@ function CoachService:completeTutorial(player: Player, isShop: boolean, skipped:
 	data.tutorial[key] = true
 	if not isShop then
 		data.tutorial.skipped = skipped == true
+		player:SetAttribute("TutorialSkipped", skipped == true)
 		data.tutorial.practiceDone = true
 		player:SetAttribute("PracticeMode", false)
 		local ticket = practiceTicket(self.S, player)
@@ -208,11 +209,15 @@ function CoachService:snapshot(player: Player, refs)
 		molds = ts.molds,
 		pitcherOut = ts.pitcherOut,
 		wrapWaiting = ts.wrapWaiting ~= nil,
+		wrapping = ts.wrapping ~= nil,
 		sauceReady = player:GetAttribute("SauceReady") == true,
 		practice = not refs.isShop and CoachService.inPractice(player),
 	}
 	-- 튜토리얼은 메인 도마 하나만 조립 대상으로 본다 (상단 안내·주문서 진행도·강조가 같은 도마를 가리키게)
 	snap.singleBoard = S.CookingService:singleBoard(ts)
+	local tutorialOrder = snap.singleBoard and S.OrderService:tutorialOrder(player) or nil
+	local held = S.ItemService:getHeld(player)
+	local trackedToast = (held and held.layers and held) or ts.wrapping or ts.wrapWaiting
 	local activeBoard = ts.boards[ts.activeBoard] or ts.board
 	if #activeBoard.layers == 0 or snap.singleBoard then activeBoard = ts.board end
 	for _, layer in activeBoard.layers do
@@ -223,6 +228,10 @@ function CoachService:snapshot(player: Player, refs)
 		local assembled = tray.board.layers[1]
 		snap.tray[i] = { index = i, item = assembled and { id = assembled.id, kind = assembled.kind, burnt = false } or (it and { id = it.id, kind = it.kind, burnt = burnt(it) } or nil),
 			stacked = assembled ~= nil }
+		if snap.singleBoard and it and it.layers and not trackedToast then
+			trackedToast = it
+			snap.toastTray = i
+		end
 	end
 	for i, slot in ts.slots do
 		if not slot.enabled then continue end
@@ -234,6 +243,7 @@ function CoachService:snapshot(player: Player, refs)
 				id = it.id,
 				kind = it.kind,
 				flips = it.cook.flips,
+				animating = it.animating == true,
 				downState = Doneness.state(it.cook[down], Doneness.profile(it.kind, down)),
 				inMold = it.inMold == true,
 				set = it.kind ~= "Egg" or it.cook.a >= Cooking.EggSetTime or it.cook.flips > 0,
@@ -242,7 +252,6 @@ function CoachService:snapshot(player: Player, refs)
 		end
 		table.insert(snap.slots, entry)
 	end
-	local held = S.ItemService:getHeld(player)
 	if held then
 		local layers = nil
 		if held.layers then
@@ -258,8 +267,14 @@ function CoachService:snapshot(player: Player, refs)
 			layers = layers,
 		}
 	end
+	if tutorialOrder then
+		local recipe = Menu.Items[tutorialOrder.menuId].layers
+		local layers = trackedToast and trackedToast.layers or snap.board
+		local done = Menu.matchingPrefix(recipe, layers)
+		snap.assembly = { id = tutorialOrder.id, done = done, valid = done == #layers }
+	end
 	for _, t in S.OrderService:list(player.UserId) do
-		if OPEN_ORDER[t.status] then
+		if OPEN_ORDER[t.status] and (not snap.singleBoard or t == tutorialOrder) then
 			table.insert(snap.orders, { id = t.id, menuId = t.menuId, status = t.status, customerId = t.customerId, fulfilment = t.fulfilment })
 		end
 	end
@@ -313,8 +328,12 @@ function CoachService:update(player: Player, refs)
 	if not refs.isShop and CoachService.inPractice(player) and player:GetAttribute("InKitchen") == true then
 		self:ensurePracticeOrder(player)
 		local held = self.S.ItemService:getHeld(player)
-		if held and held.kind == "WrappedToast" then
-			self:finishPractice(player)
+		local ticket = practiceTicket(self.S, player)
+		if held and held.kind == "WrappedToast" and ticket then
+			local recipe = Menu.Items[ticket.menuId].layers
+			if #held.layers == #recipe and Menu.matchingPrefix(recipe, held.layers) == #recipe then
+				self:finishPractice(player)
+			end
 		end
 	end
 	local snap, ts = self:snapshot(player, refs)
@@ -342,7 +361,9 @@ function CoachService:update(player: Player, refs)
 	table.sort(parts, function(a, b)
 		return a < b
 	end)
-	local signature = table.concat(parts, "|") .. "#" .. table.concat(names, ",")
+	local assembly = snap.assembly
+	local assemblySignature = assembly and string.format("%d:%d:%s", assembly.id, assembly.done, tostring(assembly.valid)) or ""
+	local signature = table.concat(parts, "|") .. "#" .. table.concat(names, ",") .. "#" .. assemblySignature
 	local t = os.clock()
 	if signature == lastSignature[player] and (lastSent[player] or 0) > t - 3 then
 		return
@@ -354,6 +375,7 @@ function CoachService:update(player: Player, refs)
 		urgent = r.urgent,
 		passive = r.passive == true,
 		tutorial = tutorial,
+		assembly = assembly,
 	})
 end
 

@@ -11,6 +11,7 @@ local Net = require(Shared.Constants.Net)
 local Theme = require(script.Parent.Theme)
 local Kit = require(script.Parent.Kit)
 local Tips = require(script.Parent.Tips)
+local UIImage = require(script.Parent.UIImage)
 
 local player = Players.LocalPlayer
 local BankPanel = {}
@@ -57,6 +58,7 @@ function BankPanel.mount(parent)
 
 	local title = control("TextLabel", 12, 30, 22)
 	title.Font = Enum.Font.FredokaOne
+	local bankIcon = UIImage.new(title, "icon_bank", { position = UDim2.fromOffset(4, 4), size = UDim2.fromOffset(22, 22) })
 	local balance = control("TextLabel", 47, 28, 18)
 	local progress = control("TextLabel", 78, 20, 14)
 	local track = Instance.new("Frame")
@@ -100,7 +102,9 @@ function BankPanel.mount(parent)
 	local function show(result)
 		local active = principal > repaid
 		local fraction = principal > 0 and repaid / principal or 0
-		title.Text = T(result == "paidOff" and "celebrate" or "title")
+		local paid = result == "paidOff"
+		if bankIcon then bankIcon.Visible = not paid end
+		UIImage.setText(title, T(paid and "celebrate" or "title"), paid and "fx_loan_paid" or "mg_bank")
 		balance.Text = principal > 0 and T("remaining", { amount = Localize.money(principal - repaid) }) or T("none")
 		progress.Text = T("progress", { percent = math.floor(fraction * 100) })
 		progress.Visible = principal > 0
@@ -108,8 +112,8 @@ function BankPanel.mount(parent)
 		Kit.tween(fill, Theme.Motion.Fill, { Size = UDim2.fromScale(fraction, 1) })
 		amount.PlaceholderText = T("amount")
 		max.Text = T("max")
-		pay.Text = T("pay")
-		close.Text = T("close")
+		UIImage.setText(pay, T("pay"), "mg_repay")
+		UIImage.setText(close, T("close"), "lbl_back")
 		amount.Visible, max.Visible, pay.Visible = active, active, active
 		if result == "open" then
 			status.Text = active and T("terms") or ""

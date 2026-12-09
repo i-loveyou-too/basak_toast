@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Cooking = require(Shared.Config.Cooking)
+local Menu = require(Shared.Recipes.Menu)
 local Equipment = require(Shared.Config.Equipment)
 local Palette = require(Shared.Config.Palette)
 local Doneness = require(Shared.Util.Doneness)
@@ -158,6 +159,7 @@ function CookingService:resetTruck(truckId: string)
 		self:updateSlot(slot)
 	end
 	ts.wrapBusy = false
+	ts.wrapping = nil
 	if ts.wrapWaiting then
 		IS:destroy(ts.wrapWaiting)
 		ts.wrapWaiting = nil
@@ -278,13 +280,26 @@ function CookingService:boardComplete(board): boolean
 	return bread >= 2
 end
 
-function CookingService:updateBoard(board)
+local function tutorialRecipe(self, ts)
+	if not self:singleBoard(ts) then return nil end
+	local ticket = self.S.OrderService:tutorialOrder(ts.refs.owner)
+	return ticket and Menu.Items[ticket.menuId].layers
+end
+
+local function canAddTutorialLayer(recipe, layers, kind)
+	return not recipe or (Menu.matchingPrefix(recipe, layers) == #layers and recipe[#layers + 1] == kind)
+end
+
+function CookingService:updateBoard(board, ts)
 	board.part:SetAttribute("Count", #board.layers)
 	-- 클라이언트 주문 카드가 '조립 진행도'를 보여 줄 수 있게 쌓인 순서를 공개한다 (표시 전용)
 	local kinds = table.create(#board.layers)
 	for i, layer in board.layers do kinds[i] = layer.kind end
 	board.part:SetAttribute("Stack", table.concat(kinds, ","))
-	board.part:SetAttribute("Complete", self:boardComplete(board))
+	local recipe = ts and board == ts.board and tutorialRecipe(self, ts)
+	local complete = recipe and Menu.matchingPrefix(recipe, board.layers) == #recipe and #board.layers == #recipe
+	if not recipe then complete = self:boardComplete(board) end
+	board.part:SetAttribute("Complete", complete)
 	local top = board.layers[#board.layers]
 	board.part:SetAttribute("Top", top and top.kind or "")
 	board.part:SetAttribute("Occupied", #board.layers > 0)
@@ -559,7 +574,7 @@ function CookingService:pushLayer(ts, board, item, player)
 	item.model:PivotTo(base * CFrame.Angles(0, jitter, 0))
 	self:attachSteam(item, false)
 	table.insert(layers, item)
-	self:updateBoard(board)
+	self:updateBoard(board, ts)
 	if not board.staffJob then
 		if not self:singleBoard(ts) or board.index == 0 then ts.activeBoard = board.index end
 		if #layers == 1 then self.S.OrderService:markCooking(player) end
@@ -840,6 +855,7 @@ end
 
 function CookingService:useBoard(player, ts, board)
 	local single = self:singleBoard(ts) and board.index ~= 0
+	local recipe = board == ts.board and tutorialRecipe(self, ts) or nil
 	if player:GetAttribute("SauceReady") == true then
 		if single then return Feedback.notify(player, "notify.mainBoardOnly", nil, "info") end
 		return self:applySauce(player, ts, board)
@@ -858,18 +874,22 @@ function CookingService:useBoard(player, ts, board)
 		if #layers == 0 and held.kind ~= "Bread" then
 			return Feedback.notify(player, "notify.breadFirst", nil, "bad")
 		end
+		if not canAddTutorialLayer(recipe, layers, held.kind) then
+			return Feedback.notify(player, "notify.tutorialLayer", nil, "info")
+		end
 		IS:release(player)
 		return self:pushLayer(ts, board, held, player)
 	end
 	if #layers == 0 then
 		return Feedback.notify(player, "notify.boardEmpty", nil, "info")
 	end
-	if self:boardComplete(board) then
+	local complete = recipe and #layers == #recipe and Menu.matchingPrefix(recipe, layers) == #recipe
+	if complete or (not recipe and self:boardComplete(board)) then
 		return self:takeToast(player, ts, board)
 	end
 	-- 미완성: 맨 위 재료를 다시 손으로
 	local top = table.remove(layers)
-	self:updateBoard(board)
+	self:updateBoard(board, ts)
 	if top.kind == "Sauce" then
 		IS:destroy(top)
 		return Feedback.fx(player, "Trash")
@@ -890,18 +910,33 @@ H.SauceBottle = function(self, player, ts)
 		return Feedback.notify(player, "notify.sauceCancelled", nil, "info")
 	end
 	local hasBase = false
-	for _, board in ts.boards do
-		if #board.layers > 0 then hasBase = true break end
+	if self:singleBoard(ts) then
+		hasBase = #ts.board.layers > 0
+	else
+		for _, board in ts.boards do
+			if #board.layers > 0 then hasBase = true break end
+		end
 	end
 	if not hasBase then
 		return Feedback.notify(player, "notify.sauceNeedsBase", nil, "bad")
 	end
+	local recipe = tutorialRecipe(self, ts)
+	if not canAddTutorialLayer(recipe, ts.board.layers, "Sauce") then
+		return Feedback.notify(player, "notify.tutorialLayer", nil, "info")
+	end
 	player:SetAttribute("SauceReady", true)
-	Feedback.notify(player, "notify.sauceChooseBoard", nil, "info")
+	if not self:singleBoard(ts) then Feedback.notify(player, "notify.sauceChooseBoard", nil, "info") end
 end
 
 function CookingService:applySauce(player, ts, board)
+	if self:singleBoard(ts) and board ~= ts.board then
+		return Feedback.notify(player, "notify.mainBoardOnly", nil, "info")
+	end
 	local layers = board.layers
+	if not canAddTutorialLayer(tutorialRecipe(self, ts), layers, "Sauce") then
+		player:SetAttribute("SauceReady", false)
+		return Feedback.notify(player, "notify.tutorialLayer", nil, "info")
+	end
 	if #layers == 0 then
 		return Feedback.notify(player, "notify.sauceNeedsBase", nil, "bad")
 	end
@@ -915,7 +950,7 @@ function CookingService:applySauce(player, ts, board)
 	local sauce = IS:create("Sauce", player, ts.id)
 	self:pushLayer(ts, board, sauce, player)
 	player:SetAttribute("SauceReady", false)
-	Feedback.notify(player, "notify.sauceAdded", nil, "good")
+	if not self:singleBoard(ts) then Feedback.notify(player, "notify.sauceAdded", nil, "good") end
 end
 
 function CookingService:finishToast(player, ts, board)
@@ -964,11 +999,17 @@ H.WrapStation = function(self, player, ts)
 		return Feedback.notify(player, "notify.wrapBusy", nil, "info")
 	end
 	ts.wrapBusy = true
+	ts.wrapping = held
 	IS:setBusy(player, true)
 	IS:release(player)
 	self:beginWrap(player, ts, held)
 	local model = held.model
 	task.delay(0.6, function()
+		if ts.wrapping ~= held then
+			IS:destroy(held)
+			return
+		end
+		ts.wrapping = nil
 		ts.wrapBusy = false
 		IS:setBusy(player, false)
 		if not player.Parent or not model.Parent then

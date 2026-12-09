@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
 local Localize = require(Shared.Localization.Localize)
 local Net = require(Shared.Constants.Net)
+local UIImage = require(script.Parent.Parent.UI.UIImage)
 local player = Players.LocalPlayer
 
 local function locale() return player:GetAttribute("Language") or "ko" end
@@ -17,11 +18,11 @@ local function locale() return player:GetAttribute("Language") or "ko" end
 local EffectsController = {}
 
 local POPUPS = {
-	Ding = { key = "notify.perfect", color = Palette.ButterYellow },
-	Burnt = { key = "notify.burnt", color = Color3.fromHex("E8B8AC") },
+	Ding = { key = "notify.perfect", art = "fx_perfect", color = Palette.ButterYellow },
+	Burnt = { key = "notify.burnt", art = "fx_burned", color = Color3.fromHex("E8B8AC") },
 }
 
-local function popup(text: string, color: Color3, position: Vector3)
+local function popup(text: string, color: Color3, position: Vector3, id: string)
 	local anchor = Instance.new("Part")
 	anchor.Name = "BasakPopup"
 	anchor.Anchored = true
@@ -44,8 +45,8 @@ local function popup(text: string, color: Color3, position: Vector3)
 	label.Font = Enum.Font.FredokaOne
 	label.TextScaled = true
 	label.TextColor3 = Palette.ToastBrown
-	label.Text = text
 	label.Parent = gui
+	local shown = UIImage.setText(label, text, id)
 	local c = Instance.new("UICorner")
 	c.CornerRadius = UDim.new(1, 0)
 	c.Parent = label
@@ -57,6 +58,9 @@ local function popup(text: string, color: Color3, position: Vector3)
 	TweenService:Create(anchor, TweenInfo.new(0.9, Enum.EasingStyle.Quad), { CFrame = anchor.CFrame + Vector3.new(0, 0.9, 0) }):Play()
 	task.delay(0.6, function()
 		TweenService:Create(label, TweenInfo.new(0.3), { BackgroundTransparency = 1, TextTransparency = 1 }):Play()
+		if shown then
+			TweenService:Create(label.Lettering, TweenInfo.new(0.3), { ImageTransparency = 1 }):Play()
+		end
 	end)
 	task.delay(1.0, function()
 		anchor:Destroy()
@@ -67,7 +71,7 @@ function EffectsController.init()
 	Net.get("Fx").OnClientEvent:Connect(function(name, position)
 		local def = POPUPS[name]
 		if def and typeof(position) == "Vector3" then
-			popup(Localize.get(locale(), def.key), def.color, position)
+			popup(Localize.get(locale(), def.key), def.color, position, def.art)
 		end
 	end)
 end

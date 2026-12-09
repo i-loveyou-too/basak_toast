@@ -19,8 +19,6 @@ local Shop = require(Shared.Config.Shop)
 local Staff = require(Shared.Config.Staff)
 local ShopLayout = require(Shared.Util.ShopLayout)
 local Menu = require(Shared.Recipes.Menu)
-local ItemVisuals = require(Shared.Visuals.ItemVisuals)
-local Cooking = require(Shared.Config.Cooking)
 local Localize = require(Shared.Localization.Localize)
 local Net = require(Shared.Constants.Net)
 local drawIcon = require(script.Parent.MobileIcons)
@@ -97,7 +95,7 @@ local function venueName(venueType)
 end
 
 local RAIL_ART = {
-	RecipeBookButton = "icon_orders", CameraSettingsButton = "icon_camera", EquipmentShop = "icon_spatula",
+	RecipeBookButton = "icon_orders", CameraSettingsButton = "icon_camera", EquipmentShop = "icon_upgrade",
 	VenueManagement = "icon_shop", HelpButton = "icon_help", Exit = "icon_left", StudioDevToggle = "icon_settings",
 }
 local function iconButton(parent, name)
@@ -136,11 +134,23 @@ local function iconButton(parent, name)
 	return button
 end
 
+local ROLE_ART = {
+	Order = "icon_orders", Grill = "icon_spatula", Assemble = "icon_board",
+	Pack = "icon_bag", Serve = "icon_dine_in", Clean = "icon_trash",
+}
 local ROLE_ICONS = { Order = "📝", Grill = "🍳", Assemble = "🥪", Pack = "🛍", Serve = "🙋", Clean = "🧽" }
 
 -- 관리 패널 (장비·영업장·직원·가구·정산). 한 개의 모달을 공유하고 view로 내용을 바꾼다.
 -- 갱신 원칙: 화면 구성(view·데이터)이 바뀔 때만 행을 다시 만들고, 보유금이 바뀔 때는
 -- 구매 버튼 상태와 잔액만 바꾼다. 같은 화면을 다시 그릴 때는 스크롤 위치를 지킨다.
+local MANAGEMENT_TITLE = {
+	staff = "lbl_staff", venue = "lbl_venue", layout = "lbl_decorate",
+	shop = "lbl_equipment_shop", receipt = "fx_shift_summary",
+}
+local PURCHASE_ART = { ["equipment.buy"] = "lbl_buy", ["shop.cost"] = "lbl_buy", ["staff.hire"] = "mg_hire" }
+local ROW_ART = { Staff = "lbl_staff", Cosmetics = "lbl_cosmetics_shop", Remove = "btn_storage" }
+local ROW_ACTION_ART = { StaffBack = "lbl_back", LayoutHelp = "lbl_back", Furniture = "lbl_decorate" }
+
 local function mountProgression(safe, book, settingsPanel)
 	local VARIANT_BY_COLOR = {
 		[Palette.ButterYellow] = "primary",
@@ -199,10 +209,27 @@ local function mountProgression(safe, book, settingsPanel)
 
 	local title = label(panel, "", Theme.Text.Headline)
 	title.Position = UDim2.fromOffset(18, 14)
+	title.Size = UDim2.new(1, -88, 0, 30)
+	title.AutomaticSize = Enum.AutomaticSize.None
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.TextScaled = true
+	Instance.new("UITextSizeConstraint", title).MaxTextSize = Theme.Text.Headline
 	local balance = label(panel, "", Theme.Text.Small, Theme.Color.TextMuted)
 	balance.Position = UDim2.fromOffset(18, 46)
+	local balanceArt = UIImage.new(panel, "fx_cash", { position = UDim2.fromOffset(18, 46), size = UDim2.fromOffset(50, 18) })
+	local function showBalance(visible)
+		local image = visible and UIImage.korean() and balanceArt ~= nil
+		if balanceArt then balanceArt.Visible = image end
+		balance.Visible = visible
+		balance.Position = UDim2.fromOffset(image and 76 or 18, 46)
+		balance.Text = image and ("₩" .. Localize.money(player:GetAttribute("Cash") or 0))
+			or T("equipment.balance", { cash = Localize.money(player:GetAttribute("Cash") or 0) })
+	end
 	local closeX = Kit.button(panel, { name = "CloseX", text = "✕", variant = "ghost", size = UDim2.fromOffset(Theme.Touch.Min, Theme.Touch.Min),
 		anchor = Vector2.new(1, 0), position = UDim2.new(1, -10, 0, 10), radius = Theme.Radius.Pill })
+	if UIImage.new(closeX, "icon_close", { position = UDim2.fromScale(0.3, 0.3), size = UDim2.fromScale(0.4, 0.4) }) then
+		closeX.Text = ""
+	end
 
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Size = UDim2.new(1, -36, 1, -150)
@@ -282,7 +309,8 @@ local function mountProgression(safe, book, settingsPanel)
 			elseif not canAfford(spec.price) then
 				key, enabled = "equipment.needCash", false
 			end
-			Kit.setEnabled(b, enabled, T(key, args))
+			Kit.setEnabled(b, enabled)
+			UIImage.priceButton(b, T(key, args), spec.art and key == "shop.cost" and spec.art or PURCHASE_ART[key], "₩" .. args.price)
 		end
 		b.Activated:Connect(function()
 			if b:GetAttribute("KitDisabled") then return end
@@ -304,6 +332,9 @@ local function mountProgression(safe, book, settingsPanel)
 		name.Position = UDim2.fromOffset(12, 0)
 		name.TextWrapped = true
 		name.TextXAlignment = Enum.TextXAlignment.Left
+		UIImage.setText(name, text, ROW_ART[key], {
+			anchor = Vector2.new(0, 0.5), position = UDim2.fromScale(0, 0.5), size = UDim2.fromOffset(110, 26),
+		})
 		local b
 		if actionText then
 			b = button(r, key .. "Action", action and Palette.ButterYellow or Palette.CreamLight)
@@ -311,8 +342,8 @@ local function mountProgression(safe, book, settingsPanel)
 			b.Position = UDim2.new(1, -6, 0.5, 0)
 			b.Size = UDim2.fromOffset(112, Theme.Touch.Min)
 			b.TextSize = 13
-			b.Text = actionText
-			Kit.setEnabled(b, action ~= nil, actionText)
+			Kit.setEnabled(b, action ~= nil)
+			UIImage.setText(b, actionText, ROW_ACTION_ART[key])
 			if action then b.Activated:Connect(action) end
 		end
 		return r, b
@@ -332,7 +363,7 @@ local function mountProgression(safe, book, settingsPanel)
 		if paidUntil then
 			slotsText ..= " · " .. T("staff.timeLeft", { minutes = math.max(0, math.ceil((paidUntil - workspace:GetServerTimeNow()) / 60)) })
 		end
-		local _, hire = shopRow("Hire", slotsText, " ", function() staffRemote:FireServer("hire") end)
+		local _, hire = shopRow("Hire", slotsText, " ")
 		purchase(hire, {
 			price = Staff.HireCost,
 			feature = "Staff",
@@ -360,7 +391,7 @@ local function mountProgression(safe, book, settingsPanel)
 		end
 		for _, employee in staffRoster do
 			local name = Staff.Names[(employee.id - 1) % #Staff.Names + 1] .. " #" .. employee.id
-			local card = row("Employee" .. employee.id, 118, Theme.Color.SurfaceAlt)
+			local card = row("Employee" .. employee.id, 140, Theme.Color.SurfaceAlt)
 			stroke(card, 0.8)
 			local dot = Instance.new("Frame")
 			dot.Size = UDim2.fromOffset(10, 10)
@@ -390,7 +421,14 @@ local function mountProgression(safe, book, settingsPanel)
 			local chips = Instance.new("Frame")
 			chips.Name = "Roles"
 			chips.BackgroundTransparency = 1
-			chips.Position = UDim2.fromOffset(8, 52)
+			chips.Position = UDim2.fromOffset(8, 74)
+			local rolesTitle = label(card, T("staff.rolesTitle"), 12)
+			rolesTitle.Position = UDim2.fromOffset(12, 53)
+			UIImage.setText(rolesTitle, T("staff.rolesTitle"), "mg_assign")
+			local skillTitle = label(card, T("staff.skillTitle"), 12, Theme.Color.TextMuted)
+			skillTitle.AnchorPoint = Vector2.new(1, 0)
+			skillTitle.Position = UDim2.new(1, -12, 0, 53)
+			UIImage.setText(skillTitle, T("staff.skillTitle"), "mg_skill")
 			chips.Size = UDim2.new(1, -16, 0, 58)
 			chips.Parent = card
 			local grid = Instance.new("UIGridLayout")
@@ -407,7 +445,13 @@ local function mountProgression(safe, book, settingsPanel)
 				local icon = label(chip, ROLE_ICONS[role] or "•", 20)
 				icon.AnchorPoint = Vector2.new(0.5, 0)
 				icon.Position = UDim2.new(0.5, 0, 0, 4)
-				icon.TextTransparency = enabled and 0 or 0.45
+				UIImage.setText(icon, ROLE_ICONS[role], ROLE_ART[role])
+				local roleArt = icon:FindFirstChild("Lettering")
+				if roleArt and roleArt.Visible then
+					roleArt.ImageTransparency = enabled and 0 or 0.45
+				else
+					icon.TextTransparency = enabled and 0 or 0.45
+				end
 				local caption = label(chip, T("staff." .. role), 11, enabled and Theme.Color.TextStrong or Theme.Color.TextMuted)
 				caption.AutomaticSize = Enum.AutomaticSize.None
 				caption.AnchorPoint = Vector2.new(0.5, 1)
@@ -470,8 +514,11 @@ local function mountProgression(safe, book, settingsPanel)
 		if owned and venueType == "Shop" then detail ..= " · " .. T("shop.seats", { seats = seats }) end
 		label(r, detail, 13).Position = UDim2.fromOffset(94, 31)
 		if owned then
-			local state = active and T(player:GetAttribute("StoreOpen") and "ui.open" or "ui.closed") or T("shop.standby")
-			label(r, state, 13).Position = UDim2.fromOffset(94, 49)
+			local open = player:GetAttribute("StoreOpen") == true
+			local state = active and T(open and "ui.open" or "ui.closed") or T("shop.standby")
+			local status = label(r, state, 13)
+			status.Position = UDim2.fromOffset(94, 49)
+			UIImage.setText(status, state, active and (open and "lbl_open_status" or "lbl_ready_status") or nil)
 		end
 
 		local action = button(r, venueType .. "Action", active and Palette.CreamLight or Palette.ButterYellow)
@@ -489,6 +536,7 @@ local function mountProgression(safe, book, settingsPanel)
 				price = Shop.Price,
 				feature = "Shop",
 				buyKey = "shop.cost",
+				art = "mg_buy_store",
 				buy = function() shopRemote:FireServer("purchase") end,
 			})
 		end
@@ -508,7 +556,7 @@ local function mountProgression(safe, book, settingsPanel)
 		local upgrade = Shop.Levels[level + 1]
 		if upgrade then
 			local _, b = shopRow("Expansion", T("shop.expand", { rows = upgrade.rows }), " ", function() end)
-			purchase(b, { price = upgrade.price, buyKey = "shop.cost", buy = function() shopRemote:FireServer("expand") end })
+			purchase(b, { price = upgrade.price, buyKey = "shop.cost", art = "mg_expand_store", buy = function() shopRemote:FireServer("expand") end })
 		end
 	end
 
@@ -619,8 +667,19 @@ local function mountProgression(safe, book, settingsPanel)
 				if item.kind == id then owned = index break end
 			end
 			local spec = Channels.Devices[id]
-			local r, b = shopRow(id, T("shop." .. id) .. " · " .. T("equipment." .. id .. "Effect"), " ", function() end)
+			local r, b = shopRow(id, T("shop." .. id) .. " · " .. T("equipment." .. id .. "Effect"), " ")
 			r.Size = UDim2.new(1, -6, 0, 68)
+			if id == "DeliveryTablet" then
+				local name = r:FindFirstChildOfClass("TextLabel")
+				local title = UIImage.new(r, "mg_toast_dash", { position = UDim2.fromOffset(12, 5), size = UDim2.fromOffset(116, 22) })
+				if title and UIImage.korean() then
+					name.Text = T("equipment." .. id .. "Effect")
+					name.Position = UDim2.fromOffset(12, 29)
+					name.Size = UDim2.new(1, -132, 0, 35)
+				elseif title then
+					title.Visible = false
+				end
+			end
 			purchase(b, {
 				price = spec.price,
 				feature = id,
@@ -650,6 +709,13 @@ local function mountProgression(safe, book, settingsPanel)
 			local name = label(r, T("ui.shift" .. metric), isNet and 19 or 15)
 			name.AnchorPoint = Vector2.new(0, 0.5)
 			name.Position = UDim2.new(0, 12, 0.5, 0)
+			local art = ({ Net = "fx_profit", Revenue = "fx_sales" })[metric]
+			if art then
+				name.AutomaticSize = Enum.AutomaticSize.None
+				name.Size = UDim2.fromOffset(108, 26)
+				name.TextXAlignment = Enum.TextXAlignment.Left
+				UIImage.setText(name, T("ui.shift" .. metric), art)
+			end
 			local formatted = Localize.money(value)
 			if not isCount then formatted = (value < 0 and "−₩" or "₩") .. Localize.money(math.abs(value)) end
 			local amount = label(r, formatted, isNet and 23 or 16, isNet and Theme.Color.TextStrong or Theme.Color.Text)
@@ -685,14 +751,16 @@ local function mountProgression(safe, book, settingsPanel)
 		local prompt = purchased or notice
 		local devView = view == "dev"
 		bounds.MaxSize = Vector2.new(470, prompt and 260 or 520)
-		title.Text = T(prompt and ("shop." .. view) or devView and "dev.title" or view == "staff" and "staff.title"
-			or manage and "shop.title" or inShop and "equipment.title" or "ui.shiftTitle")
-		balance.Text = T("equipment.balance", { cash = Localize.money(cash()) })
-		balance.Visible = not prompt and not devView
+		local titleKey = prompt and ("shop." .. view) or devView and "dev.title" or view == "staff" and "staff.title"
+			or view == "layout" and "shop.furniture" or manage and "shop.title" or inShop and "equipment.title" or "ui.shiftTitle"
+		UIImage.setText(title, T(titleKey), MANAGEMENT_TITLE[view], {
+			anchor = Vector2.new(0, 0.5), position = UDim2.fromScale(0, 0.5), size = UDim2.fromOffset(168, 30),
+		})
+		showBalance(not prompt and not devView)
 		close.Text = T(purchased and "shop.later" or "ui.progressionClose")
 		choice.Visible = purchased
 		choice.Text = T("shop.select")
-		nextButton.Text = T("equipment.title")
+		UIImage.setText(nextButton, T("equipment.title"), "lbl_equipment_shop")
 		nextButton.Visible = view == "receipt"
 		status.Visible = inShop or manage or view == "staff"
 		local message = view == "staff" and staffResult and T("staff." .. staffResult, { level = Progression.featureLevel("Staff") })
@@ -736,7 +804,7 @@ local function mountProgression(safe, book, settingsPanel)
 	-- 보유금·레벨 변화: 잔액 문구와 구매 버튼 상태만 바꾼다 (행 재생성·스크롤 초기화 없음)
 	local function refreshAffordability()
 		if not view then return end
-		balance.Text = T("equipment.balance", { cash = Localize.money(cash()) })
+		showBalance(balance.Visible)
 		for _, update in affordables do update() end
 	end
 
@@ -834,6 +902,11 @@ end
 
 ----------------------------------------------------------------------------- 생성
 
+local TOOLTIP_ART = {
+	["ui.recipeBook"] = "btn_recipe", ["ui.cameraSettings"] = "lbl_settings",
+	["equipment.title"] = "lbl_equipment_shop", ["shop.title"] = "lbl_venue", ["ui.help"] = "btn_help",
+}
+
 local function mountIconTooltips(safe, guide, buttons)
 	local tooltip = label(safe, "", 14, Palette.BrownDeep)
 	tooltip.Name = "IconTooltip"
@@ -853,9 +926,24 @@ local function mountIconTooltips(safe, guide, buttons)
 		if not tooltip.Visible then return end
 
 		local button, key, shortcut = table.unpack(hovered)
-		tooltip.Text = T(key) .. (shortcut or "")
+		local text = T(key) .. (shortcut or "")
+		-- 단축키가 있는 툴팁은 그림 옆에 키를 남긴다.
+		local shortcutLabel = tooltip:FindFirstChild("Shortcut")
+		if not shortcutLabel then
+			shortcutLabel = label(tooltip, "", 13)
+			shortcutLabel.AnchorPoint = Vector2.new(1, 0.5)
+			shortcutLabel.Position = UDim2.fromScale(1, 0.5)
+			shortcutLabel.Name = "Shortcut"
+			shortcutLabel.ZIndex = tooltip.ZIndex + 1
+		end
+		local art = UIImage.setText(tooltip, text, TOOLTIP_ART[key], shortcut and {
+			position = UDim2.new(0.5, -12, 0.5, 0), size = UDim2.new(1, -28, 1, -2),
+		} or nil)
+		shortcutLabel.Visible = art and shortcut ~= nil
+		shortcutLabel.Text = shortcut or ""
 		local origin, size = safe.AbsolutePosition, safe.AbsoluteSize
-		local width = math.min(size.X, TextService:GetTextSize(tooltip.Text, tooltip.TextSize, tooltip.Font, Vector2.new(size.X, 64)).X + 16)
+		local textWidth = TextService:GetTextSize(text, tooltip.TextSize, tooltip.Font, Vector2.new(size.X, 64)).X
+		local width = math.min(size.X, (art and math.max(92, textWidth) or textWidth) + 16)
 		local height = 28
 		local pos = button.AbsolutePosition - origin
 		local x = math.max(0, pos.X - width - 4)
@@ -1077,6 +1165,11 @@ local ORDER_GAP = 6
 local LIST_PAD = 3
 local MIN_ORDER_SCALE = 0.6
 
+local ORDER_STATUS_ART = {
+	Waiting = "status_order", Accepted = "status_order", Cooking = "status_cooking",
+	Ready = "status_done", Served = "status_done",
+}
+
 local function mountOrders(gui, guide)
 	local layer = Instance.new("ScreenGui")
 	layer.Name = "BasakOrders"
@@ -1216,7 +1309,13 @@ function HUD.init()
 	unlockText.TextColor3 = Palette.ToastBrown
 	unlockText.ZIndex = 21
 	unlockText.Parent = unlockBanner
-	refs.unlockBanner, refs.unlockText = unlockBanner, unlockText
+	local menuName = label(unlockBanner, "", 18)
+	menuName.AutomaticSize = Enum.AutomaticSize.None
+	menuName.Size = UDim2.new(1, -20, 0, 26)
+	menuName.Position = UDim2.new(0, 10, 1, -30)
+	menuName.TextXAlignment = Enum.TextXAlignment.Center
+	menuName.ZIndex = 22
+	refs.unlockBanner, refs.unlockText, refs.unlockMenu = unlockBanner, unlockText, menuName
 
 	-- 현금 (좌상단, 로블록스 메뉴 버튼 아래)
 	local cash = pill("Cash", safe)
@@ -1398,7 +1497,7 @@ function HUD.init()
 		})
 	end
 	local function refreshSettings()
-		settingsTitle.Text = T("ui.settingsTitle")
+		UIImage.setText(settingsTitle, T("ui.settingsTitle"), "lbl_settings")
 		zoomButton.Text = T("ui.cameraZoom", { value = T("ui.zoom" .. tostring(player:GetAttribute("CameraZoom") or 2)) })
 		languageButton.Text = T("ui.language") .. "  " .. (locale() == "ko" and "한국어" or "English")
 		sensitivityButton.Text = T("ui.cameraSensitivity", { value = tostring(player:GetAttribute("CameraSensitivity") or 1) })
@@ -1412,11 +1511,11 @@ function HUD.init()
 		refreshSettings()
 		refs.controls.Text = T("ui.controls")
 		restartButton.Text = T("ui.restartTutorial")
-		if refs.enter then refs.enter.Text = T("ui.goKitchen") end
-		if refs.closeBook then refs.closeBook.Text = T("ui.recipeClose") end
-		if refs.recipeTitle then refs.recipeTitle.Text = T("ui.recipeTitle") end
+		if refs.enter then UIImage.setText(refs.enter, T("ui.goKitchen"), "lbl_enter_kitchen") end
+		if refs.closeBook then UIImage.setText(refs.closeBook, T("ui.recipeClose"), "lbl_back") end
+		if refs.recipeTitle then UIImage.setText(refs.recipeTitle, T("ui.recipeTitle"), "lbl_recipe") end
 		if refs.recipeIngredientsTitle then refs.recipeIngredientsTitle.Text = T("ui.recipeIngredients") end
-		if refs.recipeStepsTitle then refs.recipeStepsTitle.Text = T("ui.recipeSteps") end
+		if refs.recipeStepsTitle then UIImage.setText(refs.recipeStepsTitle, T("ui.recipeSteps"), "mg_assembly_order") end
 		HUD.refreshHeld()
 		HUD.refreshStatus()
 		HUD.refreshKitchen()
@@ -1488,6 +1587,7 @@ function HUD.init()
 	header.Parent = book
 	corner(header, UDim.new(0, 22))
 	local title = label(header, T("ui.recipeTitle"), 24)
+	UIImage.setText(title, T("ui.recipeTitle"), "lbl_recipe")
 	refs.recipeTitle = title
 	title.Position = UDim2.fromOffset(22, 16)
 	local closeBook = Instance.new("TextButton")
@@ -1496,7 +1596,7 @@ function HUD.init()
 	closeBook.Position = UDim2.new(1, -14, 0.5, 0)
 	closeBook.Size = UDim2.fromOffset(76, 34)
 	closeBook.BackgroundColor3 = Palette.CreamLight
-	closeBook.Text = T("ui.recipeClose")
+	UIImage.setText(closeBook, T("ui.recipeClose"), "lbl_back")
 	closeBook.Font = FONT
 	closeBook.TextSize = 15
 	closeBook.TextColor3 = Palette.ToastBrown
@@ -1562,35 +1662,34 @@ function HUD.init()
 	toastIcon.BackgroundColor3 = Palette.ButterYellow
 	toastIcon.Parent = detail
 	corner(toastIcon, UDim.new(0, 18))
-	local plate = Instance.new("Frame")
-	plate.AnchorPoint = Vector2.new(0.5, 0.5)
-	plate.Position = UDim2.fromScale(0.5, 0.56)
-	plate.Size = UDim2.fromOffset(74, 58)
-	plate.BackgroundColor3 = Palette.CreamLight
-	plate.Parent = toastIcon
-	corner(plate, UDim.new(0, 18))
-	for i, color in { Palette.ToastBrown, Palette.ButterYellow, Palette.TomatoRed, Palette.SageGreen, Palette.ToastBrown } do
-		local layer = Instance.new("Frame")
-		layer.Size = UDim2.new(0, 50 - (i % 2) * 4, 0, 7)
-		layer.Position = UDim2.new(0.5, 0, 0, 8 + (i - 1) * 8)
-		layer.AnchorPoint = Vector2.new(0.5, 0)
-		layer.BackgroundColor3 = color
-		layer.Parent = plate
-		corner(layer, UDim.new(1, 0))
-	end
+	local recipeFood = Instance.new("ImageLabel")
+	recipeFood.Name = "Food"
+	recipeFood.BackgroundTransparency = 1
+	recipeFood.ScaleType = Enum.ScaleType.Fit
+	recipeFood.Size = UDim2.fromScale(1, 1)
+	recipeFood.Parent = toastIcon
+	local foodFallback = label(toastIcon, "🥪", 30)
+	foodFallback.AutomaticSize = Enum.AutomaticSize.None
+	foodFallback.Size = UDim2.fromScale(1, 1)
+	foodFallback.TextXAlignment = Enum.TextXAlignment.Center
 
 	local ingredientsTitle = label(detail, T("ui.recipeIngredients"), 17)
 	refs.recipeIngredientsTitle = ingredientsTitle
 	ingredientsTitle.Position = UDim2.fromOffset(18, 120)
-	local ingredientsText = label(detail, "", 16, Palette.BrownDeep)
-	ingredientsText.Position = UDim2.fromOffset(22, 150)
-	ingredientsText.Size = UDim2.new(1, -38, 0, 72)
-	ingredientsText.AutomaticSize = Enum.AutomaticSize.None
-	ingredientsText.TextXAlignment = Enum.TextXAlignment.Left
-	ingredientsText.TextYAlignment = Enum.TextYAlignment.Top
-	refs.recipeIngredients = ingredientsText
+	local ingredients = Instance.new("Frame")
+	ingredients.Name = "RecipeIngredients"
+	ingredients.BackgroundTransparency = 1
+	ingredients.Position = UDim2.fromOffset(18, 148)
+	ingredients.Size = UDim2.new(1, -36, 0, 70)
+	ingredients.Parent = detail
+	local ingredientGrid = Instance.new("UIGridLayout")
+	ingredientGrid.CellSize = UDim2.new(1 / 3, -3, 0, 32)
+	ingredientGrid.CellPadding = UDim2.fromOffset(4, 4)
+	ingredientGrid.SortOrder = Enum.SortOrder.LayoutOrder
+	ingredientGrid.Parent = ingredients
 
 	local stepsTitle = label(detail, T("ui.recipeSteps"), 17)
+	UIImage.setText(stepsTitle, T("ui.recipeSteps"), "mg_assembly_order")
 	refs.recipeStepsTitle = stepsTitle
 	stepsTitle.Position = UDim2.fromOffset(18, 236)
 	local stepsScroll = Instance.new("ScrollingFrame")
@@ -1654,7 +1753,6 @@ function HUD.init()
 		recipeUnlock.Size = UDim2.new(1, -100, 0, 38)
 		recipeUnlock.AutomaticSize = Enum.AutomaticSize.None
 		recipeUnlock.TextWrapped = true
-		ingredientsText.TextSize = 13
 		stepsText.TextSize = 13
 		practice.Size = UDim2.fromOffset(176, 42)
 		practice.TextSize = 14
@@ -1672,7 +1770,10 @@ function HUD.init()
 		selectedRecipe = menuId
 		local recipe = Menu.Items[menuId]
 		if not recipe then return end
-		refs.recipeName.Text = T(recipe.nameKey)
+		UIImage.setText(refs.recipeName, T(recipe.nameKey), UIImage.MenuLabel[menuId], {
+			anchor = Vector2.new(0, 0.5), position = UDim2.fromScale(0, 0.5), size = UDim2.new(0.95, 0, 1, -2),
+		})
+		foodFallback.Visible = not UIImage.apply(recipeFood, UIImage.Food[menuId])
 		refs.recipePrice.Text = Localize.money(recipe.price)
 		local unlocked = unlockedMenuIds()[menuId] == true
 		if unlocked then
@@ -1682,17 +1783,39 @@ function HUD.init()
 			refs.recipeUnlock.Text = T("ui.recipeLocked") .. "  ·  " .. T("ui.recipeUnlockAt", { level = recipe.unlockLevel or 1 })
 			refs.recipeUnlock.TextColor3 = Palette.TomatoRed
 		end
-		local counts = {}
-		for _, layer in recipe.layers do counts[layer] = (counts[layer] or 0) + 1 end
-		local ingredientLines = {}
-		for _, ingredient in { "Bread", "Egg", "Ham", "Bacon", "Cheese", "Sauce" } do
-			if counts[ingredient] then
-				table.insert(ingredientLines, "• " .. T("item." .. ingredient) .. "  × " .. tostring(counts[ingredient]))
-			end
+		local counts = Menu.counts(recipe.layers)
+		for _, child in ingredients:GetChildren() do
+			if child:IsA("Frame") then child:Destroy() end
 		end
-		refs.recipeIngredients.Text = table.concat(ingredientLines, "     ")
+		for i, kind in { "Bread", "Egg", "Ham", "Bacon", "Cheese", "Sauce" } do
+			local count = counts[kind]
+			if not count then continue end
+			local cell = Instance.new("Frame")
+			cell.LayoutOrder = i
+			cell.BackgroundColor3 = Palette.CreamShade
+			cell.Parent = ingredients
+			corner(cell, UDim.new(0, 8))
+			local imageId = kind == "Bread" and "ing_bread_raw" or UIImage.Ingredient[kind]
+			local icon = not mobile and UIImage.new(cell, imageId or "", {
+				position = UDim2.fromOffset(3, 5), size = UDim2.fromOffset(21, 21),
+			})
+			local name = label(cell, T("item." .. kind), 13)
+			name.AutomaticSize = Enum.AutomaticSize.None
+			name.Position = UDim2.fromOffset(icon and 25 or 2, 0)
+			name.Size = UDim2.new(1, icon and -46 or -23, 1, 0)
+			name.TextScaled = true
+			Instance.new("UITextSizeConstraint", name).MaxTextSize = 13
+			local lettering = kind == "Bread" and "ingl_bread_raw" or UIImage.IngredientLabel[kind]
+			UIImage.setText(name, T("item." .. kind), lettering)
+			local quantity = label(cell, "×" .. count, 11)
+			quantity.AnchorPoint = Vector2.new(1, 0.5)
+			quantity.Position = UDim2.new(1, -4, 0.5, 0)
+		end
 		local lines = {}
-		for i = 1, 6 do table.insert(lines, tostring(i) .. ". " .. T("ui.recipeStep" .. i)) end
+		for step = 1, 6 do
+			if step == 5 and not (counts.Ham or counts.Bacon) then continue end
+			table.insert(lines, tostring(#lines + 1) .. ". " .. T("ui.recipeStep" .. step))
+		end
 		refs.recipeSteps.Text = table.concat(lines, "\n")
 		refs.recipePractice.Visible = false
 		for _, tab in tabs:GetChildren() do
@@ -1708,7 +1831,7 @@ function HUD.init()
 		tab.LayoutOrder = order
 		tab.Size = UDim2.new(1, 0, 0, 52)
 		tab.BackgroundColor3 = Palette.CreamLight
-		tab.Text = T(recipe.nameKey)
+		UIImage.setText(tab, T(recipe.nameKey), UIImage.MenuLabel[menuId])
 		tab.Font = FONT
 		tab.TextSize = 15
 		tab.TextColor3 = Palette.ToastBrown
@@ -1733,7 +1856,7 @@ function HUD.init()
 	player:GetAttributeChangedSignal("Language"):Connect(function()
 		for _, tab in tabs:GetChildren() do
 			local item = Menu.Items[tab.Name]
-			if item and tab:IsA("TextButton") then tab.Text = T(item.nameKey) end
+			if item and tab:IsA("TextButton") then UIImage.setText(tab, T(item.nameKey), UIImage.MenuLabel[item.id]) end
 		end
 		renderRecipe(selectedRecipe)
 	end)
@@ -1781,7 +1904,7 @@ function HUD.init()
 	enter.Font = FONT
 	enter.TextSize = 22
 	enter.TextColor3 = Palette.ToastBrown
-	enter.Text = T("ui.goKitchen")
+	UIImage.setText(enter, T("ui.goKitchen"), "lbl_enter_kitchen")
 	enter.Visible = false
 	enter.Parent = safe
 	corner(enter, UDim.new(1, 0))
@@ -1829,6 +1952,8 @@ function HUD.init()
 			b.TextSize = 20
 			b.TextColor3 = Palette.ToastBrown
 			b.Text = text
+			local icon = dir < 0 and "icon_left" or "icon_right"
+			if UIImage.new(b, icon, { position = UDim2.fromScale(0.23, 0.23), size = UDim2.fromScale(0.54, 0.54) }) then b.Text = "" end
 			b.Visible = false
 			b.Parent = safe
 			corner(b, UDim.new(1, 0))
@@ -1858,7 +1983,7 @@ function HUD.init()
 	refs.help = help
 
 	local guide = mountTopHUD(safe, cash, status, mobile)
-	CoachPanel.init(gui, guide, mobile)
+	CoachPanel.init(gui, guide, mobile, HUD.setTutorialAssembly)
 	mountOrders(gui, guide)
 	if not mobile then
 		local entries = {
@@ -1878,7 +2003,8 @@ function HUD.init()
 
 	-- 속성 연결
 	player:GetAttributeChangedSignal("Cash"):Connect(HUD.refreshCash)
-	player:GetAttributeChangedSignal("Held"):Connect(HUD.refreshHeld)
+	player:GetAttributeChangedSignal("HeldVersion"):Connect(HUD.refreshHeld)
+	player:GetAttributeChangedSignal("Language"):Connect(HUD.refreshHeld)
 	player:GetAttributeChangedSignal("InKitchen"):Connect(HUD.refreshKitchen)
 	for _, attr in { "StoreOpen", "VenueType", "Language" } do
 		player:GetAttributeChangedSignal(attr):Connect(HUD.refreshStatus)
@@ -1892,8 +2018,11 @@ function HUD.init()
 	Kit.enhance(gui)
 	Net.get("Orders").OnClientEvent:Connect(HUD.setOrders)
 	Net.get("Notify").OnClientEvent:Connect(function(key, args, tone)
-		HUD.notify(T(key, args), tone)
-		if key == "notify.menuUnlocked" then HUD.showUnlock(T(key, args)) end
+		if key == "notify.menuUnlocked" then
+			HUD.showUnlock(T(key, args), args and args.menu)
+		else
+			HUD.notify(T(key, args), tone)
+		end
 	end)
 
 	local acc = 0
@@ -1924,9 +2053,11 @@ function HUD.refreshHeld()
 	local inKitchen = player:GetAttribute("InKitchen") == true
 	refs.held.Visible = inKitchen
 	if kind and kind ~= "" then
-		refs.heldText.Text = T("ui.holding", { item = T("item." .. kind) })
+		local rawBread = kind == "Bread" and player:GetAttribute("HeldCooked") ~= true
+		local art = rawBread and "ingl_bread_raw" or UIImage.IngredientLabel[kind]
+		UIImage.setText(refs.heldText, T("ui.holding", { item = T("item." .. kind) }), art)
 	else
-		refs.heldText.Text = T("ui.empty")
+		UIImage.setText(refs.heldText, T("ui.empty"))
 	end
 end
 
@@ -1970,6 +2101,8 @@ function HUD.refreshStatus()
 	refs.statusDot.BackgroundColor3 = open and Palette.SageGreen or Palette.TomatoRed
 end
 
+local ACTION_ART = { cancelSauce = "btn_cancel", store = "btn_storage", flipAgain = "icon_flip", trash = "icon_trash" }
+local HINT_ART = { ["hint.openWindow"] = "lbl_open_window", ["hint.closeWindow"] = "lbl_close_shop" }
 local currentHint = nil
 function HUD.isMobile(): boolean
 	return refs.mobile
@@ -1991,12 +2124,19 @@ function HUD.pointerOverUI(point: Vector2, fromMouse: boolean?): boolean
 end
 
 function HUD.setHint(text: string?)
+	if CoachPanel.guiding() then text = nil end
 	if text == currentHint then
 		return
 	end
 	currentHint = text
 	refs.hint.Visible = text ~= nil and text ~= ""
-	refs.hintText.Text = text or ""
+	local art
+	if text then
+		for key, id in HINT_ART do
+			if text == T(key) then art = id break end
+		end
+	end
+	UIImage.setText(refs.hintText, text or "", art)
 end
 
 -- actions = { { id, text, key?, variant?, run } }. 같은 구성이면 버튼을 다시 만들지 않는다.
@@ -2031,6 +2171,7 @@ function HUD.setActions(actions)
 			Kit.pad(b, 14, 0)
 		end
 		b.ZIndex = Theme.Z.Floating
+		if refs.mobile and ACTION_ART[a.id] then UIImage.setText(b, a.text, ACTION_ART[a.id]) end
 		refs.actionRuns[a.id] = a.run
 		b.Activated:Connect(function()
 			local run = refs.actionRuns[a.id]
@@ -2044,10 +2185,14 @@ end
 
 local toastCounter = 0
 local unlockCounter = 0
-function HUD.showUnlock(text: string)
+function HUD.showUnlock(text: string, menuName: string?)
 	unlockCounter += 1
 	local token = unlockCounter
-	refs.unlockText.Text = "★  " .. text
+	local shown = UIImage.setText(refs.unlockText, "★  " .. text, "fx_menu_unlock", {
+		position = UDim2.fromScale(0.5, 0.34), size = UDim2.new(1, -12, 0.62, 0),
+	})
+	refs.unlockMenu.Text = shown and (menuName or "") or ""
+	refs.unlockMenu.Visible = shown
 	refs.unlockBanner.Visible = true
 	local scale = refs.unlockBanner:FindFirstChildOfClass("UIScale")
 	if not scale then
@@ -2113,95 +2258,18 @@ end
 ----------------------------------------------------------------------------- 주문 카드
 -- 접이식 주문 카드 (시안 기준, PC 300px 폭)
 --  접힘 (높이 60): 완성 토스트 미리보기 · "#번호 메뉴 ×수량" / 주문 유형 · 시간 게이지 · 남은 시간 · 펼치기 화살표
---  펼침: 3D 분해도 + "쌓는 순서 (아래→위)" 목록 + 조립 진행도. 한 번에 한 장만 펼친다.
+--  펼침: 2D 분해도 + "쌓는 순서 (아래→위)" 목록 + 조립 진행도. 한 번에 한 장만 펼친다.
 -- 모든 글자는 고정 칸 안에서 크기를 줄여 맞춘다(칸 밖으로 넘치지 않음).
 
 local THUMB_W, THUMB_H = 56, 48
 local TEXT_X = 8 + THUMB_W + 10
 local CHEVRON_W = 28
-local VIEW_FOV = 30
-local VIEW_FILL = 0.94 -- 모델이 미리보기 칸을 채우는 비율
-local VIEW_DIR = Vector3.new(0.42, 0.62, 1).Unit -- 앞쪽 위에서 비스듬히 내려다보는 시점
-local LAYER_YAW = math.rad(28)
 local URGENT_SECONDS = 30
 local ROW_H, ROW_GAP = 24, 3
 
 local TIME_OK_TEXT = Color3.fromHex("5F7A52")
 local TIME_URGENT_TEXT = Color3.fromHex("B5523A")
 local VIEW_BG = Color3.fromHex("F1E6D5")
-
--- 모델 BoundingBox의 8개 꼭짓점이 모두 화면 안에 들어오는 최소 거리로 카메라를 둔다.
-local function fitCamera(camera: Camera, bounds: CFrame, size: Vector3, aspect: number)
-	local look = CFrame.lookAt(VIEW_DIR, Vector3.zero)
-	local right, up, forward = look.RightVector, look.UpVector, look.LookVector
-	local tanV = math.tan(math.rad(camera.FieldOfView / 2)) * VIEW_FILL
-	local tanH = tanV * aspect
-	local half = size / 2
-	local distance = 0
-	for _, sx in { -1, 1 } do
-		for _, sy in { -1, 1 } do
-			for _, sz in { -1, 1 } do
-				local corner = bounds:VectorToWorldSpace(Vector3.new(sx * half.X, sy * half.Y, sz * half.Z))
-				local depth = corner:Dot(forward)
-				distance = math.max(distance,
-					math.abs(corner:Dot(up)) / tanV - depth,
-					math.abs(corner:Dot(right)) / tanH - depth)
-			end
-		end
-	end
-	camera.CFrame = CFrame.lookAt(bounds.Position + VIEW_DIR * distance, bounds.Position)
-end
-
-local function layerKind(layer)
-	return type(layer) == "table" and layer.kind or layer
-end
-
--- gap: 재료 사이 간격 (0에 가까우면 완성 토스트, 크면 분해도)
-local function toastPreview(parent: Instance, name: string, layers: { any }, position: UDim2, size: Vector2, gap: number)
-	local view = Instance.new("ViewportFrame")
-	view.Name = name
-	view.Position = position
-	view.Size = UDim2.fromOffset(size.X, size.Y)
-	view.BorderSizePixel = 0
-	view.BackgroundColor3 = VIEW_BG
-	-- 합이 255 근처가 되도록 해 윗면이 하얗게 날아가지 않게 하고, 위에서 비춰 층마다 명암이 생기게 한다.
-	view.Ambient = Color3.fromRGB(110, 102, 96)
-	view.LightColor = Color3.fromRGB(196, 188, 178)
-	view.LightDirection = Vector3.new(-0.5, -1, -0.7)
-	view.Parent = parent
-	corner(view, UDim.new(0, 10))
-
-	local world = Instance.new("WorldModel")
-	world.Parent = view
-	local stack = Instance.new("Model")
-	stack.Parent = world
-	local y = 0
-	for layerIndex, layer in layers do
-		local kind = layerKind(layer)
-		local food = ItemVisuals.build(kind)
-		food:SetAttribute("LayerIndex", layerIndex)
-		food.Parent = stack
-		food:PivotTo(CFrame.new(0, y, 0) * CFrame.Angles(0, LAYER_YAW, 0))
-		y += (Cooking.LayerHeight[kind] or 0.12) + gap
-		local cooked = Cooking.Colors[kind]
-		for _, part in food:GetDescendants() do
-			if part:IsA("BasePart") then
-				part.CastShadow = false
-				if cooked and not part:GetAttribute("KeepColor") and part.Transparency < 1 then
-					part.Color = cooked.perfect
-				end
-			end
-		end
-	end
-
-	local camera = Instance.new("Camera")
-	camera.FieldOfView = VIEW_FOV
-	local bounds, extent = stack:GetBoundingBox()
-	fitCamera(camera, bounds, extent, size.X / size.Y)
-	camera.Parent = view
-	view.CurrentCamera = camera
-	return view
-end
 
 local function cardText(parent, name, size, x, y, width, height, alignment, color)
 	local text = Instance.new("TextLabel")
@@ -2232,7 +2300,7 @@ local function detailHeight(count)
 	return math.max(150, 36 + count * (ROW_H + ROW_GAP) + 6)
 end
 
--- 펼친 카드: 3D 분해도(왼쪽) + 쌓는 순서 목록(오른쪽, 위가 마지막 층)
+-- 펼친 카드: 2D 분해도(왼쪽) + 쌓는 순서 목록(오른쪽, 위가 마지막 층)
 local function buildDetail(slot)
 	local detail = slot.Card.Detail
 	local menu = Menu.Items[slot:GetAttribute("MenuId")]
@@ -2261,26 +2329,21 @@ local function buildDetail(slot)
 	art.BackgroundColor3 = VIEW_BG
 	art.Parent = detail
 	corner(art, UDim.new(0, 12))
-	local cellH = math.floor((height - 16 - 8) / #layers)
-	for i, layer in layers do
-		local kind = layerKind(layer)
-		local cell = Instance.new("Frame")
-		cell.Name = "Layer" .. i
-		cell.BackgroundColor3 = Palette.ButterYellow
-		cell.BackgroundTransparency = 1
-		cell.Position = UDim2.fromOffset(4, 4 + (#layers - i) * cellH)
-		cell.Size = UDim2.fromOffset(viewW - 8, cellH)
-		cell.Parent = art
-		corner(cell, UDim.new(0, 8))
-		local id = kind == "Sauce" and "ing_sauce_red_zigzag" or UIImage.Ingredient[kind]
-		local image = UIImage.new(cell, id or "", { name = "Image", anchor = Vector2.new(0.5, 0.5),
-			position = UDim2.new(0.5, -6, 0.5, 0), size = UDim2.new(1, -28, 1, -2) })
-		if not image then
-			cardText(cell, "Name", 12, 4, 0, viewW - 36, cellH, Enum.TextXAlignment.Center, Palette.BrownDeep).Text = T("item." .. kind)
+	local exploded = UIImage.Exploded[menu.id]
+	if not (exploded and UIImage.new(art, exploded, { name = "Exploded",
+		position = UDim2.fromOffset(6, 6), size = UDim2.new(1, -12, 1, -12) })) then
+		local cellH = math.floor((height - 24) / #layers)
+		for i, kind in layers do
+			local position = UDim2.fromOffset(6, 4 + (#layers - i) * cellH)
+			local image = UIImage.new(art, UIImage.Ingredient[kind] or "", {
+				position = position, size = UDim2.fromOffset(viewW - 12, cellH),
+			})
+			if not image then
+				local text = cardText(art, "Layer" .. i, 12, position.X.Offset, position.Y.Offset,
+					viewW - 12, cellH, Enum.TextXAlignment.Center)
+				text.Text = T("item." .. kind)
+			end
 		end
-		local check = cardText(cell, "Check", 14, viewW - 30, 0, 20, cellH, Enum.TextXAlignment.Center, Theme.Color.SuccessText)
-		check.Text = "✓"
-		check.Visible = false
 	end
 
 	local listX = 8 + viewW + 8
@@ -2292,7 +2355,8 @@ local function buildDetail(slot)
 	header.BackgroundColor3 = Palette.ButterYellow
 	header.Parent = detail
 	corner(header, UDim.new(1, 0))
-	cardText(header, "Text", 13, 8, 0, listW - 16, 22, Enum.TextXAlignment.Center, Palette.BrownDeep).Text = T("order.stackOrder")
+	UIImage.setText(cardText(header, "Text", 13, 8, 0, listW - 16, 22, Enum.TextXAlignment.Center),
+		T("order.stackOrder"), "mg_stack_order")
 
 	local rows = Instance.new("Frame")
 	rows.Name = "Layers"
@@ -2304,7 +2368,7 @@ local function buildDetail(slot)
 	rowLayout.Padding = UDim.new(0, ROW_GAP)
 	rowLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	rowLayout.Parent = rows
-	for i, layer in layers do
+	for i, kind in layers do
 		local row = Instance.new("Frame")
 		row.Name = "Layer" .. i
 		row.LayoutOrder = #layers - i -- 위(마지막 층)부터 보여 준다
@@ -2312,11 +2376,13 @@ local function buildDetail(slot)
 		row.BackgroundColor3 = Palette.CreamShade
 		row.Parent = rows
 		corner(row, UDim.new(1, 0))
-		local rowText = cardText(row, "Text", 14, 10, 0, listW - 20, ROW_H, Enum.TextXAlignment.Left, Palette.BrownDeep)
-		rowText.Text = i .. ". " .. T("item." .. layerKind(layer))
-		local icon = UIImage.new(row, UIImage.Ingredient[layerKind(layer)] or "", { name = "Icon",
+		cardText(row, "Step", 12, 6, 0, 32, ROW_H).Text = tostring(i) .. "."
+		local check = UIImage.new(row, "icon_check", { name = "Check", position = UDim2.fromOffset(6, 6), size = UDim2.fromOffset(12, 12) })
+		if check then check.Visible = false end
+		local rowText = cardText(row, "Text", 14, 40, 0, listW - 72, ROW_H)
+		UIImage.setText(rowText, T("item." .. kind), UIImage.IngredientLabel[kind])
+		UIImage.new(row, (kind == "Sauce" and "ing_sauce_red" or UIImage.Ingredient[kind]) or "", { name = "Icon",
 			anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -6, 0.5, 0), size = UDim2.fromOffset(ROW_H - 2, ROW_H - 2) })
-		if icon then rowText.Size = UDim2.fromOffset(listW - 20 - ROW_H, ROW_H) end
 	end
 end
 
@@ -2329,13 +2395,19 @@ local function setExpanded(id)
 			local detail = slot.Card.Detail
 			if open and not detail:FindFirstChild("LayerArt") then buildDetail(slot) end
 			if not open then
-				-- 접은 카드의 3D 미리보기는 지워 메모리와 렌더링 비용을 아낀다
+				-- 펼친 주문 한 장의 상세 UI만 유지한다.
 				for _, child in detail:GetChildren() do
 					if child:IsA("GuiObject") then child:Destroy() end
 				end
 			end
 			detail.Visible = open
-			slot.Card.Head.Chevron.Text = open and "▲" or "▼"
+			local chevron = slot.Card.Head.Chevron
+			local icon = chevron:FindFirstChild("Art")
+			if open or icon then
+				icon = icon or UIImage.new(chevron, "icon_up")
+				if icon then UIImage.apply(icon, open and "icon_up" or "icon_down") end
+			end
+			chevron.Text = (icon and icon.Visible) and "" or (open and "▲" or "▼")
 			slot.Card.BackgroundColor3 = open and Palette.MilkCream or Palette.CreamLight
 		end
 	end
@@ -2389,24 +2461,17 @@ local function makeCard(t)
 
 	local menu = Menu.Items[t.menuId]
 	if menu then
-		-- 완성 음식 그림(첨부 에셋)이 있는 메뉴는 그림, 없으면 3D 미리보기
-		local thumb
-		local foodArt = UIImage.Food[t.menuId]
-		if foodArt and UIImage.content(foodArt) then
-			thumb = Instance.new("Frame")
-			thumb.Name = "Thumb"
-			thumb.Position = UDim2.fromOffset(8, (HEAD_H - THUMB_H) / 2)
-			thumb.Size = UDim2.fromOffset(THUMB_W, THUMB_H)
-			thumb.BackgroundColor3 = VIEW_BG
-			thumb.Parent = head
-			corner(thumb, UDim.new(0, 10))
-			UIImage.new(thumb, foodArt, { name = "Food", anchor = Vector2.new(0.5, 0.5),
-				position = UDim2.fromScale(0.5, 0.5), size = UDim2.fromScale(0.92, 0.92) })
-		else
-			thumb = toastPreview(head, "Thumb", menu.layers, UDim2.fromOffset(8, (HEAD_H - THUMB_H) / 2),
-				Vector2.new(THUMB_W, THUMB_H), 0.015)
+		local thumb = Instance.new("Frame")
+		thumb.Name = "Thumb"
+		thumb.Position = UDim2.fromOffset(8, (HEAD_H - THUMB_H) / 2)
+		thumb.Size = UDim2.fromOffset(THUMB_W, THUMB_H)
+		thumb.BackgroundColor3 = VIEW_BG
+		thumb.Parent = head
+		corner(thumb, UDim.new(0, 10))
+		if not UIImage.new(thumb, UIImage.Food[t.menuId] or "", { name = "Food" }) then
+			cardText(thumb, "Fallback", 26, 0, 0, THUMB_W, THUMB_H, Enum.TextXAlignment.Center).Text = "🥪"
 		end
-		-- 조립 진행 배지: 도마에 쌓인 재료가 이 메뉴의 순서와 맞으면 "3/5"
+		-- 조립 진행 배지
 		local build = Instance.new("TextLabel")
 		build.Name = "BuildPill"
 		build.AnchorPoint = Vector2.new(1, 1)
@@ -2423,20 +2488,14 @@ local function makeCard(t)
 	end
 
 	local textW = ROW_W - TEXT_X - CHEVRON_W - 4
-	cardText(head, "Title", 17, TEXT_X, 7, textW, 22)
+	cardText(head, "Number", 14, TEXT_X, 7, 45, 22)
+	cardText(head, "Title", 17, TEXT_X + 45, 7, textW - 75, 22)
+	cardText(head, "Quantity", 14, TEXT_X + textW - 30, 7, 30, 22, Enum.TextXAlignment.Right)
 	local fulfilment = cardText(head, "Fulfilment", 13, TEXT_X, 33, 60, 20, Enum.TextXAlignment.Left, Palette.BrownSoft)
-	local fulfilmentIcon = Instance.new("ImageLabel")
-	fulfilmentIcon.Name = "FulfilmentIcon"
-	fulfilmentIcon.BackgroundTransparency = 1
-	fulfilmentIcon.ScaleType = Enum.ScaleType.Fit
-	fulfilmentIcon.Position = UDim2.fromOffset(TEXT_X, 33)
-	fulfilmentIcon.Size = UDim2.fromOffset(20, 20)
-	fulfilmentIcon.Parent = head
-	local art = t.channel == "Delivery" and "icon_delivery" or t.fulfilment == "DineIn" and "icon_dine_in" or "icon_bag"
-	if UIImage.apply(fulfilmentIcon, art) then
-		fulfilment.Position = UDim2.fromOffset(TEXT_X + 22, 33)
-		fulfilment.Size = UDim2.fromOffset(40, 20)
-		slot:SetAttribute("FulfilmentArt", true)
+	local typeIcon = t.channel == "Delivery" and "icon_delivery" or t.fulfilment == "DineIn" and "icon_dine_in" or "icon_bag"
+	if UIImage.new(head, typeIcon, { position = UDim2.fromOffset(TEXT_X, 35), size = UDim2.fromOffset(16, 16) }) then
+		fulfilment.Position = UDim2.fromOffset(TEXT_X + 18, 33)
+		fulfilment.Size = UDim2.fromOffset(42, 20)
 	end
 	local timeW = 44
 	local barX = TEXT_X + 64
@@ -2457,7 +2516,7 @@ local function makeCard(t)
 	cardText(head, "Time", 14, ROW_W - CHEVRON_W - 4 - timeW, 32, timeW, 22, Enum.TextXAlignment.Right, TIME_OK_TEXT)
 	local chevron = cardText(head, "Chevron", 12, ROW_W - CHEVRON_W - 2, 0, CHEVRON_W - 6, HEAD_H, Enum.TextXAlignment.Center, Palette.BrownSoft)
 	chevron.Font = Enum.Font.GothamBlack
-	chevron.Text = "▼"
+	chevron.Text = UIImage.new(chevron, "icon_down") and "" or "▼"
 
 	local detail = Instance.new("Frame")
 	detail.Name = "Detail"
@@ -2558,6 +2617,7 @@ end
 -- 도마(메인 조립대)에 쌓인 재료와 각 주문 레시피를 비교해 카드에 진행도를 표시한다.
 -- 순서가 맞는 주문만 "n/전체"가 뜨고, 펼친 카드에서는 쌓은 층에 ✓, 다음 층을 노랗게 강조한다.
 local assemblyStack = ""
+local tutorialAssembly
 local function mainBoard()
 	local truckId = player:GetAttribute("TruckId")
 	local trucks = workspace:FindFirstChild("Trucks")
@@ -2579,47 +2639,41 @@ function applyAssembly()
 		local menu = card and Menu.Items[slot:GetAttribute("MenuId")]
 		if menu then
 			local total = #menu.layers
-			local matches = #placed <= total
-			for i, kind in placed do
-				if layerKind(menu.layers[i]) ~= kind then matches = false break end
-			end
-			local done = matches and #placed or 0
+			local tutorial = player:GetAttribute("VenueType") ~= "Shop" and player:GetAttribute("TutorialDone") == false
+			local progress = tutorial and tutorialAssembly
+			local active = not tutorial or (progress and progress.id == slot:GetAttribute("OrderId"))
+			local done = active and (tutorial and progress.done or Menu.matchingPrefix(menu.layers, placed)) or 0
+			local canContinue = active and (tutorial and progress.valid or not tutorial and done == #placed)
 			local thumb = card.Head:FindFirstChild("Thumb")
 			local pill = thumb and thumb:FindFirstChild("BuildPill")
 			if pill then
-				pill.Visible = matches and done > 0
+				pill.Visible = active and done > 0
 				pill.Text = (done >= total and "✓" or "") .. done .. "/" .. total
 				pill.BackgroundColor3 = done >= total and Theme.Color.Success or Theme.Color.Primary
 				pill.TextColor3 = done >= total and Theme.Color.TextOnDark or Theme.Color.TextStrong
 			end
 			local rows = card.Detail:FindFirstChild("Layers")
 			if rows then
-				for i, layer in menu.layers do
+				for i = 1, total do
 					local row = rows:FindFirstChild("Layer" .. i)
 					if row then
-						local isDone, isNext = matches and i <= done, matches and i == done + 1
+						local isDone, isNext = i <= done, canContinue and i == done + 1
 						row.BackgroundColor3 = isDone and Theme.Color.SuccessSoft or isNext and Palette.ButterYellow or Palette.CreamShade
-						row.Text.Text = (isDone and "✓ " or isNext and "▶ " or "") .. i .. ". " .. T("item." .. layerKind(layer))
-						row.Text.TextColor3 = isDone and Theme.Color.SuccessText or Palette.BrownDeep
-					end
-				end
-			end
-			-- 재료 그림 분해도: 쌓은 층 ✓, 다음 층 노란 강조, 아직 안 쌓은 층은 흐리게
-			local art = card.Detail:FindFirstChild("LayerArt")
-			if art then
-				for i = 1, total do
-					local cell = art:FindFirstChild("Layer" .. i)
-					if cell then
-						local isDone, isNext = matches and i <= done, matches and i == done + 1
-						cell.BackgroundTransparency = isNext and 0.35 or 1
-						cell.Check.Visible = isDone
-						local image = cell:FindFirstChild("Image")
-						if image then image.ImageTransparency = (matches and done > 0 and i > done) and 0.45 or 0 end
+						local check = row:FindFirstChild("Check")
+						if check then check.Visible = isDone end
+						row.Step.Position = UDim2.fromOffset(isDone and check and 21 or 6, 0)
+						row.Step.Text = (isDone and not check and "✓ " or isNext and "▶ " or "") .. i .. "."
+						row.Step.TextColor3 = isDone and Theme.Color.SuccessText or Palette.BrownDeep
 					end
 				end
 			end
 		end
 	end
+end
+
+function HUD.setTutorialAssembly(assembly)
+	tutorialAssembly = assembly
+	applyAssembly()
 end
 
 local watchedBoard, boardConnection = nil, nil
@@ -2647,7 +2701,6 @@ function HUD.setOrders(list)
 		if t.channel == "Delivery" then Tips.show("delivery") elseif t.channel == "Kiosk" then Tips.show("kiosk") end
 	end
 	local alive = {}
-	local firstActive = nil
 	for i, t in orders do
 		local name = "Order" .. t.id
 		alive[name] = true
@@ -2664,15 +2717,12 @@ function HUD.setOrders(list)
 		local delivery = t.channel == "Delivery"
 		local dineIn = t.fulfilment == "DineIn"
 		local mark = t.channel == "Kiosk" and (Channels.Devices.Kiosk.mark .. " ") or ""
-		head.Title.Text = string.format("%s#%02d %s ×%d", mark, tonumber(t.number) or 0, shortMenuName(t.menuId), t.quantity or 1)
-		local art = slot:GetAttribute("FulfilmentArt") == true
-		if delivery then
-			head.Fulfilment.Text = (art and "" or "🛵 ") .. T("order.delivery")
-		elseif dineIn then
-			head.Fulfilment.Text = (art and "" or "🍴 ") .. T("order.dine")
-		else
-			head.Fulfilment.Text = (art and "" or "🛍 ") .. T("order.takeout")
-		end
+		head.Number.Text = string.format("%s#%02d", mark, tonumber(t.number) or 0)
+		UIImage.setText(head.Title, shortMenuName(t.menuId), UIImage.MenuLabel[t.menuId])
+		head.Quantity.Text = "×" .. (t.quantity or 1)
+		local channel = delivery and "delivery" or dineIn and "dine" or "takeout"
+		local channelArt = delivery and "mg_delivery_order" or dineIn and "lbl_dine_in" or "lbl_takeout"
+		UIImage.setText(head.Fulfilment, T("order." .. channel), channelArt)
 		local card = slot.Card
 		card:SetAttribute("Deadline", t.deadline)
 		card:SetAttribute("Total", t.patienceTotal)
@@ -2680,7 +2730,6 @@ function HUD.setOrders(list)
 
 		local actions = slot.Actions
 		local actionable = t.status == "Accepted" or t.status == "Cooking" or t.status == "Ready"
-		if actionable and not firstActive then firstActive = t.id end
 		local handoff = actionable and player:GetAttribute("StaffOnDuty") == true
 		local pickup = actions:FindFirstChild("Pickup")
 		local showPickup = pickup ~= nil and actionable and (delivery or not handoff)
@@ -2705,12 +2754,6 @@ function HUD.setOrders(list)
 		end
 	end
 	if expandedId and not alive["Order" .. expandedId] then expandedId = nil end
-	-- 튜토리얼: 처음 받은 주문은 펼쳐서 쌓는 순서를 바로 보여 준다
-	local tutorial = player:GetAttribute(player:GetAttribute("VenueType") == "Shop" and "ShopTutorialDone" or "TutorialDone") == false
-	if tutorial and not expandedId and firstActive and refs.autoExpanded ~= firstActive then
-		refs.autoExpanded = firstActive
-		expandedId = firstActive
-	end
 	setExpanded(expandedId)
 	HUD.updateTimers()
 	HUD.refreshAssembly()
@@ -2732,10 +2775,10 @@ function HUD.updateTimers()
 			local left = timed and math.max(0, math.ceil(deadline - now)) or 0
 			local urgent = timed and left <= URGENT_SECONDS
 			if timed and status ~= "AwaitingPickup" then
-				time.Text = string.format("%02d:%02d", math.floor(left / 60), left % 60)
+				UIImage.setText(time, string.format("%02d:%02d", math.floor(left / 60), left % 60))
 			else
 				-- 시간 제한이 없는 주문(튜토리얼)·기사 대기 등은 상태를 보여 준다.
-				time.Text = status and T("status." .. status) or ""
+				UIImage.setText(time, status and T("status." .. status) or "", ORDER_STATUS_ART[status])
 			end
 			time.TextColor3 = urgent and TIME_URGENT_TEXT or TIME_OK_TEXT
 

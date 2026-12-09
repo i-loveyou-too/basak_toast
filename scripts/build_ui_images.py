@@ -24,8 +24,13 @@ SELECTION = {
     # 공통 입체 아이콘 (오른쪽 아이콘 메뉴, 상단 바, 주문 카드)
     **{f"icon_{name}": (f"icons_glossy/{name}.png", ICON, ICON) for name in (
         "coin", "star", "help", "settings", "shop", "orders", "camera", "upgrade", "dine_in", "bag",
-        "delivery", "timer", "check", "trash", "storage_rack", "board", "grill", "left", "up", "down", "spatula",
+        "delivery", "timer", "check", "trash", "storage_rack", "board", "grill", "left", "right", "up", "down", "spatula",
     )},
+    **{f"btn_{name}": (f"buttons_glossy/{name}.png", 160, 44) for name in (
+        "cancel", "help", "recipe", "storage",
+    )},
+    **{f"icon_{name}": (f"icons/{name}.png", 32, 32) for name in ("close", "flip", "bank")},
+    "ing_bread_raw": ("ingredients/bread_raw.png", 44, 44),
     # 재료 (펼친 주문 카드의 쌓는 순서)
     **{f"ing_{name}": (f"ingredients/{name}.png", 44, 44) for name in (
         "bread_toasted", "egg_patty", "ham", "bacon", "cheese", "butter", "sauce_red",

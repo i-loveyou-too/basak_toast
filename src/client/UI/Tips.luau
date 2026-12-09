@@ -11,12 +11,17 @@ local Localize = require(Shared.Localization.Localize)
 local Net = require(Shared.Constants.Net)
 local Theme = require(script.Parent.Theme)
 local Kit = require(script.Parent.Kit)
+local UIImage = require(script.Parent.UIImage)
 
 local player = Players.LocalPlayer
 local Tips = {}
 
 Tips.Ids = { "bank", "staff", "equipment", "venue", "shop", "kiosk", "delivery", "cosmetics", "layout" }
 
+local TITLE_ART = {
+	bank = "mg_bank", staff = "lbl_staff", equipment = "lbl_equipment_shop", venue = "lbl_venue",
+	delivery = "mg_delivery_order", cosmetics = "lbl_cosmetics_shop", layout = "lbl_decorate",
+}
 local refs = {}
 local queue = {}
 local current
@@ -39,7 +44,7 @@ local function present()
 	local id = table.remove(queue, 1)
 	if not id then return end
 	current = id
-	refs.title.Text = T("tip." .. id .. ".title")
+	UIImage.setText(refs.title, T("tip." .. id .. ".title"), TITLE_ART[id])
 	refs.body.Text = T("tip." .. id .. ".body")
 	refs.ok.Text = T("tip.ok")
 	refs.holder.Visible = true
@@ -102,7 +107,7 @@ function Tips.mount(gui: ScreenGui, mobile: boolean)
 	refs.holder, refs.card, refs.title, refs.body, refs.ok = holder, card, title, body, ok
 	player:GetAttributeChangedSignal("Language"):Connect(function()
 		if current then
-			title.Text = T("tip." .. current .. ".title")
+			UIImage.setText(title, T("tip." .. current .. ".title"), TITLE_ART[current])
 			body.Text = T("tip." .. current .. ".body")
 			ok.Text = T("tip.ok")
 		end

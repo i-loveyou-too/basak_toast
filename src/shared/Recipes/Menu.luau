@@ -67,6 +67,15 @@ function Menu.counts(layers)
 	return counts
 end
 
+-- 아래부터 이어서 레시피와 일치하는 층 수. 조리 아이템과 종류 배열 모두 받는다.
+function Menu.matchingPrefix(recipe, layers): number
+	for i, layer in layers do
+		local kind = type(layer) == "table" and layer.kind or layer
+		if recipe[i] ~= kind then return i - 1 end
+	end
+	return #layers
+end
+
 function Menu.accuracy(expected, actual): number
 	local need, got = Menu.counts(expected), Menu.counts(actual)
 	local matched = 0
