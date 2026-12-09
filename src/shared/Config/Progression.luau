@@ -35,7 +35,7 @@ Progression.Rewards = {
 	[5] = { cash = 2500, feature = "Shop" },
 	[6] = { cash = 3000, feature = "Assembly" },
 	[7] = { cash = 3500, menu = "BasakDeluxe", feature = "Kiosk" },
-	[8] = { cash = 4000, feature = "Griddle" },
+	[8] = { cash = 4000, feature = "TruckExpansion" }, -- 확장과 함께 8칸 철판·2구 계란 틀도 열린다
 	[9] = { cash = 4500, feature = "DeliveryTablet" },
 	[10] = { cash = 6000 },
 	[12] = { cash = 8000 },
@@ -50,6 +50,8 @@ Progression.Features = {
 	Assembly = 6,
 	Kiosk = 7,
 	Griddle = 8,
+	TruckExpansion = 8,
+	DoubleEggMold = 8,
 	DeliveryTablet = 9,
 }
 

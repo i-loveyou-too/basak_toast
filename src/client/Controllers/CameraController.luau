@@ -52,6 +52,12 @@ local ZOOM = {
 	[2] = { raise = KITCHEN_EYE_RAISE, back = KITCHEN_EYE_BACK, pitch = KITCHEN_PITCH_DOWN, fov = 0, clamp = true },
 	[3] = { raise = 3.6, back = 3.0, pitch = math.rad(50), fov = -8, clamp = false },
 }
+-- 푸드트럭 확장 후(KitchenCamera 속성 Expanded): 넓어진 조리대를 한 화면에 담도록 1·2단계 시점을 높인다.
+-- 천장보다 위라 지붕·뒷벽은 3단계처럼 반투명 처리한다.
+local EXPANDED_ZOOM = {
+	[1] = { raise = 1.1, back = 0.7, pitch = math.rad(35), fov = -4, clamp = false },
+	[2] = { raise = 1.9, back = 1.4, pitch = math.rad(38), fov = 0, clamp = false },
+}
 local OCCLUDER_FADE = 0.82 -- 시야를 가리는 벽·지붕의 투명도
 local zoomBlend = nil -- 단계 사이를 부드럽게 옮기기 위한 현재 값
 
@@ -292,7 +298,9 @@ local function beginKitchenCamera()
 			look = Vector3.new(0, 0, -1)
 		end
 		local heading = CFrame.lookAt(Vector3.zero, look.Unit)
-		local preset = ZOOM[player:GetAttribute("CameraZoom") or 2] or ZOOM[2]
+		local level = player:GetAttribute("CameraZoom") or 2
+		local preset = ZOOM[level] or ZOOM[2]
+		if anchor:GetAttribute("Expanded") == true and EXPANDED_ZOOM[level] then preset = EXPANDED_ZOOM[level] end
 		zoomBlend = zoomBlend or { raise = preset.raise, back = preset.back, pitch = preset.pitch, fov = preset.fov }
 		local za = 1 - math.exp(-dt * 7)
 		for key in zoomBlend do zoomBlend[key] += (preset[key] - zoomBlend[key]) * za end

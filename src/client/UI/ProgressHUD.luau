@@ -410,7 +410,9 @@ function ProgressHUD.mount(safe: Frame, gui: ScreenGui, options)
 			end)
 		end
 	end)
-	for _, attr in { "Cash", "Equipment" .. Equipment.Order[1], "Equipment" .. Equipment.Order[2], "Equipment" .. Equipment.Order[3] } do
+	local goalAttrs = { "Cash" }
+	for _, id in Equipment.Order do table.insert(goalAttrs, "Equipment" .. id) end
+	for _, attr in goalAttrs do
 		player:GetAttributeChangedSignal(attr):Connect(function()
 			if refs.sheet.Visible then renderGoals() end
 		end)

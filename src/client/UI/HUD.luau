@@ -31,6 +31,7 @@ local Theme = require(script.Parent.Theme)
 local Kit = require(script.Parent.Kit)
 local UIImage = require(script.Parent.UIImage)
 local Tips = require(script.Parent.Tips)
+local ShiftClock = require(script.Parent.ShiftClock)
 local ProgressHUD = require(script.Parent.ProgressHUD)
 local Economy = require(Shared.Config.Economy)
 local Progression = require(Shared.Config.Progression)
@@ -656,7 +657,14 @@ local function mountProgression(safe, book, settingsPanel)
 				price = item.price,
 				feature = id,
 				owned = function() return player:GetAttribute("Equipment" .. id) == true end,
-				blocked = function() return player:GetAttribute("StoreOpen") == true and "equipment.storeOpen" or nil end,
+				blocked = function()
+					local inShop = player:GetAttribute("VenueType") == "Shop"
+					if item.truckOnly and inShop then return "equipment.truckOnly" end
+					if item.requires and not inShop and player:GetAttribute("Equipment" .. item.requires) ~= true then
+						return "equipment.needsExpansion"
+					end
+					return player:GetAttribute("StoreOpen") == true and "equipment.storeOpen" or nil
+				end,
 				buy = function() Net.get("BuyEquipment"):FireServer(id) end,
 			})
 		end
@@ -699,9 +707,18 @@ local function mountProgression(safe, book, settingsPanel)
 		end
 	end
 
-	local function renderReceipt()
+	-- 정산 화면 맨 위 한 줄 / 아래 버튼 한 줄
+	local function receiptNote(name, text, color)
+		local r = row(name, 34, color or Theme.Color.SurfaceAlt)
+		local l = label(r, text, 15, Theme.Color.TextStrong)
+		l.AnchorPoint = Vector2.new(0, 0.5)
+		l.Position = UDim2.new(0, 12, 0.5, 0)
+		return r
+	end
+
+	local function renderReceiptRows(data)
 		for _, metric in { "Net", "Revenue", "Ingredients", "Refunds", "Wages", "Fees", "Tips", "Served", "Wasted" } do
-			local value = summary[string.lower(metric)] or 0
+			local value = data[string.lower(metric)] or 0
 			if (metric == "Refunds" or metric == "Wages" or metric == "Fees") and value == 0 then continue end
 			local isCount = metric == "Served" or metric == "Wasted"
 			local isNet = metric == "Net"
@@ -722,6 +739,35 @@ local function mountProgression(safe, book, settingsPanel)
 			amount.AnchorPoint = Vector2.new(1, 0.5)
 			amount.Position = UDim2.new(1, -12, 0.5, 0)
 			if isNet then Kit.pop(r, 1.06) end
+		end
+	end
+
+	-- 영업 1회 정산 → (저녁이면) 하루 총정산 → 휴식 중 할 수 있는 일 → 다음 영업 준비 완료
+	local function renderReceipt()
+		if summary.day and summary.period then
+			receiptNote("ShiftHeader", T("shift.receiptHeader", { day = summary.day, period = T("shift.period." .. summary.period) }))
+		end
+		renderReceiptRows(summary)
+		if summary.dayTotals then
+			receiptNote("DayHeader", T("shift.dayTotalHeader", { day = summary.day }), Theme.Color.Primary)
+			renderReceiptRows(summary.dayTotals)
+		end
+		if summary.nextPeriod then
+			local rest = label(row("RestHint", 52, Theme.Color.Sunken), T("shift.restHint"), 13, Theme.Color.TextMuted)
+			rest.AutomaticSize = Enum.AutomaticSize.None
+			rest.Position = UDim2.fromOffset(12, 0)
+			rest.Size = UDim2.new(1, -24, 1, 0)
+			rest.TextWrapped = true
+			rest.TextXAlignment = Enum.TextXAlignment.Left
+			local ready = button(row("ReadyNext", Theme.Touch.Min + 8, Theme.Color.SurfaceAlt), "ReadyNext", Palette.ButterYellow)
+			ready.AnchorPoint = Vector2.new(0.5, 0.5)
+			ready.Position = UDim2.fromScale(0.5, 0.5)
+			ready.Size = UDim2.new(1, -16, 0, Theme.Touch.Min)
+			ready.Text = T("shift.readyNext", { day = summary.nextDay or 1, period = T("shift.period." .. summary.nextPeriod) })
+			ready.Activated:Connect(function()
+				Net.get("Shift"):FireServer("ready")
+				show(nil)
+			end)
 		end
 	end
 
@@ -1014,6 +1060,8 @@ local function mountTopHUD(safe, cash, status, mobile)
 	guideLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	guideLayout.Padding = UDim.new(0, 4)
 	guideLayout.Parent = guide
+	-- 상단 중앙 영업 시계(일차·시간대·남은 영업시간). 안내 바 맨 위 줄.
+	ShiftClock.mount(guide, mobile)
 	if mobile then
 		local hint = refs.hint
 		hint.LayoutOrder = 2
@@ -1104,9 +1152,10 @@ local function mountTopHUD(safe, cash, status, mobile)
 		local centerX = workspace.CurrentCamera.ViewportSize.X / 2 - topOrigin
 		local half = math.min(280, centerX - 8, statsLeft - centerX)
 		if not mobile and barHeight >= 30 and half >= 150 then
+			-- 위쪽 기준으로 둔다: 영업 시계 아래에 안내 바가 붙으면 아래로만 늘어난다
 			guide.Parent = top
-			guide.AnchorPoint = Vector2.new(0.5, 0.5)
-			guide.Position = UDim2.new(0, centerX, 0.5, 0)
+			guide.AnchorPoint = Vector2.new(0.5, 0)
+			guide.Position = UDim2.new(0, centerX, 0, math.max(0, (barHeight - STATS_H) / 2))
 			guide.Size = UDim2.fromOffset(half * 2, 0)
 		else
 			guide.Parent = safe
@@ -2697,7 +2746,11 @@ function HUD.refreshAssembly()
 end
 
 function HUD.setOrders(list)
-	orders = list or {}
+	-- 주문 카드는 손님을 눌러 주문을 접수한 뒤에만 만든다(배달 앱 주문은 접수·거절 버튼이 카드에 있어 그대로 둔다)
+	orders = {}
+	for _, t in list or {} do
+		if t.acceptedAt ~= nil or t.channel == "Delivery" then table.insert(orders, t) end
+	end
 	ProgressHUD.setOrderCount(#orders)
 	for _, t in orders do
 		-- 처음 보는 주문 채널이면 짧은 사용 팁을 한 번만 띄운다

@@ -76,6 +76,8 @@ local DEFAULT_DATA = {
 	progress = { xp = 0, reputation = Progression.Reputation.Start },
 	-- 스키마 9: 카메라·조작 설정 (Config/Settings)
 	settings = { sensitivity = 1, invertX = false, invertY = false, zoom = 2 },
+	-- 하루 3회 영업 진행 (Config/Shift): 일차, 다음(또는 현재) 시간대 번호, 오늘 누적 정산
+	shift = { day = 1, period = 1, today = {} },
 }
 
 local function deepCopy(t)
@@ -302,6 +304,7 @@ function PlayerDataService:publish(player: Player)
 	table.sort(seen)
 	player:SetAttribute("TipsSeen", table.concat(seen, ","))
 	if self.S and self.S.ProgressionService then self.S.ProgressionService:publish(player) end
+	if self.S and self.S.ShiftService then self.S.ShiftService:publish(player) end
 	player:SetAttribute("TutorialDone", data.tutorial.done == true)
 	-- 첫 튜토리얼의 연습 모드(손님 없이 토스트 하나 만들기). 끝나면 practiceDone 이 저장된다.
 	player:SetAttribute("PracticeMode", data.tutorial.done ~= true and data.tutorial.practiceDone ~= true)

@@ -22,6 +22,7 @@ table.insert(Net.Events, "Bank")
 table.insert(Net.Events, "Settings")
 table.insert(Net.Events, "Progress")
 table.insert(Net.Events, "Ops")
+table.insert(Net.Events, "Shift") -- (C→S) "ready" | "finish"  다음 영업 시작 / 지금 마감
 
 local folder: Folder? = nil
 

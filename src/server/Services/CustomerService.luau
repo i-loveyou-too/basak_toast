@@ -189,6 +189,7 @@ function CustomerService:setOpen(truckId: string, open: boolean)
 		return
 	end
 	store.open = open
+	store.closing = false
 	if open then
 		store.nextSpawn = now() + (inTutorial(refs) and 1 or CFG.FirstSpawnDelay)
 		Delivery.open(store, now())
@@ -207,21 +208,64 @@ function CustomerService:setOpen(truckId: string, open: boolean)
 	end
 end
 
+-- 영업 시작 (영업창 열기 또는 휴식 화면의 [영업 시작])
+function CustomerService:openStore(player: Player, refs)
+	if self:isOpen(refs.id) then return end
+	self:setOpen(refs.id, true)
+	self.S.EconomyService:beginShift(player)
+	self.S.StaffService:open(player, refs)
+	Feedback.notify(player, "notify.storeOpened", nil, "good")
+	Feedback.fx(player, "UIClick")
+	if self.S.ShiftService then self.S.ShiftService:onOpened(player, refs) end
+end
+
 function CustomerService:toggleOpen(player: Player, ts)
-	local open = not self:isOpen(ts.id)
-	if open then
-		self:setOpen(ts.id, true)
-		self.S.EconomyService:beginShift(player)
-		self.S.StaffService:open(player, ts.refs)
-		Feedback.notify(player, "notify.storeOpened", nil, "good")
+	if not self:isOpen(ts.id) then
+		return self:openStore(player, ts.refs)
+	end
+	-- 영업 중 영업창을 닫으면 바로 마감: 주방 정리 → 정산 → 휴식 (ShiftService)
+	if self.S.ShiftService then
+		self.S.ShiftService:finish(player, ts.refs)
 	else
 		local summary = self:clearTruck(ts.id)
 		self.S.OrderService:clearOwner(player.UserId)
-		if summary then
-			Net.get("ShiftSummary"):FireClient(player, summary)
-		end
+		if summary then Net.get("ShiftSummary"):FireClient(player, summary) end
 	end
 	Feedback.fx(player, "UIClick")
+end
+
+-- 영업시간 종료: 새 손님은 오지 않고, 아직 주문하지 않은 손님은 돌아간다(접수한 주문은 마무리할 수 있다)
+function CustomerService:stopIntake(refs)
+	local store = self.stores[refs.id]
+	if not store then return end
+	store.closing = true
+	store.kiosk = nil
+	for _, c in self.byId do
+		if c.truckId == refs.id and (c.state == "Walking" or c.state == "Ordering"
+			or c.state == "KioskQueued" or c.state == "KioskOrdering") then
+			if c.ticket then self.S.OrderService:cancel(c.ticket) end
+			self:leave(c, "")
+		end
+	end
+	local owner = refs.owner
+	if owner then
+		for _, ticket in self.S.OrderService:list(owner.UserId) do
+			if ticket.status == "Waiting" then self.S.OrderService:cancel(ticket, true) end
+		end
+	end
+end
+
+-- 마감 전에 끝내야 할 주문(접수했지만 아직 건네지 않은 주문)이 남았는지
+function CustomerService:hasOpenWork(refs): boolean
+	local owner = refs.owner
+	if not owner then return false end
+	for _, ticket in self.S.OrderService:list(owner.UserId) do
+		local status = ticket.status
+		if status == "Accepted" or status == "Cooking" or status == "Ready" or status == "AwaitingPickup" then
+			return true
+		end
+	end
+	return false
 end
 
 ----------------------------------------------------------------------------- 수명 주기
@@ -484,11 +528,11 @@ function CustomerService:tick()
 		local refs = self.S.PlotService.trucks[truckId]
 		if store.open and refs.owner and refs.isShop and refs.plan.devices then
 			if refs.plan.devices.Kiosk then self:tickKiosk(refs, store) end
-			if refs.plan.devices.DeliveryTablet and not inTutorial(refs) then Delivery.tick(self.S, refs, store, t) end
+			if refs.plan.devices.DeliveryTablet and not inTutorial(refs) and not store.closing then Delivery.tick(self.S, refs, store, t) end
 		end
 		-- 연습 모드(첫 튜토리얼)에는 손님이 오지 않는다
 		local practice = not refs.isShop and refs.owner ~= nil and refs.owner:GetAttribute("PracticeMode") == true
-		if store.open and refs.owner and not practice and t >= store.nextSpawn then
+		if store.open and not store.closing and refs.owner and not practice and t >= store.nextSpawn then
 			if inTutorial(refs) then
 				store.nextSpawn = t + 2
 				if self:activeCount(truckId) == 0 then

@@ -206,34 +206,80 @@ function CookingService:isGriddleEmpty(truckId: string): boolean
 	return true
 end
 
+-- 푸드트럭 1회 확장: 철판 좌우의 작업대(재료통·도마·포장대·소스·쓰레기통)를 바깥으로 옮겨
+-- 실제 조리 공간을 넓히고, 조리 카메라 기준점에 Expanded 속성을 달아 시점을 높인다(CameraController).
+local EXPAND_SHIFT = 0.9
+local CENTER_HALF = 3 -- 이 폭 안쪽(철판·보관대)은 움직이지 않는다
+
+function CookingService:applyExpansion(ts, expanded: boolean)
+	if (ts.truckExpanded == true) == expanded then return end
+	ts.truckExpanded = expanded
+	local refs = ts.refs
+	local origin = refs.origin
+	local sign = expanded and 1 or -1
+	local function offsetFor(position: Vector3): Vector3
+		local x = origin:PointToObjectSpace(position).X
+		if math.abs(x) <= CENTER_HALF then return Vector3.zero end
+		return origin:VectorToWorldSpace(Vector3.new((x > 0 and 1 or -1) * EXPAND_SHIFT * sign, 0, 0))
+	end
+	local stations = refs.model:FindFirstChild("Stations")
+	for _, child in stations and stations:GetChildren() or {} do
+		if child:IsA("Model") then
+			local pivot = child:GetPivot()
+			child:PivotTo(pivot + offsetFor(pivot.Position))
+		elseif child:IsA("BasePart") then
+			child.CFrame += offsetFor(child.Position)
+		end
+	end
+	local boardOffset = offsetFor(refs.boardTop.Position)
+	refs.boardTop += boardOffset
+	ts.board.top = refs.boardTop
+	refs.wrapPoint += offsetFor(refs.wrapPoint.Position)
+	refs.cameraPoint:SetAttribute("Expanded", expanded)
+	refs.model:SetAttribute("KitchenExpanded", expanded)
+end
+
+-- 철판 배치: base(기본 6칸) / compact(확장 전 8칸, 예전 구매) / wide(확장 후 8칸, 칸 크기 유지)
+local GRIDDLE_WIDTH = { base = { 6.4, 6.2 }, compact = { 7.04, 6.94 }, wide = { 8.4, 8.2 } }
+
 function CookingService:applyEquipment(truckId: string, owned)
 	local ts = self.trucks[truckId]
 	local refs = ts.refs
+	local truckExpanded = not refs.isShop and Equipment.capacity(owned, "TruckExpansion") > 0
+	self:applyExpansion(ts, truckExpanded)
+
 	local slots = Equipment.capacity(owned, "Griddle")
 	local expanded = slots > Equipment.Items.Griddle.starter
-	if expanded ~= (ts.expandedGriddle == true) then
+	local layout = not expanded and "base" or truckExpanded and "wide" or "compact"
+	if layout ~= (ts.griddleLayout or "base") then
+		ts.griddleLayout = layout
 		ts.expandedGriddle = expanded
+		local width = GRIDDLE_WIDTH[layout]
 		local skin = refs.griddleSkin
-		skin.Size = Vector3.new(expanded and 7.04 or 6.4, skin.Size.Y, skin.Size.Z)
+		skin.Size = Vector3.new(width[1], skin.Size.Y, skin.Size.Z)
 		for i, part in refs.griddleParts do
-			local width = expanded and (i == 2 and 6.94 or 7.04) or (i == 2 and 6.2 or 6.4)
-			part.Size = Vector3.new(width, part.Size.Y, part.Size.Z)
+			part.Size = Vector3.new(i == 2 and width[2] or width[1], part.Size.Y, part.Size.Z)
 		end
 		for i, slot in ts.slots do
 			local column = i > Equipment.Items.Griddle.starter and 3 or (i - 1) % 3
+			local baseX = ((i - 1) % 3 - 1) * 2
 			slot.enabled = i <= slots
 			slot.part.Transparency = slot.enabled and 0 or 1
 			slot.part.CanQuery = slot.enabled
 			slot.part.CFrame = slot.base
-			if expanded then
-				slot.part.CFrame = slot.base * CFrame.new((column - 1.5) * 1.7 - ((i - 1) % 3 - 1) * 2, 0, 0)
+			if layout == "compact" then
+				slot.part.CFrame = slot.base * CFrame.new((column - 1.5) * 1.7 - baseX, 0, 0)
+			elseif layout == "wide" then
+				slot.part.CFrame = slot.base * CFrame.new((column - 1.5) * 2.05 - baseX, 0, 0)
 			end
-			slot.part.Size = Vector3.new(expanded and 1.65 or 1.85, 0.02, 1.62)
-			slot.sheen.Size = Vector3.new(expanded and 1.55 or 1.7, 0.012, 1.48)
+			local small = layout == "compact"
+			slot.part.Size = Vector3.new(small and 1.65 or 1.85, 0.02, 1.62)
+			slot.sheen.Size = Vector3.new(small and 1.55 or 1.7, 0.012, 1.48)
 			slot.sheen.CFrame = slot.part.CFrame * CFrame.new(0, 0.014, 0)
 			self:updateSlot(slot)
 		end
 	end
+	ts.doubleMold = not refs.isShop and Equipment.capacity(owned, "DoubleEggMold") > 1
 
 	local molds = Equipment.capacity(owned, "EggMolds")
 	ts.molds += molds - ts.moldCapacity
@@ -581,14 +627,21 @@ function CookingService:ingredientCost(player, ts, kind): number
 end
 
 function CookingService:pour(player, ts, slot)
-	if not self.S.EconomyService:spend(player, self:ingredientCost(player, ts, "Egg"), "ingredient") then
-		return Feedback.notify(player, "notify.noMoney", nil, "bad")
+	-- 2구 계란 틀: 한 번 부으면 짝 칸에도 계란물이 들어간다(계란 값은 칸마다)
+	local targets = { slot }
+	local pair = slot.mold and slot.mold.pair
+	if pair and pair.slot and pair.slot.mold == pair and not pair.slot.item then table.insert(targets, pair.slot) end
+	for index, target in targets do
+		if not self.S.EconomyService:spend(player, self:ingredientCost(player, ts, "Egg"), "ingredient") then
+			if index == 1 then return Feedback.notify(player, "notify.noMoney", nil, "bad") end
+			break
+		end
+		local egg = IS:create("Egg", player, ts.id)
+		egg.inMold = true
+		egg.shape = 1
+		self:placeCookable(ts, target, egg, player)
+		Feedback.fx(player, "Pour", target.part.Position)
 	end
-	local egg = IS:create("Egg", player, ts.id)
-	egg.inMold = true
-	egg.shape = 1
-	self:placeCookable(ts, slot, egg, player)
-	Feedback.fx(player, "Pour", slot.part.Position)
 	-- 계란물 통은 붓고 나면 자동으로 제자리로 (클릭 수 줄이기)
 	local held = IS:getHeld(player)
 	if held and held.kind == "EggPitcher" then
@@ -773,7 +826,18 @@ function CookingService:useSlot(player, ts, slot, mode)
 			return Feedback.notify(player, "notify.slotBusy", nil, "bad")
 		end
 		IS:release(player)
-		return self:placeMold(ts, slot, held, player)
+		local partner = ts.doubleMold and self:pairSlot(ts, slot)
+		self:placeMold(ts, slot, held, player)
+		if partner then
+			-- 2구 틀의 두 번째 칸. 거치대 개수에는 세지 않는다(틀 하나).
+			local twin = IS:create("EggMold", player, ts.id)
+			twin.twin = true
+			held.pair, twin.pair = twin, held
+			held.model:SetAttribute("Double", true)
+			twin.model:SetAttribute("Double", true)
+			self:placeMold(ts, partner, twin, player)
+		end
+		return
 	elseif COOKABLE[k] then
 		if slot.item or slot.mold then
 			return Feedback.notify(player, "notify.slotBusy", nil, "bad")
@@ -816,7 +880,19 @@ function CookingService:clickMold(player, ts, mold)
 		end
 		return self:pour(player, ts, slot)
 	end
-	-- 틀 들어 올리기: 틀은 자동으로 거치대에 돌아가므로 손에 무엇을 들고 있어도 된다
+	-- 2구 틀은 두 칸을 함께 들어 올린다
+	local pair = mold.pair
+	if pair and pair.slot and pair.slot.mold == pair then
+		mold.pair, pair.pair = nil, nil
+		self:liftMold(player, ts, pair)
+	end
+	return self:liftMold(player, ts, mold)
+end
+
+-- 틀 들어 올리기: 틀은 자동으로 거치대에 돌아가므로 손에 무엇을 들고 있어도 된다
+function CookingService:liftMold(player, ts, mold)
+	local slot = mold.slot
+	if not slot then return end
 	local egg = slot.item
 	if egg and egg.kind == "Egg" and egg.inMold then
 		egg.inMold = false
@@ -838,9 +914,26 @@ function CookingService:clickMold(player, ts, mold)
 	end
 	mold.slot = nil
 	IS:destroy(mold)
-	ts.molds += 1
+	if not mold.twin then ts.molds += 1 end
 	self:updateRack(ts)
 	Feedback.fx(player, "Lift", slot.part.Position)
+end
+
+-- 2구 틀의 짝 칸: 같은 줄에서 바로 옆(가장 가까운) 빈 칸
+function CookingService:pairSlot(ts, slot)
+	local origin = ts.refs.origin
+	local here = origin:PointToObjectSpace(slot.part.Position)
+	local best, bestGap
+	for _, other in ts.slots do
+		if other ~= slot and other.enabled and not other.item and not other.mold and not other.staffJob then
+			local there = origin:PointToObjectSpace(other.part.Position)
+			local gap = math.abs(there.X - here.X)
+			if math.abs(there.Z - here.Z) < 0.5 and gap < 2.6 and (not bestGap or gap < bestGap) then
+				best, bestGap = other, gap
+			end
+		end
+	end
+	return best
 end
 
 function CookingService:clickCookable(player, ts, item, mode)
