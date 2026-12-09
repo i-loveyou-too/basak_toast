@@ -17,6 +17,7 @@ local Theme = require(script.Parent.Theme)
 local Audio = require(ReplicatedStorage:WaitForChild("Shared").Config.Audio)
 
 local C = Theme.Color
+local hexColor = Color3.fromHex
 local Kit = {}
 
 ----------------------------------------------------------------------------- 기본
@@ -215,9 +216,20 @@ end
 ----------------------------------------------------------------------------- 자동 적용
 
 -- 화면의 모든 버튼에 누름 피드백을 붙인다. 스타일은 바꾸지 않는다(각 화면이 Kit.style로 정한다).
+-- 통통한 한글: 둥근 제목 글꼴(FredokaOne)에 굵은 두께를 주면 한글 대체 글꼴도 굵게 그려진다.
+local ROUND_FAMILY = "rbxasset://fonts/families/FredokaOne.json"
+local ROUND_BOLD = Font.new(ROUND_FAMILY, Enum.FontWeight.Bold)
+function Kit.cute(text)
+	if (text:IsA("TextLabel") or text:IsA("TextButton") or text:IsA("TextBox")) and text.FontFace.Family == ROUND_FAMILY
+		and text.FontFace.Weight ~= Enum.FontWeight.Bold then
+		text.FontFace = ROUND_BOLD
+	end
+end
+
 function Kit.enhance(root)
 	local function hook(d)
 		if d:IsA("GuiButton") then Kit.press(d) end
+		Kit.cute(d)
 	end
 	for _, d in root:GetDescendants() do hook(d) end
 	root.DescendantAdded:Connect(hook)
@@ -282,6 +294,41 @@ function Kit.pop(gui, amount)
 	local scale = Kit.scale(gui)
 	scale.Scale = amount or 1.12
 	Kit.tween(scale, Theme.Motion.Pop, { Scale = 1 })
+end
+
+-- 축하 꽃가루: parent(화면 전체 크기 프레임 또는 ScreenGui) 위에서 색종이가 터져 떨어진다.
+local CONFETTI = { C.Primary, C.PrimaryDeep, C.Success, hexColor("F4A3A8"), hexColor("8FC8EB"), C.Surface }
+function Kit.confetti(parent, count)
+	if not parent then return end
+	local layer = Instance.new("Frame")
+	layer.Name = "Confetti"
+	layer.BackgroundTransparency = 1
+	layer.Size = UDim2.fromScale(1, 1)
+	layer.ZIndex = Theme.Z.Celebration + 5
+	layer.Parent = parent
+	local rng = Random.new()
+	for i = 1, count or 36 do
+		local bit = Instance.new("Frame")
+		bit.BorderSizePixel = 0
+		bit.AnchorPoint = Vector2.new(0.5, 0.5)
+		bit.Size = UDim2.fromOffset(rng:NextInteger(7, 12), rng:NextInteger(10, 16))
+		bit.BackgroundColor3 = CONFETTI[(i % #CONFETTI) + 1]
+		bit.Position = UDim2.fromScale(0.5 + rng:NextNumber(-0.08, 0.08), 0.42)
+		bit.Rotation = rng:NextNumber(0, 360)
+		bit.ZIndex = layer.ZIndex
+		bit.Parent = layer
+		Kit.corner(bit, UDim.new(0, 3))
+		local x = 0.5 + rng:NextNumber(-0.45, 0.45)
+		local burst = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		local fall = TweenInfo.new(rng:NextNumber(1.1, 1.8), Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		local up = TweenService:Create(bit, burst, { Position = UDim2.fromScale((x + 0.5) / 2, rng:NextNumber(0.12, 0.3)) })
+		up.Completed:Connect(function()
+			TweenService:Create(bit, fall, { Position = UDim2.fromScale(x, 1.08), Rotation = bit.Rotation + rng:NextNumber(-360, 360),
+				BackgroundTransparency = 0.3 }):Play()
+		end)
+		up:Play()
+	end
+	task.delay(2.6, function() layer:Destroy() end)
 end
 
 -- 실패 피드백: 좌우로 짧게 흔들고 제자리로

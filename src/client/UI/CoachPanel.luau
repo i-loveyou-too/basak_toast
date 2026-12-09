@@ -33,8 +33,14 @@ local current = { key = nil, args = {}, targets = {}, flags = {} }
 local tourPage = 0
 local shownByVenue, touredByVenue = {}, {}
 local venue
--- 푸드트럭은 설명 페이지를 넘기는 둘러보기 대신, 설비를 처음 쓸 때 그 자리에서 소개한다(행동 중심).
-local truckTour = {}
+-- 주방 살펴보기: 물건 하나씩 카메라를 돌려 보여 주고 강조한다(이전·다음·건너뛰기).
+local truckTour = {
+	{ title = "tour.griddle", key = "tour.griddleBody", kinds = { "GriddleSlot" } },
+	{ title = "tour.ingredients", key = "tour.ingredientsBody", kinds = { "BreadBin", "ButterDish" } },
+	{ title = "tour.holding", key = "tour.holdingBody", kinds = { "HoldingSlot" } },
+	{ title = "tour.board", key = "tour.boardBody", kinds = { "Board" } },
+	{ title = "tour.wrap", key = "tour.wrapBody", kinds = { "WrapStation" } },
+}
 
 -- 튜토리얼 단계: 코치 문구 키를 5개 묶음으로 나눠 진행도를 보여 준다(한 번 오른 단계는 내려가지 않음).
 local PHASES = {
@@ -58,9 +64,9 @@ local INTRO_KINDS = {
 local introKind = nil -- 지금 소개 중인 설비
 local introSeenLocal = {}
 local shopTour = {
-	{ key = "tutorial.shopTour1", kinds = { "Window" } },
-	{ key = "tutorial.shopTour2", kinds = { "ShopPickup", "WrapStation" } },
-	{ key = "tutorial.shopTour3", kinds = { "ExitKitchen" } },
+	{ title = "tour.shopWindow", key = "tutorial.shopTour1", kinds = { "Window" } },
+	{ title = "tour.shopPickup", key = "tutorial.shopTour2", kinds = { "ShopPickup", "WrapStation" } },
+	{ title = "tour.shopExit", key = "tutorial.shopTour3", kinds = { "ExitKitchen" } },
 }
 local tour = truckTour
 
@@ -127,7 +133,7 @@ end
 
 local function visible(): boolean
 	local tutorial = tutorialDone() == false
-	if tourPage > 0 then return player:GetAttribute("InKitchen") == true end
+	if tourPage > 0 then return false end
 	if current.key == nil or current.flags.venue ~= player:GetAttribute("TruckId") then
 		return false
 	end
@@ -145,7 +151,8 @@ local function tourTargets()
 	for _, kind in page.kinds do
 		for _, inst in workspace:GetDescendants() do
 			if inst:GetAttribute("TruckId") == truckId and inst:GetAttribute("Interact") == kind then
-				if kind ~= "GriddleSlot" or inst:GetAttribute("SlotIndex") == 2 then
+				local index = inst:GetAttribute("BoardIndex")
+				if (kind ~= "GriddleSlot" or inst:GetAttribute("SlotIndex") == 2) and (index == nil or index == 0) then
 					table.insert(targets, inst)
 					break
 				end
@@ -166,7 +173,7 @@ end
 
 local function applyTargets()
 	clearHighlights()
-	if not visible() then
+	if tourPage == 0 and not visible() then
 		return
 	end
 	local passive = tourPage == 0 and current.flags.passive == true
@@ -227,30 +234,44 @@ local function updateIntro(previousKey)
 	end
 end
 
+local function renderTour()
+	local card = refs.tourCard
+	local page = tour[tourPage]
+	card.Visible = page ~= nil and player:GetAttribute("InKitchen") == true
+	if not card.Visible then return end
+	refs.tourLabel.Text = T("tour.title")
+	refs.tourCount.Text = tourPage .. "/" .. #tour
+	refs.tourName.Text = T(page.title)
+	refs.tourBody.Text = T(page.key)
+	refs.tourPrev.Text = "◀ " .. T("tour.prev")
+	refs.tourNext.Text = T(tourPage == #tour and "tour.start" or "tour.next") .. " ▶"
+	refs.tourSkip.Text = T("tour.skip")
+	Kit.setEnabled(refs.tourPrev, tourPage > 1)
+	for i, dot in refs.tourDots do
+		dot.Visible = i <= #tour
+		dot.BackgroundColor3 = i == tourPage and Palette.ToastBrown or Palette.CreamLight
+	end
+end
+
 local function render()
 	local show = visible()
 	refs.panel.Visible = show
 	if show then
-		refs.text.Text = tourPage > 0 and T(tour[tourPage].key) or T(current.key, localizeArgs(current.args))
-		local tutorial = tutorialDone() == false
-		refs.intro.Visible = tourPage == 0 and introKind ~= nil
-		if introKind then refs.intro.Text = "✨ " .. T("intro." .. introKind) end
-		refs.badge.Visible = tutorial and (not refs.mobile or tourPage > 0 or venue ~= "Shop")
-		local phaseText
-		if tutorial and venue ~= "Shop" and phaseReached > 0 then
-			phaseText = T("tutorial.badge", { step = phaseReached, total = #PHASES }) .. " · " .. T(PHASES[phaseReached].name)
-		end
-		refs.badge.Text = tourPage > 0 and T("tutorial.tourProgress", { current = tourPage, total = #tour })
-			or phaseText or (tutorial and T("tutorial.shopBadge") or T("ui.nextStep"))
-		refs.panelStroke.Color = tourPage == 0 and current.flags.urgent and URGENT or GUIDE
-		refs.panelStroke.Thickness = tourPage == 0 and current.flags.urgent and 3 or 2
+		refs.text.Text = T(current.key, localizeArgs(current.args))
+		-- 시안: 확성기 아이콘 + 짧은 한 줄. 단계 배지·설비 소개 줄은 안내가 겹쳐 보여 쓰지 않는다.
+		refs.intro.Visible = false
+		refs.badge.Text = "📣"
+		refs.panelStroke.Color = current.flags.urgent and URGENT or Palette.ToastBrown
+		refs.panelStroke.Thickness = current.flags.urgent and 2.5 or 1.5
+		refs.panelStroke.Transparency = current.flags.urgent and 0 or 0.55
 	end
-	if refs.tourActions then refs.tourActions.Visible = tourPage > 0 end
-	refs.tourNext.Visible = tourPage > 0
-	refs.tourSkip.Visible = tourPage > 0
-	refs.tourNext.Text = T(tourPage == #tour and "tutorial.tourDone" or "tutorial.tourNext")
-	refs.tourSkip.Text = T("tutorial.tourSkip")
+	renderTour()
 	applyTargets()
+end
+
+local function focusTour()
+	local first = tourTargets()[1]
+	if first then CameraController.focus(first, true) end
 end
 
 local function maybeStartTour()
@@ -258,6 +279,7 @@ local function maybeStartTour()
 	if player:GetAttribute("InKitchen") ~= true or (refs.welcome and refs.welcome.Visible) then return end
 	tourPage = 1
 	render()
+	focusTour()
 end
 
 local function celebrateStep()
@@ -299,18 +321,48 @@ end
 
 ----------------------------------------------------------------------------- 환영 화면
 
+-- 첫 창업 흐름: 1) 환영 → 2) 푸드트럭 창업하기(무이자 대출) → 3) 창업 성공 축하 → 주방 살펴보기
+-- 대출은 첫 저장 데이터를 만들 때 이미 지급된다. 여기서는 그 사실을 보여 주고 확인만 받는다.
+local welcomePage = 1
+
+local function loanAmount()
+	return player:GetAttribute("LoanPrincipal") or 0
+end
+
 local function refreshWelcomeText()
 	local shop = venue == "Shop"
-	local principal = player:GetAttribute("LoanPrincipal") or 0
-	refs.welcomeTitle.Text = T(shop and "tutorial.shopTitle" or "tutorial.welcomeTitle")
-	refs.welcomeBody.Text = shop and T("tutorial.shopBody")
-		or (principal > 0 and T("tutorial.welcomeLoan", { amount = Localize.money(principal) }) .. "\n\n" or "")
-			.. T("tutorial.welcomeBody")
+	local page = shop and 0 or welcomePage
+	refs.welcomeAmount.Visible = page == 2
+	refs.welcomeControls.Visible = page <= 1
+	refs.welcomeSkip.Visible = page <= 1
+	if shop then
+		refs.welcomeLogo.Text = "🏪"
+		refs.welcomeTitle.Text = T("tutorial.shopTitle")
+		refs.welcomeBody.Text = T("tutorial.shopBody")
+		refs.welcomeStart.Text = T("tutorial.start")
+	elseif page == 1 then
+		refs.welcomeLogo.Text = "🚚✨"
+		refs.welcomeTitle.Text = T("welcome.p1Title")
+		refs.welcomeBody.Text = T("welcome.p1Body")
+		refs.welcomeStart.Text = T("welcome.next")
+	elseif page == 2 then
+		refs.welcomeLogo.Text = "📋"
+		refs.welcomeTitle.Text = T("welcome.p2Title")
+		refs.welcomeAmount.Text = T("welcome.loanLabel") .. "\n" .. T("welcome.amount", { amount = Localize.money(loanAmount()) })
+		refs.welcomeBody.Text = T("welcome.p2Body")
+		refs.welcomeStart.Text = T("welcome.found")
+	else
+		refs.welcomeLogo.Text = "🎉🚚🎉"
+		refs.welcomeTitle.Text = T("welcome.p3Title")
+		refs.welcomeBody.Text = T("welcome.p3Body")
+		refs.welcomeStart.Text = T("welcome.tour")
+	end
 end
 
 local function maybeShowWelcome()
 	if tutorialDone() ~= false or shownByVenue[venue] then return end
 	shownByVenue[venue] = true
+	welcomePage = 1
 	refreshWelcomeText()
 	refs.welcome.Visible = true
 	render()
@@ -322,12 +374,24 @@ local function closeWelcome()
 	maybeStartTour()
 end
 
+local function advanceWelcome()
+	if venue == "Shop" or welcomePage >= 3 then
+		closeWelcome()
+		return
+	end
+	welcomePage += 1
+	if welcomePage == 2 and loanAmount() <= 0 then welcomePage = 3 end -- 대출을 이미 갚았으면(다시 하기) 건너뛴다
+	refreshWelcomeText()
+	Kit.pop(refs.welcomeCard, 1.06)
+	if welcomePage == 3 then Kit.confetti(refs.welcome) end
+end
+
 ----------------------------------------------------------------------------- 생성
 
 function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	refs.mobile = mobile
 	-- 안내바 (화면 맨 위 Safe Area, 얇은 한 줄). 조리대·손님 시야를 가리지 않도록 높이를 고정한다.
-	local BAR_H = mobile and 26 or 30
+	local BAR_H = mobile and 28 or 36
 	local panel = Instance.new("Frame")
 	panel.Name = "CoachPanel"
 	panel.LayoutOrder = 1
@@ -338,7 +402,7 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	panel.Visible = false
 	panel.Parent = guide
 	corner(panel, UDim.new(1, 0))
-	refs.panelStroke = stroke(panel, GUIDE, 2, 0)
+	refs.panelStroke = stroke(panel, Palette.ToastBrown, 1.5, 0.55)
 	local sizeLimit = Instance.new("UISizeConstraint")
 	sizeLimit.MaxSize = Vector2.new(720, BAR_H)
 	sizeLimit.Parent = panel
@@ -364,10 +428,10 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	local badge = Instance.new("TextLabel")
 	badge.Name = "Badge"
 	badge.LayoutOrder = 1
-	badge.BackgroundColor3 = GUIDE
-	badge.TextColor3 = Palette.CreamLight
+	badge.BackgroundTransparency = 1
+	badge.TextColor3 = Palette.ToastBrown
 	badge.Font = FONT
-	badge.TextSize = 14
+	badge.TextSize = 16
 	badge.AutomaticSize = Enum.AutomaticSize.XY
 	badge.Size = UDim2.fromOffset(0, 0)
 	badge.Parent = panel
@@ -385,7 +449,7 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	text.LayoutOrder = 2
 	text.BackgroundTransparency = 1
 	text.Font = FONT
-	text.TextSize = 17
+	text.TextSize = 19
 	text.TextColor3 = Palette.ToastBrown
 	text.TextWrapped = false
 	text.TextTruncate = Enum.TextTruncate.AtEnd
@@ -441,46 +505,121 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	Kit.pad(stepDone, 10, 3)
 	refs.stepDone = stepDone
 
-	local tourParent = panel
 	if mobile then
 		text.TextSize = 13
-		badge.TextSize = 11
-		local actions = Instance.new("Frame")
-		actions.Name = "TourActions"
-		actions.Size = UDim2.fromOffset(150, 22)
-		actions.LayoutOrder = 4
-		actions.BackgroundTransparency = 1
-		actions.Visible = false
-		actions.Parent = panel
-		refs.tourActions = actions
-		tourParent = actions
+		badge.TextSize = 12
 	end
-	local tourNext = button(tourParent, "", Palette.ButterYellow)
-	tourNext.Name = "TourNext"
-	tourNext.LayoutOrder = 4
-	tourNext.Size = UDim2.fromOffset(86, 22)
-	tourNext.TextSize = 13
-	tourNext.Visible = false
+
+	-- 주방 살펴보기 카드 (화면 아래 가운데, 조리대 위를 가리지 않게 작게)
+	local tourCard = Instance.new("Frame")
+	tourCard.Name = "KitchenTour"
+	tourCard.AnchorPoint = Vector2.new(0.5, 1)
+	tourCard.Position = UDim2.new(0.5, 0, 1, mobile and -8 or -16)
+	tourCard.Size = UDim2.new(1, -16, 0, 0)
+	tourCard.AutomaticSize = Enum.AutomaticSize.Y
+	tourCard.BackgroundColor3 = Palette.MilkCream
+	tourCard.Visible = false
+	tourCard.ZIndex = Theme.Z.Floating
+	tourCard.Parent = gui
+	corner(tourCard, UDim.new(0, 22))
+	stroke(tourCard, Palette.ToastBrown, 2, 0.45)
+	local tourLimit = Instance.new("UISizeConstraint")
+	tourLimit.MaxSize = Vector2.new(mobile and 420 or 470, math.huge)
+	tourLimit.Parent = tourCard
+	Kit.pad(tourCard, mobile and 12 or 16, mobile and 8 or 12)
+	Kit.list(tourCard, Enum.FillDirection.Vertical, mobile and 4 or 8, Enum.HorizontalAlignment.Center)
+	refs.tourCard = tourCard
+
+	local tourTop = Instance.new("Frame")
+	tourTop.Name = "Top"
+	tourTop.LayoutOrder = 1
+	tourTop.BackgroundTransparency = 1
+	tourTop.Size = UDim2.new(1, 0, 0, 24)
+	tourTop.Parent = tourCard
+	local tourLabel = Kit.label(tourTop, { text = "", size = 14, color = Palette.CreamLight })
+	tourLabel.BackgroundTransparency = 0
+	tourLabel.BackgroundColor3 = Palette.ToastBrown
+	tourLabel.Size = UDim2.fromOffset(0, 24)
+	tourLabel.AutomaticSize = Enum.AutomaticSize.X
+	Kit.corner(tourLabel, Theme.Radius.Pill)
+	Kit.pad(tourLabel, 12, 0)
+	refs.tourLabel = tourLabel
+	local tourCount = Kit.label(tourTop, { text = "", size = 15, color = Palette.ToastBrown })
+	tourCount.AnchorPoint = Vector2.new(1, 0)
+	tourCount.Position = UDim2.fromScale(1, 0)
+	tourCount.Size = UDim2.fromOffset(0, 24)
+	tourCount.AutomaticSize = Enum.AutomaticSize.X
+	refs.tourCount = tourCount
+
+	local tourName = Kit.label(tourCard, { text = "", size = mobile and 17 or 20, color = Palette.ToastBrown, order = 2 })
+	tourName.BackgroundTransparency = 0
+	tourName.BackgroundColor3 = Palette.ButterYellow
+	tourName.Size = UDim2.fromOffset(0, mobile and 28 or 34)
+	tourName.AutomaticSize = Enum.AutomaticSize.X
+	Kit.corner(tourName, Theme.Radius.Pill)
+	Kit.pad(tourName, 18, 0)
+	refs.tourName = tourName
+	local tourBody = Kit.label(tourCard, { text = "", font = Theme.Font.Bold, size = mobile and 13 or 15, wrap = true,
+		width = UDim.new(1, 0), order = 3, color = Palette.BrownDeep, alignX = Enum.TextXAlignment.Center })
+	refs.tourBody = tourBody
+
+	local tourBottom = Instance.new("Frame")
+	tourBottom.Name = "Bottom"
+	tourBottom.LayoutOrder = 4
+	tourBottom.BackgroundTransparency = 1
+	tourBottom.Size = UDim2.new(1, 0, 0, mobile and 32 or 36)
+	tourBottom.Parent = tourCard
+	local buttonH = mobile and 32 or 36
+	local tourPrev = Kit.button(tourBottom, { text = "", variant = "secondary", size = UDim2.fromOffset(mobile and 72 or 86, buttonH), textSize = 14, radius = Theme.Radius.Pill })
+	refs.tourPrev = tourPrev
+	local dots = Instance.new("Frame")
+	dots.Name = "Dots"
+	dots.BackgroundTransparency = 1
+	dots.AnchorPoint = Vector2.new(0.5, 0.5)
+	dots.Position = UDim2.fromScale(mobile and 0.38 or 0.4, 0.5)
+	dots.Size = UDim2.fromOffset(90, 12)
+	dots.Parent = tourBottom
+	Kit.list(dots, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
+	refs.tourDots = {}
+	for i = 1, 6 do
+		local dot = Instance.new("Frame")
+		dot.Name = "Dot" .. i
+		dot.LayoutOrder = i
+		dot.Size = UDim2.fromOffset(10, 10)
+		dot.Parent = dots
+		Kit.corner(dot, Theme.Radius.Pill)
+		Kit.stroke(dot, 0.3, Palette.ToastBrown, 1.5)
+		refs.tourDots[i] = dot
+	end
+	local tourNext = Kit.button(tourBottom, { text = "", variant = "primary", size = UDim2.fromOffset(mobile and 82 or 96, buttonH), textSize = 15, radius = Theme.Radius.Pill })
+	tourNext.AnchorPoint = Vector2.new(1, 0)
+	tourNext.Position = UDim2.new(1, -(mobile and 76 or 90), 0, 0)
 	refs.tourNext = tourNext
-	local tourSkip = button(tourParent, "", Palette.CreamShade)
-	tourSkip.Name = "TourSkip"
-	tourSkip.LayoutOrder = 5
-	tourSkip.Size = UDim2.fromOffset(70, 22)
-	tourSkip.TextSize = 12
-	tourSkip.Visible = false
+	local tourSkip = Kit.button(tourBottom, { text = "", variant = "ghost", size = UDim2.fromOffset(mobile and 70 or 84, buttonH), textSize = 13, radius = Theme.Radius.Pill })
+	tourSkip.AnchorPoint = Vector2.new(1, 0)
+	tourSkip.Position = UDim2.fromScale(1, 0)
 	refs.tourSkip = tourSkip
-	if mobile then
-		for i, action in { tourNext, tourSkip } do
-			action.Position = UDim2.new((i - 1) / 2, i == 1 and 0 or 2, 0, 0)
-			action.Size = UDim2.new(0.5, -2, 1, 0)
-			action.TextSize = 11
-			action.TextWrapped = false
-		end
+	for _, object in tourCard:GetDescendants() do
+		if object:IsA("GuiObject") then object.ZIndex = Theme.Z.Floating end
 	end
+
+	tourPrev.Activated:Connect(function()
+		if tourPage <= 1 then return end
+		tourPage -= 1
+		render()
+		focusTour()
+	end)
 	tourNext.Activated:Connect(function()
 		if tourPage == 0 then return end
-		if tourPage < #tour then tourPage += 1 else tourPage = 0; touredByVenue[venue] = true end
-		render()
+		if tourPage < #tour then
+			tourPage += 1
+			render()
+			focusTour()
+		else
+			tourPage = 0
+			touredByVenue[venue] = true
+			render()
+		end
 	end)
 	tourSkip.Activated:Connect(function()
 		tourPage = 0
@@ -579,29 +718,45 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 		cp.PaddingLeft, cp.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
 		cp.PaddingTop, cp.PaddingBottom = UDim.new(0, 8), UDim.new(0, 8)
 	end
+	refs.welcomeCard = card
 	local logo = Instance.new("TextLabel")
 	logo.LayoutOrder = 1
-	logo.BackgroundColor3 = Palette.ButterYellow
-	logo.Size = UDim2.fromOffset(220, 54)
+	logo.BackgroundTransparency = 1
+	logo.Size = UDim2.fromOffset(240, mobile and 44 or 72)
 	logo.Font = FONT
-	logo.Text = "BASAK TOAST"
-	logo.TextSize = 30
+	logo.Text = ""
+	logo.TextSize = mobile and 36 or 58
 	logo.TextColor3 = Palette.ToastBrown
 	logo.ZIndex = 22
 	logo.Parent = card
-	corner(logo, UDim.new(1, 0))
+	refs.welcomeLogo = logo
 	local title = Instance.new("TextLabel")
 	title.LayoutOrder = 2
 	title.BackgroundTransparency = 1
-	title.Size = UDim2.new(1, 0, 0, 34)
+	title.Size = UDim2.new(1, 0, 0, 40)
 	title.Font = FONT
 	refs.welcomeTitle = title
-	title.TextSize = 26
+	title.TextSize = 32
 	title.TextColor3 = Palette.ToastBrown
 	title.ZIndex = 22
 	title.Parent = card
+	-- 창업 대출 금액 (2쪽에서만)
+	local amount = Instance.new("TextLabel")
+	amount.Name = "Amount"
+	amount.LayoutOrder = 3
+	amount.BackgroundColor3 = Palette.CreamLight
+	amount.Size = UDim2.new(1, 0, 0, mobile and 64 or 96)
+	amount.Font = FONT
+	amount.TextSize = mobile and 22 or 34
+	amount.LineHeight = 1.1
+	amount.TextColor3 = Palette.ToastBrown
+	amount.Visible = false
+	amount.ZIndex = 22
+	amount.Parent = card
+	corner(amount, UDim.new(0, 18))
+	refs.welcomeAmount = amount
 	local body = Instance.new("TextLabel")
-	body.LayoutOrder = 3
+	body.LayoutOrder = 4
 	body.BackgroundTransparency = 1
 	body.Size = UDim2.new(1, 0, 0, 0)
 	body.AutomaticSize = Enum.AutomaticSize.Y
@@ -614,7 +769,8 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	body.ZIndex = 22
 	body.Parent = card
 	local controls = Instance.new("TextLabel")
-	controls.LayoutOrder = 4
+	controls.LayoutOrder = 5
+	refs.welcomeControls = controls
 	controls.BackgroundColor3 = Palette.CreamLight
 	controls.Size = UDim2.new(1, 0, 0, 0)
 	controls.AutomaticSize = Enum.AutomaticSize.Y
@@ -633,10 +789,15 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	ctp.PaddingRight = UDim.new(0, 10)
 	ctp.Parent = controls
 	local start = button(card, T("tutorial.start"))
-	start.LayoutOrder = 5
+	start.LayoutOrder = 6
+	start.Size = UDim2.fromOffset(240, 52)
+	start.BackgroundColor3 = Palette.SageGreen
+	start.TextColor3 = Palette.CreamLight
+	refs.welcomeStart = start
 	start.ZIndex = 22
 	local skip = Instance.new("TextButton")
-	skip.LayoutOrder = 6
+	skip.LayoutOrder = 7
+	refs.welcomeSkip = skip
 	skip.BackgroundTransparency = 1
 	skip.Size = UDim2.fromOffset(200, 24)
 	skip.Font = Enum.Font.GothamMedium
@@ -646,14 +807,13 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	skip.ZIndex = 22
 	skip.Parent = card
 	if mobile then
-		logo.Visible = false
-		title.TextSize = 20
+		title.TextSize = 22
 		body.TextSize = 13
 		controls.TextSize = 12
 		start.Size = UDim2.fromOffset(220, 44)
 		skip.Size = UDim2.fromOffset(200, 44)
 	end
-	start.Activated:Connect(closeWelcome)
+	start.Activated:Connect(advanceWelcome)
 	skip.Activated:Connect(function()
 		touredByVenue[venue] = true
 		tourPage = 0

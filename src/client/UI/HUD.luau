@@ -42,7 +42,6 @@ local function locale() return player:GetAttribute("Language") or "ko" end
 
 local HUD = {}
 local ICON_HIT = 44
-local METER_HEIGHT = 28
 
 local FONT = Enum.Font.FredokaOne
 local refs = {}
@@ -887,7 +886,22 @@ local function mountIconTooltips(safe, guide, buttons)
 	end
 end
 
+-- 최상단 줄 (시안 기준)
+--   · 가운데: 짧은 한 줄 행동 안내(코치 바). 로블록스 기본 메뉴 오른쪽의 상단바 영역(TopbarSafeInsets)에 둔다.
+--   · 오른쪽: 보유금 | Lv + 경험치 | ★평판 을 하나의 둥근 바에 묶는다. 누르면 다음 목표 시트.
+--   · 오른쪽 측면: 작은 공통 아이콘 메뉴(세로 한 줄).
+-- 모바일·좁은 화면은 상단바가 좁아 안내를 Safe 영역 맨 위 가운데로 내린다.
+local STATS_H = 36
 local function mountTopHUD(safe, cash, status, mobile)
+	local top = Instance.new("ScreenGui")
+	top.Name = "BasakTopbar"
+	top.ResetOnSpawn = false
+	top.ScreenInsets = Enum.ScreenInsets.TopbarSafeInsets
+	top.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	top.DisplayOrder = 1
+	top.Parent = refs.gui.Parent
+	refs.topbar = top
+
 	local guide = Instance.new("Frame")
 	guide.Name = "TopGuide"
 	guide.BackgroundTransparency = 1
@@ -914,18 +928,59 @@ local function mountTopHUD(safe, cash, status, mobile)
 		refs.hintText.TextWrapped = true
 	end
 
+	-- 보유금 · 레벨 · 경험치 · 평판 통합 바
+	local stats = Instance.new("Frame")
+	stats.Name = "StatsBar"
+	stats.AnchorPoint = Vector2.new(1, 0.5)
+	stats.Position = UDim2.new(1, -8, 0.5, 0)
+	stats.AutomaticSize = Enum.AutomaticSize.X
+	stats.Size = UDim2.fromOffset(0, STATS_H)
+	stats.BackgroundColor3 = Palette.CreamLight
+	stats.Parent = top
+	corner(stats, UDim.new(1, 0))
+	stroke(stats, 0.55)
+	pad(stats, 12, 0)
+	local statsLayout = Kit.list(stats, Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center)
+	statsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	refs.stats = stats
+
+	-- 영업 상태는 글자 대신 작은 점으로만 (초록: 영업 중, 빨강: 마감)
+	status.Visible = false
+	refs.statusDot.Parent = stats
+	refs.statusDot.LayoutOrder = 1
+	refs.statusDot.Size = UDim2.fromOffset(9, 9)
+
+	cash.Parent = stats
+	cash.LayoutOrder = 2
+	cash.BackgroundTransparency = 1
+	local cashStroke = cash:FindFirstChildOfClass("UIStroke")
+	if cashStroke then cashStroke:Destroy() end
+	local cashPad = cash:FindFirstChildOfClass("UIPadding")
+	cashPad.PaddingLeft, cashPad.PaddingRight = UDim.new(0, 0), UDim.new(0, 2)
+	cash.Size = UDim2.fromOffset(0, STATS_H)
+	cash.Coin.Size = UDim2.fromOffset(20, 20)
+	cash.Coin.Position = UDim2.new(0, 0, 0.5, -10)
+	refs.cashText.TextSize = mobile and 16 or 19
+	refs.cashText.Position = UDim2.new(0, 26, 0.5, 0)
+
+	local divider = Instance.new("Frame")
+	divider.Name = "Divider"
+	divider.LayoutOrder = 3
+	divider.Size = UDim2.fromOffset(2, 18)
+	divider.BackgroundColor3 = Palette.CreamShade
+	divider.BorderSizePixel = 0
+	divider.Parent = stats
+
+	local badge = refs.levelBadge
+	badge.Parent = stats
+	badge.LayoutOrder = 4
+	badge.BackgroundTransparency = 1
+	local badgeStroke = badge:FindFirstChildOfClass("UIStroke")
+	if badgeStroke then badgeStroke:Destroy() end
+
 	local buttons = { refs.recipeButton, refs.settingsButton, refs.shopButton, refs.venueButton, refs.help, refs.exit }
 	if refs.devButton then table.insert(buttons, refs.devButton) end
 
-	for _, meter in { cash, status } do
-		local padding = meter:FindFirstChildOfClass("UIPadding")
-		padding.PaddingLeft, padding.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
-	end
-	refs.cashText.TextSize, refs.statusText.TextSize = 14, 14
-	cash.Coin.Size = UDim2.fromOffset(16, 16)
-	cash.Coin.Position = UDim2.new(0, 0, 0.5, -8)
-	refs.cashText.Position = UDim2.new(0, 22, 0.5, 0)
-	refs.statusText.Position = UDim2.new(0, 18, 0.5, 0)
 	if mobile then
 		refs.toasts.Position = UDim2.new(0.5, 0, 1, -44)
 		refs.toasts.Size = UDim2.new(1, 0, 0, 36)
@@ -937,41 +992,34 @@ local function mountTopHUD(safe, cash, status, mobile)
 	refs.settingsPanel.Position = UDim2.fromScale(0.5, 0.5)
 	refs.settingsPanel.ZIndex = 20
 
-	local meters = {
-		{ cash, refs.cashText, 22 },
-		{ status, refs.statusText, 18 },
-	}
-	for _, entry in meters do
-		local meter, text = table.unpack(entry)
-		meter.AutomaticSize = Enum.AutomaticSize.None
-		text.AutomaticSize = Enum.AutomaticSize.None
-		text.TextTruncate = Enum.TextTruncate.AtEnd
-		text.TextXAlignment = Enum.TextXAlignment.Left
-	end
-
 	local settingsScale = Instance.new("UIScale")
 	settingsScale.Parent = refs.settingsPanel
 	local function resize()
 		local width, height = safe.AbsoluteSize.X, safe.AbsoluteSize.Y
 		if width <= 0 or height <= 0 then return end
-		local meterWidth = 0
-		for _, entry in meters do
-			local meter, text, inset = table.unpack(entry)
-			local measured = TextService:GetTextSize(text.Text, text.TextSize, text.Font, Vector2.new(width, 64)).X
-			local textWidth = math.min(measured + 2, math.max(0, math.floor((width - 8) / 2) - inset - 16))
-			text.Size = UDim2.fromOffset(textWidth, METER_HEIGHT)
-			local meterSize = textWidth + inset + 16
-			meter.Size = UDim2.fromOffset(meterSize, METER_HEIGHT)
-			meterWidth = math.max(meterWidth, meterSize)
+		local barHeight = top.AbsoluteSize.Y
+		stats.Size = UDim2.fromOffset(0, math.clamp(barHeight - 8, 28, STATS_H))
+
+		-- 안내 바: 화면 가운데 기준, 상단바에서 보유금 바와 겹치지 않을 때만 상단바에 둔다.
+		local topOrigin, topWidth = top.AbsolutePosition.X, top.AbsoluteSize.X
+		local statsLeft = stats.AbsolutePosition.X - topOrigin - 10
+		local centerX = workspace.CurrentCamera.ViewportSize.X / 2 - topOrigin
+		local half = math.min(280, centerX - 8, statsLeft - centerX)
+		if not mobile and barHeight >= 30 and half >= 150 then
+			guide.Parent = top
+			guide.AnchorPoint = Vector2.new(0.5, 0.5)
+			guide.Position = UDim2.new(0, centerX, 0.5, 0)
+			guide.Size = UDim2.fromOffset(half * 2, 0)
+		else
+			guide.Parent = safe
+			guide.AnchorPoint = Vector2.new(0.5, 0)
+			guide.Position = UDim2.fromScale(0.5, 0)
+			guide.Size = UDim2.fromOffset(math.min(mobile and 360 or 560, math.max(160, width - 2 * (ICON_HIT + 8))), 0)
 		end
-		local centerWidth = width - 2 * (meterWidth + 8)
-		local stacked = width < 540 or centerWidth < 240
-		guide.Size = UDim2.fromOffset(math.min(mobile and 360 or 560, stacked and width or centerWidth), 0)
-		local meterY = stacked and guide.AbsoluteSize.Y + 4 or 0
-		cash.Position = UDim2.fromOffset(0, meterY)
-		status.Position = UDim2.new(1, 0, 0, meterY)
-		ProgressHUD.layout(0, meterY + METER_HEIGHT + 4)
-		local railY = meterY + METER_HEIGHT + 4
+		-- 목표 시트·운영 패널: 오른쪽 아이콘 줄 왼쪽, 맨 위
+		ProgressHUD.layout(-(ICON_HIT + 8), 0, true)
+
+		local railY = 0
 		local rows = math.min(#buttons, math.max(1, math.floor((height - railY) / ICON_HIT)))
 		for i, button in buttons do
 			local row = (i - 1) % rows
@@ -988,44 +1036,31 @@ local function mountTopHUD(safe, cash, status, mobile)
 		end
 		settingsScale.Scale = math.min(1, height / 384)
 	end
-	for _, entry in meters do
-		entry[2]:GetPropertyChangedSignal("Text"):Connect(resize)
+	local queued = false
+	local function schedule()
+		if queued then return end
+		queued = true
+		task.defer(function()
+			queued = false
+			resize()
+		end)
 	end
-	guide:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
-	safe:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+	stats:GetPropertyChangedSignal("AbsoluteSize"):Connect(schedule)
+	top:GetPropertyChangedSignal("AbsoluteSize"):Connect(schedule)
+	top:GetPropertyChangedSignal("AbsolutePosition"):Connect(schedule)
+	safe:GetPropertyChangedSignal("AbsoluteSize"):Connect(schedule)
 	resize()
 	return guide
 end
 
--- 주문 카드 규격 (PC 기준 고정 크기). 모바일/작은 화면은 목록 전체에 UIScale을 걸어 비율을 유지한 채 줄인다.
-local CARD_W, CARD_H = 110, 150
-local ACTION_H, ACTION_GAP = 24, 4
-local ORDER_GAP = 10
+-- 주문 카드 (왼쪽 위, 접이식 세로 목록). 모바일/작은 화면은 목록 전체에 UIScale을 걸어 비율을 유지한 채 줄인다.
+local ROW_W, HEAD_H = 300, 60
+local ACTION_H = 26
+local ORDER_GAP = 6
 local LIST_PAD = 3
-local MIN_ORDER_SCALE = 0.55
-local ORDER_HEIGHT_SHARE = 0.2 -- 카드 줄 높이 상한 (화면 높이 비율)
-local ORDER_RIGHT_SHARE = 0.47 -- 카드 줄 오른쪽 끝 상한 (화면 너비 비율, 가운데 손님 앞에서 멈춤)
+local MIN_ORDER_SCALE = 0.6
 
--- 조상까지 모두 보이는 GUI인지 확인 (숨겨진 버튼은 배치 계산에서 뺀다)
-local function shownOnScreen(object)
-	if not object or not object.Parent then return false end
-	local node = object
-	while node and node:IsA("GuiObject") do
-		if not node.Visible then return false end
-		node = node.Parent
-	end
-	return node ~= nil and (not node:IsA("ScreenGui") or node.Enabled)
-end
-
-local function orderSideControls(cash, status)
-	return {
-		cash, status, refs.recipeButton, refs.settingsButton, refs.help, refs.shopButton,
-		refs.venueButton, refs.exit, refs.devButton, refs.panLeft, refs.panRight,
-		refs.levelBadge, refs.opsPanel,
-	}
-end
-
-local function mountOrders(gui, guide, cash, status)
+local function mountOrders(gui, guide)
 	local layer = Instance.new("ScreenGui")
 	layer.Name = "BasakOrders"
 	layer.ResetOnSpawn = false
@@ -1045,12 +1080,11 @@ local function mountOrders(gui, guide, cash, status)
 	list.Name = "Orders"
 	list.BackgroundTransparency = 1
 	list.BorderSizePixel = 0
-	list.AnchorPoint = Vector2.new(0.5, 0)
-	list.AutomaticCanvasSize = Enum.AutomaticSize.X
+	list.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	list.CanvasSize = UDim2.fromOffset(0, 0)
 	list.ScrollBarThickness = 4
 	list.ScrollBarImageColor3 = Palette.BrownSoft
-	list.ScrollingDirection = Enum.ScrollingDirection.X
+	list.ScrollingDirection = Enum.ScrollingDirection.Y
 	list.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
 	list.Visible = false
 	list.Parent = area
@@ -1060,8 +1094,7 @@ local function mountOrders(gui, guide, cash, status)
 	end
 	listPadding.Parent = list
 	local layout = Instance.new("UIListLayout")
-	layout.FillDirection = Enum.FillDirection.Horizontal
-	layout.VerticalAlignment = Enum.VerticalAlignment.Top
+	layout.FillDirection = Enum.FillDirection.Vertical
 	layout.Padding = UDim.new(0, ORDER_GAP)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = list
@@ -1069,80 +1102,32 @@ local function mountOrders(gui, guide, cash, status)
 	listScale.Parent = list
 	refs.orderList = list
 
-	local blockers = orderSideControls(cash, status)
-
 	local function resize()
 		local width, height = area.AbsoluteSize.X, area.AbsoluteSize.Y
 		if width <= 0 or height <= 0 then return end
 		local origin = area.AbsolutePosition
-		local count, hasActions = 0, false
+		local count = 0
 		for _, slot in list:GetChildren() do
-			if slot:IsA("Frame") then
-				count += 1
-				hasActions = hasActions or slot.Actions.Visible
-			end
+			if slot:IsA("Frame") then count += 1 end
 		end
-		local slotHeight = CARD_H + (hasActions and ACTION_GAP + ACTION_H or 0)
-		for _, slot in list:GetChildren() do
-			if slot:IsA("Frame") then slot.Size = UDim2.fromOffset(CARD_W, slotHeight) end
-		end
-		local designHeight = slotHeight + LIST_PAD * 2
-		-- 카드 줄이 화면 높이의 20%를 넘지 않게 해 영업창 밖 손님과 조리 시야를 지킨다.
-		local scale = math.clamp(height * ORDER_HEIGHT_SHARE / designHeight, MIN_ORDER_SCALE, 1)
-
-		-- 배치: 맨 위 한 줄 안내바(guide) 바로 아래, 왼쪽 정렬.
-		-- 조리 카메라는 첫 손님을 화면 가운데, 다음 손님을 오른쪽에 두므로 카드는 화면 왼쪽 절반만 쓴다.
-		if guide.Position.Y.Offset ~= 0 then guide.Position = UDim2.new(0.5, 0, 0, 0) end
+		local scale = math.clamp(math.min(height / 700, width / 1100), MIN_ORDER_SCALE, 1)
+		local edge = refs.mobile and 6 or 12
 		local y = 8
-		if guide.AbsoluteSize.Y > 2 then
+		-- 안내 바가 Safe 영역 왼쪽까지 내려와 있으면(좁은 화면) 그 아래부터
+		if guide.Parent ~= refs.topbar and guide.AbsoluteSize.Y > 2
+			and guide.AbsolutePosition.X - origin.X < edge + (ROW_W + 2 * LIST_PAD) * scale then
 			y = math.max(y, guide.AbsolutePosition.Y + guide.AbsoluteSize.Y - origin.Y + 6)
 		end
-		if cash.Position.Y.Offset > 0 then
-			-- 좁은 화면: 보유금/상태가 안내 아래로 쌓였으면 그 아래에 둔다.
-			y = math.max(y, cash.AbsolutePosition.Y + cash.AbsoluteSize.Y - origin.Y + 6)
+		-- 아래쪽 한계: 화면 높이의 72%, 모바일 시점 버튼 위
+		local bottom = height * 0.72
+		if refs.panLeft and refs.panLeft.Visible then
+			bottom = math.min(bottom, refs.panLeft.AbsolutePosition.Y - origin.Y - 6)
 		end
-
-		local edge = refs.mobile and 4 or 12
-		local left, rightLimit = edge, width - edge
-		for _ = 1, 4 do
-			local top, bottom = origin.Y + y, origin.Y + y + designHeight * scale
-			local lowest = nil
-			left, rightLimit = edge, width - edge
-			for _, blocker in blockers do
-				if shownOnScreen(blocker) then
-					local p, s = blocker.AbsolutePosition, blocker.AbsoluteSize
-					if s.X > 0 and s.Y > 0 and p.Y < bottom and p.Y + s.Y > top then
-						if p.X + s.X / 2 < origin.X + width / 2 then
-							left = math.max(left, p.X + s.X - origin.X + 8)
-						else
-							rightLimit = math.min(rightLimit, p.X - origin.X - 8)
-						end
-						lowest = math.max(lowest or 0, p.Y + s.Y - origin.Y + 6)
-					end
-				end
-			end
-			-- 왼쪽 절반(손님이 서지 않는 쪽)까지만 쓰되, 카드 한 장 자리는 항상 남긴다.
-			rightLimit = math.min(rightLimit, math.max(width * ORDER_RIGHT_SHARE, left + (CARD_W + 2 * LIST_PAD) * scale))
-			local available = rightLimit - left
-			if refs.mobile then
-				-- 모바일: 카드 2장이 한 화면에 들어오도록 비율을 유지하며 축소
-				local two = 2 * CARD_W + ORDER_GAP + 2 * LIST_PAD
-				scale = math.clamp(math.min(scale, available / two), MIN_ORDER_SCALE, 1)
-			end
-			if available >= (CARD_W + 2 * LIST_PAD) * scale or not lowest then break end
-			-- 왼쪽 요소 때문에 카드 한 장도 못 들어가면 그 요소들 아래로 내린다.
-			y = lowest
-		end
-
-		local available = math.max(0, rightLimit - left)
-		local contentWidth = count * CARD_W + math.max(0, count - 1) * ORDER_GAP + 2 * LIST_PAD
-		local maxWidth = math.max(CARD_W + 2 * LIST_PAD, available / scale)
-		local overflow = contentWidth > maxWidth
+		local content = layout.AbsoluteContentSize.Y / math.max(listScale.Scale, 0.01) + 2 * LIST_PAD
+		local maxHeight = math.max(HEAD_H + 2 * LIST_PAD, (bottom - y) / scale)
 		listScale.Scale = scale
-		list.AnchorPoint = Vector2.new(0, 0)
-		list.Position = UDim2.fromOffset(left, y)
-		-- 넘치면 가로 스크롤 (스크롤바 자리를 카드 아래에 따로 둔다)
-		list.Size = UDim2.fromOffset(math.min(contentWidth, maxWidth), designHeight + (overflow and 6 or 0))
+		list.Position = UDim2.fromOffset(edge, y)
+		list.Size = UDim2.fromOffset(ROW_W + 2 * LIST_PAD + (content > maxHeight and 6 or 0), math.min(content, maxHeight))
 		list.Visible = count > 0
 	end
 
@@ -1155,16 +1140,15 @@ local function mountOrders(gui, guide, cash, status)
 			resize()
 		end)
 	end
-	local watched = { area, guide }
-	cash:GetPropertyChangedSignal("Position"):Connect(schedule)
-	for _, blocker in blockers do table.insert(watched, blocker) end
-	for _, object in watched do
+	layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(schedule)
+	for _, object in { area, guide, refs.panLeft } do
 		if object then
 			object:GetPropertyChangedSignal("AbsoluteSize"):Connect(schedule)
 			object:GetPropertyChangedSignal("AbsolutePosition"):Connect(schedule)
 			object:GetPropertyChangedSignal("Visible"):Connect(schedule)
 		end
 	end
+	guide:GetPropertyChangedSignal("Parent"):Connect(schedule)
 	refs.layoutOrders = resize
 end
 
@@ -1858,7 +1842,7 @@ function HUD.init()
 
 	local guide = mountTopHUD(safe, cash, status, mobile)
 	CoachPanel.init(gui, guide, mobile)
-	mountOrders(gui, guide, cash, status)
+	mountOrders(gui, guide)
 	if not mobile then
 		local entries = {
 			{ recipeButton, "ui.recipeBook", "  [B]" },
@@ -1949,7 +1933,8 @@ function HUD.refreshKitchen()
 		and (player:GetAttribute("VenueType") ~= "Shop" or ProgressHUD.nearShopKitchen())
 	ProgressHUD.refreshOps()
 	if inKitchen then HUD.refreshAssembly() end
-	refs.controls.Visible = inKitchen and not refs.mobile
+	-- 조작법은 환영 화면에서 한 번 보여 준다. 조리 중에는 화면을 가리지 않도록 숨긴다.
+	refs.controls.Visible = false
 	if refs.mobile then
 		refs.panLeft.Visible = inKitchen
 		refs.panRight.Visible = inKitchen
@@ -1980,7 +1965,8 @@ function HUD.pointerOverUI(point: Vector2, fromMouse: boolean?): boolean
 	if refs.goalsSheet and refs.goalsSheet.Visible then return true end
 	if refs.progression.Visible or refs.recipeBook.Visible or refs.settingsPanel.Visible or CoachPanel.welcomeOpen() then return true end
 	for _, gui in refs.gui.Parent:GetGuiObjectsAtPosition(point.X, point.Y) do
-		if gui == refs.orderList or (gui:IsA("GuiButton") and gui:IsDescendantOf(refs.gui)) then
+		if gui == refs.orderList or gui:IsDescendantOf(refs.orderList)
+			or (gui:IsA("GuiButton") and (gui:IsDescendantOf(refs.gui) or gui:IsDescendantOf(refs.topbar))) then
 			return true
 		end
 	end
@@ -2108,23 +2094,24 @@ function HUD.notify(text: string, tone: string?)
 end
 
 ----------------------------------------------------------------------------- 주문 카드
--- 세로형 미니 카드 110×150 (PC 기준). 모든 요소는 고정 오프셋으로 배치해 글자가 영역을 벗어나지 않게 한다.
---  상단 4~22   : 주문번호 · (키오스크 표시) · 식사/포장 배지
---  중앙 26~104 : 3D 토스트 분해도
---  하단 106~146: 메뉴명 / 수량 · 남은 시간 / 시간 게이지
+-- 접이식 주문 카드 (시안 기준, PC 300px 폭)
+--  접힘 (높이 60): 완성 토스트 미리보기 · "#번호 메뉴 ×수량" / 주문 유형 · 시간 게이지 · 남은 시간 · 펼치기 화살표
+--  펼침: 3D 분해도 + "쌓는 순서 (아래→위)" 목록 + 조립 진행도. 한 번에 한 장만 펼친다.
+-- 모든 글자는 고정 칸 안에서 크기를 줄여 맞춘다(칸 밖으로 넘치지 않음).
 
-local CARD_PAD = 7
-local VIEW_TOP, VIEW_H = 26, 78
-local VIEW_W = CARD_W - 12
+local THUMB_W, THUMB_H = 56, 48
+local TEXT_X = 8 + THUMB_W + 10
+local CHEVRON_W = 28
 local VIEW_FOV = 30
-local VIEW_FILL = 0.94 -- 분해도가 미리보기 칸을 채우는 비율
+local VIEW_FILL = 0.94 -- 모델이 미리보기 칸을 채우는 비율
 local VIEW_DIR = Vector3.new(0.42, 0.62, 1).Unit -- 앞쪽 위에서 비스듬히 내려다보는 시점
-local LAYER_GAP = 0.34 -- 재료 사이 간격 (층 구분이 확실히 보이도록)
+local LAYER_GAP = 0.42 -- 분해도 재료 사이 간격 (층 구분이 확실히 보이도록)
 local LAYER_YAW = math.rad(28)
 local URGENT_SECONDS = 30
+local ROW_H, ROW_GAP = 24, 3
 
-local TIME_OK_BG, TIME_OK_TEXT = Color3.fromHex("E3EAD9"), Color3.fromHex("5F7A52")
-local TIME_URGENT_BG, TIME_URGENT_TEXT = Color3.fromHex("F7DCD2"), Color3.fromHex("B5523A")
+local TIME_OK_TEXT = Color3.fromHex("5F7A52")
+local TIME_URGENT_TEXT = Color3.fromHex("B5523A")
 local VIEW_BG = Color3.fromHex("F1E6D5")
 
 -- 모델 BoundingBox의 8개 꼭짓점이 모두 화면 안에 들어오는 최소 거리로 카메라를 둔다.
@@ -2149,20 +2136,24 @@ local function fitCamera(camera: Camera, bounds: CFrame, size: Vector3, aspect: 
 	camera.CFrame = CFrame.lookAt(bounds.Position + VIEW_DIR * distance, bounds.Position)
 end
 
-local function explodedPreview(parent: Instance, layers: { any })
+local function layerKind(layer)
+	return type(layer) == "table" and layer.kind or layer
+end
+
+-- gap: 재료 사이 간격 (0에 가까우면 완성 토스트, 크면 분해도)
+local function toastPreview(parent: Instance, name: string, layers: { any }, position: UDim2, size: Vector2, gap: number)
 	local view = Instance.new("ViewportFrame")
-	view.Name = "ExplodedView"
-	view.Position = UDim2.fromOffset((CARD_W - VIEW_W) / 2, VIEW_TOP)
-	view.Size = UDim2.fromOffset(VIEW_W, VIEW_H)
+	view.Name = name
+	view.Position = position
+	view.Size = UDim2.fromOffset(size.X, size.Y)
 	view.BorderSizePixel = 0
 	view.BackgroundColor3 = VIEW_BG
-	-- 이전 값(Ambient 133 + Light 187)은 윗면이 하얗게 날아갔다. 합이 255 근처가 되도록 낮추고
-	-- 빛을 카메라 쪽 위에서 비춰 윗면/옆면 명암 차이로 층이 구분되게 한다.
+	-- 합이 255 근처가 되도록 해 윗면이 하얗게 날아가지 않게 하고, 위에서 비춰 층마다 명암이 생기게 한다.
 	view.Ambient = Color3.fromRGB(110, 102, 96)
 	view.LightColor = Color3.fromRGB(196, 188, 178)
 	view.LightDirection = Vector3.new(-0.5, -1, -0.7)
 	view.Parent = parent
-	corner(view, UDim.new(0, 8))
+	corner(view, UDim.new(0, 10))
 
 	local world = Instance.new("WorldModel")
 	world.Parent = view
@@ -2170,12 +2161,12 @@ local function explodedPreview(parent: Instance, layers: { any })
 	stack.Parent = world
 	local y = 0
 	for layerIndex, layer in layers do
-		local kind = type(layer) == "table" and layer.kind or layer
+		local kind = layerKind(layer)
 		local food = ItemVisuals.build(kind)
 		food:SetAttribute("LayerIndex", layerIndex)
 		food.Parent = stack
 		food:PivotTo(CFrame.new(0, y, 0) * CFrame.Angles(0, LAYER_YAW, 0))
-		y += (Cooking.LayerHeight[kind] or 0.12) + LAYER_GAP
+		y += (Cooking.LayerHeight[kind] or 0.12) + gap
 		local cooked = Cooking.Colors[kind]
 		for _, part in food:GetDescendants() do
 			if part:IsA("BasePart") then
@@ -2187,27 +2178,13 @@ local function explodedPreview(parent: Instance, layers: { any })
 		end
 	end
 
-	-- 조립 진행 배지: 도마에 쌓인 재료가 이 메뉴의 순서와 맞으면 "3/5"처럼 보여 준다
-	local build = Instance.new("TextLabel")
-	build.Name = "BuildPill"
-	build.AnchorPoint = Vector2.new(0, 1)
-	build.Position = UDim2.new(0, 3, 1, -3)
-	build.Size = UDim2.fromOffset(44, 16)
-	build.BackgroundColor3 = Theme.Color.Primary
-	build.TextColor3 = Theme.Color.TextStrong
-	build.Font = FONT
-	build.TextSize = 11
-	build.Visible = false
-	build.ZIndex = 3
-	build.Parent = view
-	corner(build, UDim.new(1, 0))
-
 	local camera = Instance.new("Camera")
 	camera.FieldOfView = VIEW_FOV
-	local bounds, size = stack:GetBoundingBox()
-	fitCamera(camera, bounds, size, VIEW_W / VIEW_H)
+	local bounds, extent = stack:GetBoundingBox()
+	fitCamera(camera, bounds, extent, size.X / size.Y)
 	camera.Parent = view
 	view.CurrentCamera = camera
+	return view
 end
 
 local function cardText(parent, name, size, x, y, width, height, alignment, color)
@@ -2232,87 +2209,168 @@ local function cardText(parent, name, size, x, y, width, height, alignment, colo
 	return text
 end
 
+local expandedId = nil
+local applyAssembly
+
+local function detailHeight(count)
+	return math.max(150, 36 + count * (ROW_H + ROW_GAP) + 6)
+end
+
+-- 펼친 카드: 3D 분해도(왼쪽) + 쌓는 순서 목록(오른쪽, 위가 마지막 층)
+local function buildDetail(slot)
+	local detail = slot.Card.Detail
+	local menu = Menu.Items[slot:GetAttribute("MenuId")]
+	for _, child in detail:GetChildren() do
+		if child:IsA("GuiObject") then child:Destroy() end
+	end
+	if not menu then return end
+	local layers = menu.layers
+	local height = detailHeight(#layers)
+	detail.Size = UDim2.new(1, 0, 0, height)
+
+	local line = Instance.new("Frame")
+	line.Name = "Line"
+	line.BorderSizePixel = 0
+	line.BackgroundColor3 = Palette.CreamShade
+	line.Position = UDim2.fromOffset(10, 0)
+	line.Size = UDim2.new(1, -20, 0, 2)
+	line.Parent = detail
+
+	local viewW = 120
+	toastPreview(detail, "ExplodedView", layers, UDim2.fromOffset(8, 8), Vector2.new(viewW, height - 16), LAYER_GAP)
+
+	local listX = 8 + viewW + 8
+	local listW = ROW_W - listX - 10
+	local header = Instance.new("Frame")
+	header.Name = "OrderHeader"
+	header.Position = UDim2.fromOffset(listX, 8)
+	header.Size = UDim2.fromOffset(listW, 22)
+	header.BackgroundColor3 = Palette.ButterYellow
+	header.Parent = detail
+	corner(header, UDim.new(1, 0))
+	cardText(header, "Text", 13, 8, 0, listW - 16, 22, Enum.TextXAlignment.Center, Palette.BrownDeep).Text = T("order.stackOrder")
+
+	local rows = Instance.new("Frame")
+	rows.Name = "Layers"
+	rows.BackgroundTransparency = 1
+	rows.Position = UDim2.fromOffset(listX, 36)
+	rows.Size = UDim2.fromOffset(listW, height - 40)
+	rows.Parent = detail
+	local rowLayout = Instance.new("UIListLayout")
+	rowLayout.Padding = UDim.new(0, ROW_GAP)
+	rowLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	rowLayout.Parent = rows
+	for i, layer in layers do
+		local row = Instance.new("Frame")
+		row.Name = "Layer" .. i
+		row.LayoutOrder = #layers - i -- 위(마지막 층)부터 보여 준다
+		row.Size = UDim2.new(1, 0, 0, ROW_H)
+		row.BackgroundColor3 = Palette.CreamShade
+		row.Parent = rows
+		corner(row, UDim.new(1, 0))
+		cardText(row, "Text", 14, 10, 0, listW - 20, ROW_H, Enum.TextXAlignment.Left, Palette.BrownDeep).Text =
+			i .. ". " .. T("item." .. layerKind(layer))
+	end
+end
+
+local function setExpanded(id)
+	expandedId = id
+	if not refs.orderList then return end
+	for _, slot in refs.orderList:GetChildren() do
+		if slot:IsA("Frame") and slot:FindFirstChild("Card") then
+			local open = id ~= nil and slot:GetAttribute("OrderId") == id
+			local detail = slot.Card.Detail
+			if open and not detail:FindFirstChild("ExplodedView") then buildDetail(slot) end
+			if not open then
+				-- 접은 카드의 3D 미리보기는 지워 메모리와 렌더링 비용을 아낀다
+				for _, child in detail:GetChildren() do
+					if child:IsA("GuiObject") then child:Destroy() end
+				end
+			end
+			detail.Visible = open
+			slot.Card.Head.Chevron.Text = open and "▲" or "▼"
+			slot.Card.BackgroundColor3 = open and Palette.MilkCream or Palette.CreamLight
+		end
+	end
+	applyAssembly()
+	refs.layoutOrders()
+end
+
 local function makeCard(t)
 	local slot = Instance.new("Frame")
 	slot.Name = "Order" .. t.id
 	slot.BackgroundTransparency = 1
-	slot.Size = UDim2.fromOffset(CARD_W, CARD_H)
+	slot.AutomaticSize = Enum.AutomaticSize.Y
+	slot.Size = UDim2.fromOffset(ROW_W, 0)
 	slot:SetAttribute("Language", locale())
+	slot:SetAttribute("OrderId", t.id)
 	slot.Parent = refs.orderList
+	local slotLayout = Instance.new("UIListLayout")
+	slotLayout.Padding = UDim.new(0, 4)
+	slotLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	slotLayout.Parent = slot
 
 	local card = Instance.new("Frame")
 	card.Name = "Card"
-	card.Size = UDim2.fromOffset(CARD_W, CARD_H)
+	card.LayoutOrder = 1
+	card.AutomaticSize = Enum.AutomaticSize.Y
+	card.Size = UDim2.fromOffset(ROW_W, 0)
 	card.BackgroundColor3 = Palette.CreamLight
 	card.ClipsDescendants = true
 	card.Parent = slot
-	corner(card, UDim.new(0, 12))
-	local edge = stroke(card, 0.45)
+	corner(card, UDim.new(0, 16))
+	local edge = stroke(card, 0.5)
 	edge.Name = "Edge"
 	edge.Thickness = 1.5
 	edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	local cardLayout = Instance.new("UIListLayout")
+	cardLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	cardLayout.Parent = card
 
-	-- 상단: 주문번호 (+ 키오스크 표시)
-	local head = Instance.new("Frame")
+	-- 접힌 줄 (누르면 펼치기/접기)
+	local head = Instance.new("TextButton")
 	head.Name = "Head"
+	head.LayoutOrder = 1
+	head.Text = ""
+	head.AutoButtonColor = false
 	head.BackgroundTransparency = 1
-	head.Position = UDim2.fromOffset(CARD_PAD, 4)
-	head.Size = UDim2.fromOffset(44, 18)
+	head.Size = UDim2.new(1, 0, 0, HEAD_H)
 	head.Parent = card
-	local headLayout = Instance.new("UIListLayout")
-	headLayout.FillDirection = Enum.FillDirection.Horizontal
-	headLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	headLayout.Padding = UDim.new(0, 3)
-	headLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	headLayout.Parent = head
-	local number = label(head, "#" .. t.number, 15, Palette.BrownDeep)
-	number.Name = "Number"
-	number.LayoutOrder = 1
-	if t.channel == "Kiosk" then
-		local mark = label(head, Channels.Devices.Kiosk.mark, 10, Palette.CreamLight)
-		mark.Name = "ChannelMark"
-		mark.LayoutOrder = 2
-		mark.AutomaticSize = Enum.AutomaticSize.None
-		mark.Size = UDim2.fromOffset(13, 13)
-		mark.BackgroundTransparency = 0
-		mark.BackgroundColor3 = Palette.BrownSoft
-		corner(mark, UDim.new(0, 4))
-	end
-
-	-- 상단 오른쪽: 식사/포장/배달 배지 (아이콘 + 짧은 글자)
-	local badge = Instance.new("Frame")
-	badge.Name = "FulfilmentBadge"
-	badge.AnchorPoint = Vector2.new(1, 0)
-	badge.Position = UDim2.new(1, -6, 0, 5)
-	badge.Size = UDim2.fromOffset(52, 17)
-	badge.BackgroundColor3 = Palette.MilkCream
-	badge.Parent = card
-	corner(badge, UDim.new(1, 0))
-	cardText(badge, "Fulfilment", 11, 3, 0, 46, 17, Enum.TextXAlignment.Center)
+	head.Activated:Connect(function()
+		setExpanded(expandedId ~= t.id and t.id or nil)
+	end)
 
 	local menu = Menu.Items[t.menuId]
-	if menu then explodedPreview(card, menu.layers) end
+	if menu then
+		local thumb = toastPreview(head, "Thumb", menu.layers, UDim2.fromOffset(8, (HEAD_H - THUMB_H) / 2),
+			Vector2.new(THUMB_W, THUMB_H), 0.015)
+		-- 조립 진행 배지: 도마에 쌓인 재료가 이 메뉴의 순서와 맞으면 "3/5"
+		local build = Instance.new("TextLabel")
+		build.Name = "BuildPill"
+		build.AnchorPoint = Vector2.new(1, 1)
+		build.Position = UDim2.new(1, 2, 1, 2)
+		build.Size = UDim2.fromOffset(34, 16)
+		build.BackgroundColor3 = Theme.Color.Primary
+		build.TextColor3 = Theme.Color.TextStrong
+		build.Font = FONT
+		build.TextSize = 11
+		build.Visible = false
+		build.ZIndex = 3
+		build.Parent = thumb
+		corner(build, UDim.new(1, 0))
+	end
 
-	-- 하단: 메뉴명 / 수량 · 남은 시간 / 게이지
-	local inner = CARD_W - CARD_PAD * 2
-	cardText(card, "Title", 14, CARD_PAD, 106, inner, 16)
-	cardText(card, "Quantity", 14, CARD_PAD, 124, 34, 15)
-	local timePill = Instance.new("Frame")
-	timePill.Name = "TimePill"
-	timePill.AnchorPoint = Vector2.new(1, 0)
-	timePill.Position = UDim2.new(1, -CARD_PAD + 1, 0, 123)
-	timePill.Size = UDim2.fromOffset(52, 17)
-	timePill.BackgroundColor3 = TIME_OK_BG
-	timePill.Parent = card
-	corner(timePill, UDim.new(1, 0))
-	cardText(timePill, "Time", 12, 3, 0, 46, 17, Enum.TextXAlignment.Center, TIME_OK_TEXT)
-
+	local textW = ROW_W - TEXT_X - CHEVRON_W - 4
+	cardText(head, "Title", 17, TEXT_X, 7, textW, 22)
+	cardText(head, "Fulfilment", 13, TEXT_X, 33, 60, 20, Enum.TextXAlignment.Left, Palette.BrownSoft)
+	local timeW = 44
+	local barX = TEXT_X + 64
 	local barBack = Instance.new("Frame")
 	barBack.Name = "BarBack"
 	barBack.BackgroundColor3 = Palette.CreamShade
-	barBack.Position = UDim2.fromOffset(CARD_PAD, CARD_H - 8)
-	barBack.Size = UDim2.fromOffset(inner, 4)
-	barBack.Parent = card
+	barBack.Position = UDim2.fromOffset(barX, 39)
+	barBack.Size = UDim2.fromOffset(ROW_W - CHEVRON_W - 6 - timeW - 6 - barX, 8)
+	barBack.Parent = head
 	corner(barBack, UDim.new(1, 0))
 	local bar = Instance.new("Frame")
 	bar.Name = "Bar"
@@ -2321,13 +2379,25 @@ local function makeCard(t)
 	bar.Size = UDim2.fromScale(1, 1)
 	bar.Parent = barBack
 	corner(bar, UDim.new(1, 0))
+	cardText(head, "Time", 14, ROW_W - CHEVRON_W - 4 - timeW, 32, timeW, 22, Enum.TextXAlignment.Right, TIME_OK_TEXT)
+	local chevron = cardText(head, "Chevron", 12, ROW_W - CHEVRON_W - 2, 0, CHEVRON_W - 6, HEAD_H, Enum.TextXAlignment.Center, Palette.BrownSoft)
+	chevron.Font = Enum.Font.GothamBlack
+	chevron.Text = "▼"
 
-	-- 주문 버튼은 카드 아래 별도 줄에 두어 모든 카드의 미리보기 크기를 같게 유지한다.
+	local detail = Instance.new("Frame")
+	detail.Name = "Detail"
+	detail.LayoutOrder = 2
+	detail.BackgroundTransparency = 1
+	detail.Size = UDim2.new(1, 0, 0, 150)
+	detail.Visible = false
+	detail.Parent = card
+
+	-- 주문 버튼(배달 수락·거절, 픽업, 직원에게 넘기기)은 카드 아래 별도 줄
 	local actions = Instance.new("Frame")
 	actions.Name = "Actions"
+	actions.LayoutOrder = 2
 	actions.BackgroundTransparency = 1
-	actions.Position = UDim2.fromOffset(0, CARD_H + ACTION_GAP)
-	actions.Size = UDim2.fromOffset(CARD_W, ACTION_H)
+	actions.Size = UDim2.fromOffset(ROW_W, ACTION_H)
 	actions.Visible = false
 	actions.Parent = slot
 	local actionLayout = Instance.new("UIListLayout")
@@ -2350,11 +2420,11 @@ local function makeCard(t)
 		button.AutoButtonColor = true
 		button.Parent = actions
 		local limit = Instance.new("UITextSizeConstraint")
-		limit.MaxTextSize = 12
+		limit.MaxTextSize = 14
 		limit.MinTextSize = 8
 		limit.Parent = button
-		pad(button, 4, 0)
-		corner(button, UDim.new(0, 7))
+		pad(button, 6, 0)
+		corner(button, UDim.new(1, 0))
 		stroke(button, 0.75).Thickness = 1
 		return button
 	end
@@ -2411,7 +2481,7 @@ local function shortMenuName(menuId)
 end
 
 -- 도마(메인 조립대)에 쌓인 재료와 각 주문 레시피를 비교해 카드에 진행도를 표시한다.
--- 순서가 맞는 주문만 "n/전체"가 뜨고, 아직 안 쌓은 층은 미리보기에서 흐리게 보인다.
+-- 순서가 맞는 주문만 "n/전체"가 뜨고, 펼친 카드에서는 쌓은 층에 ✓, 다음 층을 노랗게 강조한다.
 local assemblyStack = ""
 local function mainBoard()
 	local truckId = player:GetAttribute("TruckId")
@@ -2426,36 +2496,46 @@ local function mainBoard()
 	return nil
 end
 
-local function applyAssembly()
+function applyAssembly()
 	if not refs.orderList then return end
 	local placed = assemblyStack == "" and {} or string.split(assemblyStack, ",")
 	for _, slot in refs.orderList:GetChildren() do
-		local view = slot:IsA("Frame") and slot:FindFirstChild("Card") and slot.Card:FindFirstChild("ExplodedView")
-		local menu = view and Menu.Items[slot:GetAttribute("MenuId")]
-		if view and menu then
+		local card = slot:IsA("Frame") and slot:FindFirstChild("Card")
+		local menu = card and Menu.Items[slot:GetAttribute("MenuId")]
+		if menu then
 			local total = #menu.layers
-			local matches = #placed > 0 and #placed <= total
-			if matches then
-				for i, kind in placed do
-					local want = menu.layers[i]
-					want = type(want) == "table" and want.kind or want
-					if want ~= kind then matches = false break end
-				end
+			local matches = #placed <= total
+			for i, kind in placed do
+				if layerKind(menu.layers[i]) ~= kind then matches = false break end
 			end
 			local done = matches and #placed or 0
-			local pill = view:FindFirstChild("BuildPill")
+			local thumb = card.Head:FindFirstChild("Thumb")
+			local pill = thumb and thumb:FindFirstChild("BuildPill")
 			if pill then
-				pill.Visible = matches
-				pill.Text = (done >= total and "✓ " or "") .. done .. "/" .. total
+				pill.Visible = matches and done > 0
+				pill.Text = (done >= total and "✓" or "") .. done .. "/" .. total
 				pill.BackgroundColor3 = done >= total and Theme.Color.Success or Theme.Color.Primary
 				pill.TextColor3 = done >= total and Theme.Color.TextOnDark or Theme.Color.TextStrong
 			end
-			local world = view:FindFirstChildOfClass("WorldModel")
+			local rows = card.Detail:FindFirstChild("Layers")
+			if rows then
+				for i, layer in menu.layers do
+					local row = rows:FindFirstChild("Layer" .. i)
+					if row then
+						local isDone, isNext = matches and i <= done, matches and i == done + 1
+						row.BackgroundColor3 = isDone and Theme.Color.SuccessSoft or isNext and Palette.ButterYellow or Palette.CreamShade
+						row.Text.Text = (isDone and "✓ " or isNext and "▶ " or "") .. i .. ". " .. T("item." .. layerKind(layer))
+						row.Text.TextColor3 = isDone and Theme.Color.SuccessText or Palette.BrownDeep
+					end
+				end
+			end
+			local view = card.Detail:FindFirstChild("ExplodedView")
+			local world = view and view:FindFirstChildOfClass("WorldModel")
 			local stackModel = world and world:FindFirstChildOfClass("Model")
 			if stackModel then
 				for _, food in stackModel:GetChildren() do
 					local index = food:GetAttribute("LayerIndex")
-					local ghost = matches and index and index > done
+					local ghost = matches and done > 0 and index and index > done
 					for _, part in food:GetDescendants() do
 						if part:IsA("BasePart") then
 							local base = part:GetAttribute("BaseTransparency")
@@ -2497,6 +2577,7 @@ function HUD.setOrders(list)
 		if t.channel == "Delivery" then Tips.show("delivery") elseif t.channel == "Kiosk" then Tips.show("kiosk") end
 	end
 	local alive = {}
+	local firstActive = nil
 	for i, t in orders do
 		local name = "Order" .. t.id
 		alive[name] = true
@@ -2509,28 +2590,26 @@ function HUD.setOrders(list)
 		slot:SetAttribute("MenuId", t.menuId)
 		slot.LayoutOrder = i
 
-		local card = slot.Card
+		local head = slot.Card.Head
 		local delivery = t.channel == "Delivery"
 		local dineIn = t.fulfilment == "DineIn"
-		card.Title.Text = shortMenuName(t.menuId)
-		card.Quantity.Text = "×" .. (t.quantity or 1)
-		local badge = card.FulfilmentBadge
+		local mark = t.channel == "Kiosk" and (Channels.Devices.Kiosk.mark .. " ") or ""
+		head.Title.Text = string.format("%s#%02d %s ×%d", mark, tonumber(t.number) or 0, shortMenuName(t.menuId), t.quantity or 1)
 		if delivery then
-			badge.Fulfilment.Text = "🛵 " .. T("order.delivery")
-			badge.BackgroundColor3 = Palette.ButterYellow
+			head.Fulfilment.Text = "🛵 " .. T("order.delivery")
 		elseif dineIn then
-			badge.Fulfilment.Text = "🍴 " .. T("order.dine")
-			badge.BackgroundColor3 = Palette.MilkCream
+			head.Fulfilment.Text = "🍴 " .. T("order.dine")
 		else
-			badge.Fulfilment.Text = "🛍 " .. T("order.takeout")
-			badge.BackgroundColor3 = Palette.MilkCream
+			head.Fulfilment.Text = "🛍 " .. T("order.takeout")
 		end
+		local card = slot.Card
 		card:SetAttribute("Deadline", t.deadline)
 		card:SetAttribute("Total", t.patienceTotal)
 		card:SetAttribute("Status", t.status)
 
 		local actions = slot.Actions
 		local actionable = t.status == "Accepted" or t.status == "Cooking" or t.status == "Ready"
+		if actionable and not firstActive then firstActive = t.id end
 		local handoff = actionable and player:GetAttribute("StaffOnDuty") == true
 		local pickup = actions:FindFirstChild("Pickup")
 		local showPickup = pickup ~= nil and actionable and (delivery or not handoff)
@@ -2554,7 +2633,14 @@ function HUD.setOrders(list)
 			slot:Destroy()
 		end
 	end
-	refs.layoutOrders()
+	if expandedId and not alive["Order" .. expandedId] then expandedId = nil end
+	-- 튜토리얼: 처음 받은 주문은 펼쳐서 쌓는 순서를 바로 보여 준다
+	local tutorial = player:GetAttribute(player:GetAttribute("VenueType") == "Shop" and "ShopTutorialDone" or "TutorialDone") == false
+	if tutorial and not expandedId and firstActive and refs.autoExpanded ~= firstActive then
+		refs.autoExpanded = firstActive
+		expandedId = firstActive
+	end
+	setExpanded(expandedId)
 	HUD.updateTimers()
 	HUD.refreshAssembly()
 end
@@ -2564,43 +2650,44 @@ function HUD.updateTimers()
 	for _, slot in refs.orderList:GetChildren() do
 		if slot:IsA("Frame") then
 			local card = slot.Card
+			local head = card.Head
 			local deadline = card:GetAttribute("Deadline")
 			local total = card:GetAttribute("Total")
 			local status = card:GetAttribute("Status")
-			local bar = card.BarBack.Bar
-			local pill = card.TimePill
+			local bar = head.BarBack.Bar
+			local time = head.Time
 			local edge = card.Edge
 			local timed = deadline and total and status ~= "Served" and status ~= "Cancelled" and status ~= "Rejected"
 			local left = timed and math.max(0, math.ceil(deadline - now)) or 0
 			local urgent = timed and left <= URGENT_SECONDS
 			if timed and status ~= "AwaitingPickup" then
-				pill.Time.Text = string.format("%02d:%02d", math.floor(left / 60), left % 60)
+				time.Text = string.format("%02d:%02d", math.floor(left / 60), left % 60)
 			else
 				-- 시간 제한이 없는 주문(튜토리얼)·기사 대기 등은 상태를 보여 준다.
-				pill.Time.Text = status and T("status." .. status) or ""
+				time.Text = status and T("status." .. status) or ""
 			end
-			pill.BackgroundColor3 = urgent and TIME_URGENT_BG or TIME_OK_BG
-			pill.Time.TextColor3 = urgent and TIME_URGENT_TEXT or TIME_OK_TEXT
+			time.TextColor3 = urgent and TIME_URGENT_TEXT or TIME_OK_TEXT
 
 			if timed then
 				local f = math.clamp((deadline - now) / total, 0, 1)
 				bar.Size = UDim2.fromScale(f, 1)
 				bar.BackgroundColor3 = urgent and Palette.TomatoRed or (f > 0.35 and Palette.SageGreen or Palette.ButterDeep)
 			elseif status ~= "Cancelled" and status ~= "Rejected" then
-				-- 시간 제한 없는 주문(튜토리얼)과 완료 주문은 가득 찬 막대
 				bar.Size = UDim2.fromScale(1, 1)
 				bar.BackgroundColor3 = Palette.SageGreen
 			else
 				bar.Size = UDim2.fromScale(0, 1)
 			end
 
-			-- 30초 이하: 빨간 테두리 / 완성: 초록 테두리
+			-- 30초 이하: 빨간 테두리 / 완성: 초록 테두리 / 펼친 카드: 버터색 테두리
 			if urgent then
 				edge.Color, edge.Thickness, edge.Transparency = Palette.TomatoRed, 2.5, 0
 			elseif status == "Ready" then
 				edge.Color, edge.Thickness, edge.Transparency = Palette.SageGreen, 2.5, 0
+			elseif slot:GetAttribute("OrderId") == expandedId then
+				edge.Color, edge.Thickness, edge.Transparency = Palette.ButterDeep, 2.5, 0
 			else
-				edge.Color, edge.Thickness, edge.Transparency = Palette.ToastBrown, 1.5, 0.45
+				edge.Color, edge.Thickness, edge.Transparency = Palette.ToastBrown, 1.5, 0.5
 			end
 		end
 	end

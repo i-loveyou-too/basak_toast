@@ -99,11 +99,11 @@ local function buildCustomer(courier): Model
 	Shapes.part({ name = "ClickBox", size = Vector3.new(2.9, 3.4, 2.6), cf = CFrame.new(0, 4.0, 0), color = skin,
 		alpha = 1, collide = false, query = true, shadow = false, parent = m })
 
-	-- 말풍선
+	-- 말풍선: 손님 얼굴과 조리대를 가리지 않도록 작은 이모지 하나만 (메뉴·남은 시간은 주문 카드에 있다)
 	local bubble = Instance.new("BillboardGui")
 	bubble.Name = "Bubble"
 	bubble.Adornee = head
-	bubble.Size = UDim2.fromOffset(170, 62)
+	bubble.Size = UDim2.fromOffset(46, 40)
 	bubble.StudsOffset = Vector3.new(0, 2.0, 0)
 	bubble.MaxDistance = 70
 	bubble.LightInfluence = 0
@@ -123,8 +123,8 @@ local function buildCustomer(courier): Model
 	local text = Instance.new("TextLabel")
 	text.Name = "Text"
 	text.BackgroundTransparency = 1
-	text.Position = UDim2.new(0, 10, 0, 6)
-	text.Size = UDim2.new(1, -20, 0, 34)
+	text.Position = UDim2.fromOffset(4, 3)
+	text.Size = UDim2.new(1, -8, 1, -6)
 	text.Font = Enum.Font.FredokaOne
 	text.TextColor3 = Palette.ToastBrown
 	text.TextScaled = true
@@ -135,6 +135,7 @@ local function buildCustomer(courier): Model
 	barBack.BackgroundColor3 = Palette.CreamShade
 	barBack.Position = UDim2.new(0, 14, 1, -16)
 	barBack.Size = UDim2.new(1, -28, 0, 7)
+	barBack.Visible = false
 	barBack.Parent = frame
 	Instance.new("UICorner", barBack).CornerRadius = UDim.new(1, 0)
 	local bar = Instance.new("Frame")
@@ -334,7 +335,7 @@ function CustomerService:spawn(truckId: string)
 			c.state = "KioskQueued"
 			c.deadline = now() + CFG.OrderingPatience
 			model:SetAttribute("State", c.state)
-			self:setBubble(c, Localize.get(owner:GetAttribute("Language") or "ko", "bubble.kioskQueue"), 1)
+			self:setBubble(c, "", 1)
 			return
 		end
 		c.state = "Ordering"
@@ -347,7 +348,7 @@ function CustomerService:spawn(truckId: string)
 			c.deadline = now() + CFG.OrderingPatience
 			c.ticket = self.S.OrderService:create(owner.UserId, c.id, c.menuId, c.deadline, CFG.OrderingPatience, c.fulfilment)
 		end
-		self:setBubble(c, Localize.get((owner:GetAttribute("Language") or "ko"), "bubble.ordering"), 1)
+		self:setBubble(c, "❗", 1) -- 주문할 준비가 됐다는 작은 표시
 		Feedback.fx(owner, "Order", model:GetPivot().Position)
 	end)
 end
@@ -366,13 +367,12 @@ function CustomerService:leave(c, mood: string)
 		store.spots[c.spot] = nil
 		if not refs.isShop then self:advanceLine(c.truckId) end
 	end
-	local locale = c.owner and (c.owner:GetAttribute("Language") or "ko") or "ko"
 	if mood == "happy" then
-		self:setBubble(c, Localize.get(locale, "bubble.happy"), nil)
+		self:setBubble(c, "😋", nil)
 	elseif mood == "meh" then
-		self:setBubble(c, Localize.get(locale, "bubble.meh"), nil)
+		self:setBubble(c, "😐", nil)
 	elseif mood == "angry" then
-		self:setBubble(c, Localize.get(locale, "bubble.angry"), 0)
+		self:setBubble(c, "😠", 0)
 	else
 		self:setBubble(c, "", nil)
 	end
@@ -538,7 +538,7 @@ function CustomerService:acceptGuest(player, refs, c)
 	end
 	c.state = refs.isShop and "MovingToWait" or "Waiting"
 	model:SetAttribute("State", c.state)
-	self:setBubble(c, menuName, 1)
+	self:setBubble(c, "", 1)
 	local message = c.channel == "Kiosk" and "notify.kioskPaid" or "notify.orderTaken"
 	Feedback.notify(player, message, { menu = menuName }, "good")
 	Feedback.fx(player, "Order")

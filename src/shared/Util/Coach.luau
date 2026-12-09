@@ -227,7 +227,9 @@ function Coach.next(s, Menu)
 				end
 				return putAway(s, held)
 			end
-			if (need[k] or 0) > 0 and (#board > 0 or k == "Bread") and (k ~= "Bread" or nextKind == "Bread") then
+			-- 주문서 순서대로: 다음 층이면 쌓고, 아니면 보관대에 둔다(보관대가 꽉 찼을 때만 순서를 앞당겨 쌓는다).
+			local fallback = (need[k] or 0) > 0 and not freeTray(s) and (#board > 0 or k == "Bread") and (k ~= "Bread" or nextKind == "Bread")
+			if k == nextKind or fallback then
 				return result("coach.stack", { { kind = "board" } }, { item = k })
 			end
 			return putAway(s, held)
@@ -256,6 +258,15 @@ function Coach.next(s, Menu)
 		local it = tray.item
 		if it and it.kind == nextKind and not it.burnt then
 			return result("coach.takeFromTray", { { kind = "item", id = it.id } }, { item = it.kind })
+		end
+	end
+	-- 다 익었지만 아직 쌓을 차례가 아닌 재료는 타기 전에 보관대로 옮긴다(튜토리얼이 멈춰 보이던 원인)
+	if freeTray(s) then
+		for _, slot in s.slots do
+			local it = slot.item
+			if it and not it.inMold and it.flips > 0 and READY[it.downState] and not it.burnt and it.kind ~= nextKind then
+				return result("coach.pickUpPark", { { kind = "item", id = it.id } }, { item = it.kind }, true)
+			end
 		end
 	end
 	for _, slot in s.slots do

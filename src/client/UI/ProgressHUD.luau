@@ -145,6 +145,7 @@ local function nextCelebration()
 	refs.celebAction = item.action
 	Kit.open(refs.celeb, refs.celebCard)
 	Kit.pop(refs.celebStar, 1.5)
+	if item.party then Kit.confetti(refs.celeb.Parent) end
 	local token = (refs.celeb:GetAttribute("Token") or 0) + 1
 	refs.celeb:SetAttribute("Token", token)
 	if item.autoClose then
@@ -374,7 +375,10 @@ function ProgressHUD.mount(safe: Frame, gui: ScreenGui, options)
 			-- 판매 직후 배지 옆에 "+16 XP"를 잠깐 띄운다
 			local float = refs.xpFloat
 			float.Text = T("progress.saleXp", { xp = gained })
-			float.Position = badge.Position + UDim2.fromOffset(badge.AbsoluteSize.X + 6, 4)
+			-- 배지는 상단 통합 바(다른 화면 층)에 있으므로 화면 좌표로 바로 아래에 띄운다
+			local origin = safe.AbsolutePosition
+			float.Position = UDim2.fromOffset(badge.AbsolutePosition.X - origin.X + 40,
+				math.max(0, badge.AbsolutePosition.Y + badge.AbsoluteSize.Y + 4 - origin.Y))
 			float.Visible = true
 			float.TextTransparency = 0
 			Kit.pop(float, 1.3)
@@ -409,6 +413,7 @@ function ProgressHUD.mount(safe: Frame, gui: ScreenGui, options)
 		local done = player:GetAttribute("TutorialDone")
 		if wasDone == false and done == true then
 			celebrate({
+				party = true,
 				title = T("tutorial.firstSaleTitle"),
 				body = T("tutorial.firstSaleBody"),
 				button = T("tutorial.firstSaleNext"),
@@ -424,8 +429,16 @@ function ProgressHUD.mount(safe: Frame, gui: ScreenGui, options)
 end
 
 -- 보유금 배지 아래에 레벨 배지·운영 패널·목표 시트를 차례로 놓는다 (HUD 배치 계산에서 호출)
-function ProgressHUD.layout(x: number, y: number)
+-- fromRight: 레벨 배지가 상단 통합 바에 들어가 있을 때. 시트·운영 패널을 Safe 오른쪽 위(x는 오른쪽 끝 기준)에 둔다.
+function ProgressHUD.layout(x: number, y: number, fromRight: boolean?)
 	if not refs.badge then return end
+	if fromRight then
+		for _, panel in { refs.sheet, refs.ops } do
+			panel.AnchorPoint = Vector2.new(1, 0)
+			panel.Position = UDim2.new(1, x, 0, y)
+		end
+		return
+	end
 	refs.badge.Position = UDim2.fromOffset(x, y)
 	refs.sheet.Position = UDim2.fromOffset(x, y + 34)
 	refs.ops.Position = UDim2.fromOffset(x, y + 34)
