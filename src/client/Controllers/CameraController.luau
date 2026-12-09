@@ -1,6 +1,6 @@
 --!nonstrict
 -- 카메라 시스템 (GDD 7장): 이동/여행은 Roblox 기본 3인칭, 조리는 1인칭 고정 시점.
--- 조리 시점은 트럭/매장 안 "KitchenCamera" 기준점보다 조금 높고 뒤에서, 약 34도 내려다보며
+-- 조리 시점은 트럭/매장 안 "KitchenCamera" 기준점보다 조금 높고 뒤에서, 약 27도 내려다보며
 -- 철판·계란 틀·조립대·재료와 영업창 밖 손님까지 한 화면에 담는다. 커서는 자유롭게 움직이고,
 -- 시점은 조금만 둘러볼 수 있다. 화면 비율이 달라도(PC·모바일·태블릿) 기본 구도가 같도록 FOV를 맞춘다.
 --   PC: A/D 또는 ←/→ (누르고 있기), 우클릭 드래그, 트랙패드 두 손가락
@@ -21,9 +21,12 @@ local CameraController = {}
 -- ▼ 조리 시점 튜닝값 (Studio에서 보며 조정)
 -- 기준점(KitchenCamera, 트럭 좌표 0, 7.5, -3.3)에서 위로/뒤로 옮기는 거리(stud).
 -- 트럭 천장 안쪽은 약 8.55, 뒷벽 안쪽 면은 -4.1이라 그보다 안쪽에 둔다. 벽에 닿으면 아래 레이캐스트가 당겨 준다.
-local KITCHEN_EYE_RAISE = 0.6
-local KITCHEN_EYE_BACK = 0.55
-local KITCHEN_PITCH_DOWN = math.rad(34) -- 기본 내려다보는 각도 (요청 범위 25~40도)
+-- 눈높이는 천장 바로 아래(약 8.15), 뒷벽 바로 앞(약 -3.75)으로 트럭 안에서 가장 높고 깊은 자리다.
+local KITCHEN_EYE_RAISE = 0.65
+local KITCHEN_EYE_BACK = 0.45
+-- 27도: 앞쪽 보관 트레이부터 철판·도마·재료, 영업창 밖 손님 얼굴까지 한 화면에 들어온다.
+-- (34도는 창 위쪽과 손님이 화면 맨 위로 밀려 주문 카드에 가렸다)
+local KITCHEN_PITCH_DOWN = math.rad(27) -- 기본 내려다보는 각도 (요청 범위 25~40도)
 -- 세로 FOV. 16:9 기준 가로 약 102도로 조리대 양 끝까지 담는다. (이전 78은 광각 왜곡이 컸다)
 local KITCHEN_FOV = 70
 local KITCHEN_REF_ASPECT = 16 / 9
@@ -429,6 +432,11 @@ function CameraController.stepZoom(delta: number)
 	CameraController.setZoom((player:GetAttribute("CameraZoom") or 2) + delta)
 end
 
+-- 튜토리얼이 대상을 보여 주려고 시점을 돌릴 때 위아래로는 이 범위만 움직인다.
+-- (이전에는 손님을 비추려고 18도까지 들어 올려 천장이 보이고 조리대가 화면 아래로 밀렸다)
+local FOCUS_MIN_PITCH = math.rad(-8)
+local FOCUS_MAX_PITCH = math.rad(5)
+
 -- 튜토리얼: 대상이 화면 밖(또는 가장자리)에 있으면 시점을 부드럽게 돌려 보여 준다.
 function CameraController.focus(target: Instance?, force: boolean?)
 	if not active or not target then return false end
@@ -454,7 +462,7 @@ function CameraController.focus(target: Instance?, force: boolean?)
 	yaw = math.clamp(math.atan2(rel.X, -rel.Z), -MAX_YAW, MAX_YAW)
 	local horizontal = math.sqrt(rel.X * rel.X + rel.Z * rel.Z)
 	local elevation = math.atan2(rel.Y, math.max(horizontal, 0.1))
-	pitch = math.clamp(elevation + (CameraController.currentPitchDown or KITCHEN_PITCH_DOWN), MIN_PITCH, MAX_PITCH)
+	pitch = math.clamp(elevation + (CameraController.currentPitchDown or KITCHEN_PITCH_DOWN), FOCUS_MIN_PITCH, FOCUS_MAX_PITCH)
 	return true
 end
 

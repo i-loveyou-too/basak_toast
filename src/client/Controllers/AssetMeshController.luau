@@ -13,6 +13,7 @@ local active = {}
 local fallbackOwners = {}
 local occluderFades = {}
 local queued = {}
+local waiting = {}
 local working = false
 local disabled = false
 
@@ -29,9 +30,24 @@ local function decode(mesh, id)
 			buffer.readu8(data, offset + 2)), 1)
 		offset += 4
 	end
+	-- The generated data has a bottom-center origin. A MeshPart made from an
+	-- EditableMesh keeps the mesh's own origin (Studio check: it is not
+	-- recentred), so the vertices are moved here to put the box center at the
+	-- origin. attach() then lifts each part by half its height onto the anchor.
+	local positions = table.create(vertexCount)
+	local low, high = Vector3.one * math.huge, -Vector3.one * math.huge
+	local vertexStart = offset
 	for i = 1, vertexCount do
-		vertices[i] = mesh:AddVertex(Vector3.new(buffer.readi16(data, offset), buffer.readi16(data, offset + 2),
-			buffer.readi16(data, offset + 4)) / 32760)
+		local position = Vector3.new(buffer.readi16(data, offset), buffer.readi16(data, offset + 2),
+			buffer.readi16(data, offset + 4)) / 32760
+		positions[i] = position
+		low, high = low:Min(position), high:Max(position)
+		offset += 9
+	end
+	local center = (low + high) / 2
+	offset = vertexStart
+	for i = 1, vertexCount do
+		vertices[i] = mesh:AddVertex(positions[i] - center)
 		local normal = Vector3.new(buffer.readi8(data, offset + 6), buffer.readi8(data, offset + 7), buffer.readi8(data, offset + 8))
 		normals[i] = mesh:AddNormal(normal.Magnitude > 0 and normal.Unit or Vector3.yAxis)
 		offset += 9
@@ -46,29 +62,67 @@ local function decode(mesh, id)
 		mesh:SetFaceNormals(face, { normals[a], normals[b], normals[c] })
 		offset += 7
 	end
+	return center, high - low
 end
 
-local function getTemplate(id)
-	if cache[id] ~= nil then return cache[id] or nil end
+local users = {}
+local retryAt = {}
+local RETRY_DELAY = 4
 
-	if disabled or not Geometry:FindFirstChild(id) then return nil end
+-- Editable meshes share a small client memory budget. Free the templates that
+-- no skin uses any more so the kitchen in front of the player can load.
+local function freeUnusedTemplates()
+	local freed = 0
+	for id, template in cache do
+		if template and (users[id] or 0) <= 0 then
+			template.part:Destroy()
+			template.mesh:Destroy()
+			cache[id] = nil
+			freed += 1
+		end
+	end
+	return freed
+end
+
+local function createTemplate(id)
 	local mesh
 	local ok, result = pcall(function()
 		mesh = AssetService:CreateEditableMesh()
 		if not mesh then return nil end
-		decode(mesh, id)
-		local center, size = mesh:GetCenter(), mesh:GetSize()
+		local center, size = decode(mesh, id)
 		local part = AssetService:CreateMeshPartAsync(Content.fromObject(mesh), {
 			CollisionFidelity = Enum.CollisionFidelity.Box,
 		})
 		return { part = part, center = center, size = size, mesh = mesh }
 	end)
-	if not ok or not result then
-		if mesh then mesh:Destroy() elseif not ok then disabled = true end
+	if mesh and not (ok and result) then mesh:Destroy() end
+	return ok, result
+end
+
+local function getTemplate(id)
+	if cache[id] ~= nil then return cache[id] or nil end
+	if disabled or not Geometry:FindFirstChild(id) then return nil end
+	if retryAt[id] and os.clock() < retryAt[id] then return nil end
+
+	local ok, result = createTemplate(id)
+	if ok and not result and freeUnusedTemplates() > 0 then
+		ok, result = createTemplate(id)
+	end
+	if not ok then
+		disabled = true
 		cache[id] = false
-		warn("[Basak assets] Using original visual for " .. id .. ": " .. tostring(result or "editable mesh budget exhausted"))
+		warn("[Basak assets] Using original visual for " .. id .. ": " .. tostring(result))
 		return nil
 	end
+	if not result then
+		-- Budget is full: keep the original shape for now and try again later.
+		if not retryAt[id] then
+			warn("[Basak assets] Using original visual for " .. id .. " until mesh memory frees up")
+		end
+		retryAt[id] = os.clock() + RETRY_DELAY
+		return nil
+	end
+	retryAt[id] = nil
 	cache[id] = result
 	return result
 end
@@ -109,6 +163,7 @@ local function remove(anchor)
 	if not entry then return end
 	for _, connection in entry.connections do connection:Disconnect() end
 	if entry.part then entry.part:Destroy() end
+	users[entry.id] = (users[entry.id] or 1) - 1
 	for fallback, modifier in entry.fallback do
 		fallbackOwners[fallback] = nil
 		local fade = occluderFades[fallback]
@@ -137,7 +192,12 @@ local function attach(anchor)
 	local entry = active[anchor]
 	if entry and entry.id == id then return end
 	local template = getTemplate(id)
-	if not template or not anchor:IsDescendantOf(workspace) or templateId(anchor) ~= id then return end
+	if not template then
+		if not entry then waiting[anchor] = true end
+		return
+	end
+	if not anchor:IsDescendantOf(workspace) or templateId(anchor) ~= id then return end
+	waiting[anchor] = nil
 
 	remove(anchor)
 	local part = template.part:Clone()
@@ -153,6 +213,7 @@ local function attach(anchor)
 
 	entry = { id = id, part = part, fallback = {}, connections = {} }
 	active[anchor] = entry
+	users[id] = (users[id] or 0) + 1
 	local primary, follow
 	local function updateTransform()
 		part.Size = anchor.Size * template.size
@@ -206,6 +267,35 @@ local function attach(anchor)
 	part.Parent = anchor
 end
 
+local Players = game:GetService("Players")
+local NEAR_DISTANCE = 140 -- 이 거리 안의 외형만 메시로 바꾼다
+local FAR_DISTANCE = 220 -- 이보다 멀어지면 메시를 내려 메모리를 돌려준다
+
+local function ownVenue()
+	local player = Players.LocalPlayer
+	local truckId = player and player:GetAttribute("TruckId")
+	local trucks = truckId and workspace:FindFirstChild("Trucks")
+	return trucks and (trucks:FindFirstChild("FoodTruck_" .. truckId) or trucks:FindFirstChild("Shop_" .. truckId))
+end
+
+-- 0: 내 주방(설비·재료·손에 든 것), 1: 내 트럭/매장 외관과 카메라 근처, nil: 멀어서 나중에
+local KITCHEN_FOLDERS = { "Interior", "Stations", "Items" }
+local function priority(anchor, venue, cameraPosition)
+	local camera = workspace.CurrentCamera
+	if camera and anchor:IsDescendantOf(camera) then return 0 end
+	local character = Players.LocalPlayer and Players.LocalPlayer.Character
+	if character and anchor:IsDescendantOf(character) then return 0 end
+	if venue and anchor:IsDescendantOf(venue) then
+		for _, name in KITCHEN_FOLDERS do
+			local folder = venue:FindFirstChild(name)
+			if folder and anchor:IsDescendantOf(folder) then return 0 end
+		end
+		return 1
+	end
+	if not cameraPosition or (anchor.Position - cameraPosition).Magnitude <= NEAR_DISTANCE then return 1 end
+	return nil
+end
+
 local function queue(anchor)
 	if not anchor:IsDescendantOf(workspace) then return end
 	queued[anchor] = true
@@ -215,10 +305,46 @@ local function queue(anchor)
 		while next(queued) do
 			local pending = queued
 			queued = {}
-			for object in pending do attach(object) end
+			local venue = ownVenue()
+			local camera = workspace.CurrentCamera
+			local cameraPosition = camera and camera.CFrame.Position
+			local first, later = {}, {}
+			for object in pending do
+				if object.Parent then
+					local rank = priority(object, venue, cameraPosition)
+					if rank == 0 then table.insert(first, object)
+					elseif rank == 1 then table.insert(later, object)
+					else waiting[object] = true end
+				end
+			end
+			for _, object in first do attach(object) end
+			for _, object in later do attach(object) end
 		end
 		working = false
 	end)
+end
+
+-- 멀어진 남의 트럭·매장 메시는 내리고, 기다리던 외형은 다시 시도한다.
+local function refreshDistance()
+	local venue = ownVenue()
+	local camera = workspace.CurrentCamera
+	local cameraPosition = camera and camera.CFrame.Position
+	if not cameraPosition then return end
+	for anchor in active do
+		if priority(anchor, venue, cameraPosition) == nil
+			and (anchor.Position - cameraPosition).Magnitude > FAR_DISTANCE then
+			remove(anchor)
+			waiting[anchor] = true
+		end
+	end
+	for anchor in waiting do
+		if not anchor:IsDescendantOf(workspace) then
+			waiting[anchor] = nil
+		elseif priority(anchor, venue, cameraPosition) ~= nil then
+			waiting[anchor] = nil
+			queue(anchor)
+		end
+	end
 end
 
 function Controller.init()
@@ -244,8 +370,20 @@ function Controller.init()
 		end
 		remove(anchor)
 		queued[anchor] = nil
+		waiting[anchor] = nil
 	end)
 	for _, anchor in CollectionService:GetTagged(Skin.Tag) do watch(anchor) end
+	task.spawn(function()
+		while true do
+			task.wait(2)
+			refreshDistance()
+		end
+	end)
+	local player = Players.LocalPlayer
+	if player then
+		player:GetAttributeChangedSignal("TruckId"):Connect(refreshDistance)
+		player:GetAttributeChangedSignal("InKitchen"):Connect(refreshDistance)
+	end
 end
 
 return Controller

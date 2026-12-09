@@ -1002,7 +1002,9 @@ local CARD_W, CARD_H = 110, 150
 local ACTION_H, ACTION_GAP = 24, 4
 local ORDER_GAP = 10
 local LIST_PAD = 3
-local MIN_ORDER_SCALE = 0.7
+local MIN_ORDER_SCALE = 0.55
+local ORDER_HEIGHT_SHARE = 0.2 -- 카드 줄 높이 상한 (화면 높이 비율)
+local ORDER_RIGHT_SHARE = 0.47 -- 카드 줄 오른쪽 끝 상한 (화면 너비 비율, 가운데 손님 앞에서 멈춤)
 
 -- 조상까지 모두 보이는 GUI인지 확인 (숨겨진 버튼은 배치 계산에서 뺀다)
 local function shownOnScreen(object)
@@ -1085,22 +1087,27 @@ local function mountOrders(gui, guide, cash, status)
 			if slot:IsA("Frame") then slot.Size = UDim2.fromOffset(CARD_W, slotHeight) end
 		end
 		local designHeight = slotHeight + LIST_PAD * 2
-		-- 카드 줄이 화면 높이의 30%를 넘지 않게 해 조리 시야를 지킨다.
-		local scale = math.clamp(height * 0.3 / designHeight, MIN_ORDER_SCALE, 1)
+		-- 카드 줄이 화면 높이의 20%를 넘지 않게 해 영업창 밖 손님과 조리 시야를 지킨다.
+		local scale = math.clamp(height * ORDER_HEIGHT_SHARE / designHeight, MIN_ORDER_SCALE, 1)
 
-		-- 주문 카드가 화면 맨 위 중앙을 차지하고, 튜토리얼 안내(guide)는 카드 바로 아래로 내린다.
-		-- 좁은 화면에서 보유금/상태가 안내 아래로 쌓인 경우에만 기존처럼 그 아래에 카드를 둔다.
-		local stacked = cash.Position.Y.Offset > 0
+		-- 배치: 맨 위 한 줄 안내바(guide) 바로 아래, 왼쪽 정렬.
+		-- 조리 카메라는 첫 손님을 화면 가운데, 다음 손님을 오른쪽에 두므로 카드는 화면 왼쪽 절반만 쓴다.
+		if guide.Position.Y.Offset ~= 0 then guide.Position = UDim2.new(0.5, 0, 0, 0) end
 		local y = 8
-		if stacked then
-			y = math.max(8, cash.AbsolutePosition.Y + cash.AbsoluteSize.Y - origin.Y + 6)
+		if guide.AbsoluteSize.Y > 2 then
+			y = math.max(y, guide.AbsolutePosition.Y + guide.AbsoluteSize.Y - origin.Y + 6)
+		end
+		if cash.Position.Y.Offset > 0 then
+			-- 좁은 화면: 보유금/상태가 안내 아래로 쌓였으면 그 아래에 둔다.
+			y = math.max(y, cash.AbsolutePosition.Y + cash.AbsoluteSize.Y - origin.Y + 6)
 		end
 
 		local edge = refs.mobile and 4 or 12
-		local available = width - edge * 2
+		local left, rightLimit = edge, width - edge
 		for _ = 1, 4 do
 			local top, bottom = origin.Y + y, origin.Y + y + designHeight * scale
-			local left, right, lowest = edge, edge, nil
+			local lowest = nil
+			left, rightLimit = edge, width - edge
 			for _, blocker in blockers do
 				if shownOnScreen(blocker) then
 					local p, s = blocker.AbsolutePosition, blocker.AbsoluteSize
@@ -1108,40 +1115,35 @@ local function mountOrders(gui, guide, cash, status)
 						if p.X + s.X / 2 < origin.X + width / 2 then
 							left = math.max(left, p.X + s.X - origin.X + 8)
 						else
-							right = math.max(right, origin.X + width - p.X + 8)
+							rightLimit = math.min(rightLimit, p.X - origin.X - 8)
 						end
 						lowest = math.max(lowest or 0, p.Y + s.Y - origin.Y + 6)
 					end
 				end
 			end
-			-- 화면 상단 중앙 정렬을 유지하기 위해 좌우 여백은 큰 쪽에 맞춘다.
-			available = width - 2 * math.max(left, right)
+			-- 왼쪽 절반(손님이 서지 않는 쪽)까지만 쓰되, 카드 한 장 자리는 항상 남긴다.
+			rightLimit = math.min(rightLimit, math.max(width * ORDER_RIGHT_SHARE, left + (CARD_W + 2 * LIST_PAD) * scale))
+			local available = rightLimit - left
 			if refs.mobile then
-				-- 모바일: 카드 3장이 한 화면에 들어오도록 비율을 유지하며 축소
-				local three = 3 * CARD_W + 2 * ORDER_GAP + 2 * LIST_PAD
-				scale = math.clamp(math.min(scale, available / three), MIN_ORDER_SCALE, 1)
+				-- 모바일: 카드 2장이 한 화면에 들어오도록 비율을 유지하며 축소
+				local two = 2 * CARD_W + ORDER_GAP + 2 * LIST_PAD
+				scale = math.clamp(math.min(scale, available / two), MIN_ORDER_SCALE, 1)
 			end
 			if available >= (CARD_W + 2 * LIST_PAD) * scale or not lowest then break end
-			-- 양옆 요소 때문에 카드 한 장도 못 들어가면 그 요소들 아래로 내린다.
+			-- 왼쪽 요소 때문에 카드 한 장도 못 들어가면 그 요소들 아래로 내린다.
 			y = lowest
 		end
 
+		local available = math.max(0, rightLimit - left)
 		local contentWidth = count * CARD_W + math.max(0, count - 1) * ORDER_GAP + 2 * LIST_PAD
 		local maxWidth = math.max(CARD_W + 2 * LIST_PAD, available / scale)
 		local overflow = contentWidth > maxWidth
 		listScale.Scale = scale
-		list.Position = UDim2.new(0.5, 0, 0, y)
+		list.AnchorPoint = Vector2.new(0, 0)
+		list.Position = UDim2.fromOffset(left, y)
 		-- 넘치면 가로 스크롤 (스크롤바 자리를 카드 아래에 따로 둔다)
 		list.Size = UDim2.fromOffset(math.min(contentWidth, maxWidth), designHeight + (overflow and 6 or 0))
 		list.Visible = count > 0
-
-		local guideY = 0
-		if not stacked and count > 0 then
-			local listBottom = origin.Y + y + (designHeight + (overflow and 6 or 0)) * scale
-			local parentTop = guide.AbsolutePosition.Y - guide.Position.Y.Offset
-			guideY = math.max(0, math.floor(listBottom + 8 - parentTop))
-		end
-		if guide.Position.Y.Offset ~= guideY then guide.Position = UDim2.new(0.5, 0, 0, guideY) end
 	end
 
 	local queued = false

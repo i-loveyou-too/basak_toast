@@ -326,38 +326,36 @@ end
 
 function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	refs.mobile = mobile
-	-- 안내 패널 (상단 중앙)
+	-- 안내바 (화면 맨 위 Safe Area, 얇은 한 줄). 조리대·손님 시야를 가리지 않도록 높이를 고정한다.
+	local BAR_H = mobile and 26 or 30
 	local panel = Instance.new("Frame")
 	panel.Name = "CoachPanel"
 	panel.LayoutOrder = 1
 	panel.AnchorPoint = Vector2.new(0.5, 0)
-	panel.Size = UDim2.fromScale(1, 0)
-	panel.AutomaticSize = Enum.AutomaticSize.Y
+	panel.Size = UDim2.new(1, 0, 0, BAR_H)
 	panel.BackgroundColor3 = Palette.CreamLight
-	panel.BackgroundTransparency = 0.02
+	panel.BackgroundTransparency = 0.08
 	panel.Visible = false
 	panel.Parent = guide
-	corner(panel, UDim.new(0, 18))
+	corner(panel, UDim.new(1, 0))
 	refs.panelStroke = stroke(panel, GUIDE, 2, 0)
 	local sizeLimit = Instance.new("UISizeConstraint")
-	sizeLimit.MaxSize = Vector2.new(720, 200)
+	sizeLimit.MaxSize = Vector2.new(720, BAR_H)
 	sizeLimit.Parent = panel
 	local layout = Instance.new("UIListLayout")
-	layout.FillDirection = Enum.FillDirection.Vertical
+	layout.FillDirection = Enum.FillDirection.Horizontal
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	layout.Padding = UDim.new(0, 4)
+	layout.VerticalAlignment = Enum.VerticalAlignment.Center
+	layout.Padding = UDim.new(0, 8)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = panel
 	local p = Instance.new("UIPadding")
-	p.PaddingLeft = UDim.new(0, 18)
-	p.PaddingRight = UDim.new(0, 18)
-	p.PaddingTop = UDim.new(0, 8)
-	p.PaddingBottom = UDim.new(0, 10)
+	p.PaddingLeft = UDim.new(0, 6)
+	p.PaddingRight = UDim.new(0, 12)
 	p.Parent = panel
 	if mobile then
 		panel.BackgroundTransparency = 0.05
-		p.PaddingLeft, p.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
-		p.PaddingTop, p.PaddingBottom = UDim.new(0, 4), UDim.new(0, 4)
+		p.PaddingLeft, p.PaddingRight = UDim.new(0, 4), UDim.new(0, 8)
 	end
 	local scale = Instance.new("UIScale")
 	scale.Parent = panel
@@ -387,14 +385,19 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	text.LayoutOrder = 2
 	text.BackgroundTransparency = 1
 	text.Font = FONT
-	text.TextSize = 21
+	text.TextSize = 17
 	text.TextColor3 = Palette.ToastBrown
-	text.TextWrapped = true
-	text.AutomaticSize = Enum.AutomaticSize.Y
-	text.Size = UDim2.fromScale(1, 0)
+	text.TextWrapped = false
+	text.TextTruncate = Enum.TextTruncate.AtEnd
+	text.AutomaticSize = Enum.AutomaticSize.X
+	text.Size = UDim2.new(0, 0, 1, 0)
 	text.Parent = panel
+	-- 한 줄에 다 안 들어가면 문구만 줄이고(말줄임) 배지·소개는 그대로 둔다.
+	local textFlex = Instance.new("UIFlexItem")
+	textFlex.FlexMode = Enum.UIFlexMode.Shrink
+	textFlex.Parent = text
 	local textLimit = Instance.new("UISizeConstraint")
-	textLimit.MaxSize = Vector2.new(680, 120)
+	textLimit.MaxSize = Vector2.new(mobile and 300 or 520, BAR_H)
 	textLimit.Parent = text
 	refs.text = text
 	refs.panel = panel
@@ -404,11 +407,16 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	intro.LayoutOrder = 2
 	intro.BackgroundColor3 = Theme.Color.SuccessSoft
 	intro.Font = Theme.Font.Body
-	intro.TextSize = mobile and 12 or 15
+	intro.TextSize = mobile and 11 or 13
 	intro.TextColor3 = Theme.Color.SuccessText
-	intro.TextWrapped = true
-	intro.AutomaticSize = Enum.AutomaticSize.Y
-	intro.Size = UDim2.fromScale(1, 0)
+	intro.TextWrapped = false
+	intro.TextTruncate = Enum.TextTruncate.AtEnd
+	intro.AutomaticSize = Enum.AutomaticSize.X
+	intro.Size = UDim2.new(0, 0, 0, mobile and 18 or 22)
+	local introFlex = Instance.new("UIFlexItem")
+	introFlex.FlexMode = Enum.UIFlexMode.Shrink
+	introFlex.ShrinkRatio = 2
+	introFlex.Parent = intro
 	intro.Visible = false
 	intro.Parent = panel
 	Kit.corner(intro, Theme.Radius.Medium)
@@ -435,11 +443,11 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 
 	local tourParent = panel
 	if mobile then
-		text.TextSize = 14
-		badge.TextSize = 12
+		text.TextSize = 13
+		badge.TextSize = 11
 		local actions = Instance.new("Frame")
 		actions.Name = "TourActions"
-		actions.Size = UDim2.new(1, 0, 0, 44)
+		actions.Size = UDim2.fromOffset(150, 22)
 		actions.LayoutOrder = 4
 		actions.BackgroundTransparency = 1
 		actions.Visible = false
@@ -450,23 +458,23 @@ function CoachPanel.init(gui: ScreenGui, guide: Frame, mobile: boolean)
 	local tourNext = button(tourParent, "", Palette.ButterYellow)
 	tourNext.Name = "TourNext"
 	tourNext.LayoutOrder = 4
-	tourNext.Size = UDim2.fromOffset(160, 34)
-	tourNext.TextSize = 16
+	tourNext.Size = UDim2.fromOffset(86, 22)
+	tourNext.TextSize = 13
 	tourNext.Visible = false
 	refs.tourNext = tourNext
 	local tourSkip = button(tourParent, "", Palette.CreamShade)
 	tourSkip.Name = "TourSkip"
 	tourSkip.LayoutOrder = 5
-	tourSkip.Size = UDim2.fromOffset(160, 30)
-	tourSkip.TextSize = 14
+	tourSkip.Size = UDim2.fromOffset(70, 22)
+	tourSkip.TextSize = 12
 	tourSkip.Visible = false
 	refs.tourSkip = tourSkip
 	if mobile then
 		for i, action in { tourNext, tourSkip } do
 			action.Position = UDim2.new((i - 1) / 2, i == 1 and 0 or 2, 0, 0)
 			action.Size = UDim2.new(0.5, -2, 1, 0)
-			action.TextSize = 13
-			action.TextWrapped = true
+			action.TextSize = 11
+			action.TextWrapped = false
 		end
 	end
 	tourNext.Activated:Connect(function()

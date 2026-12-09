@@ -95,6 +95,10 @@ local function buildCustomer(courier): Model
 		Shapes.ball(part({ name = "Bun", size = Vector3.one * 0.9, cf = CFrame.new(0, 5.6, 0.35), color = hair }))
 	end
 
+	-- 클릭 영역: 영업창 너머로 보이는 머리·어깨를 넉넉히 덮는 투명 판정 상자
+	Shapes.part({ name = "ClickBox", size = Vector3.new(2.9, 3.4, 2.6), cf = CFrame.new(0, 4.0, 0), color = skin,
+		alpha = 1, collide = false, query = true, shadow = false, parent = m })
+
 	-- 말풍선
 	local bubble = Instance.new("BillboardGui")
 	bubble.Name = "Bubble"

@@ -19,6 +19,7 @@ local TruckBuilder = {}
 local FLOOR_TOP = 1.4
 local COUNTER_TOP = 4.2
 local GRIDDLE_TOP = 4.57
+local ORDER_STEP_TOP = 1.1 -- 손님 발판 윗면 (OrderStep)
 
 function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storefront: boolean?)
 	local model = Instance.new("Model")
@@ -465,9 +466,11 @@ function TruckBuilder.build(id: string, origin: CFrame, parent: Instance, storef
 	local queue = {}
 	if not storefront then
 		Shapes.roundedSlab({ name = "Deck", size = Vector3.new(18.0, 0.1, 5.2), radius = 0.6, cf = L(-3.0, 0.05, 8.0), color = Palette.Path, parent = body })
+		-- 주문 발판: 손님이 1 stud 높이에 서서 조리 시점에서도 영업창 위로 얼굴과 어깨가 보인다.
+		Shapes.roundedSlab({ name = "OrderStep", size = Vector3.new(9.0, 1.0, 4.0), radius = 0.3, cf = L(-2.6, 0.6, 7.7), color = Palette.Wood, parent = body })
 		for i = 0, Cooking.Customer.MaxQueue - 1 do
 			-- 손님은 트럭 쪽(-Z)을 바라본다
-			queue[i + 1] = L(-i * 2.6, 0.1, 6.9 + i * 0.8)
+			queue[i + 1] = L(-i * 2.6, ORDER_STEP_TOP, 6.9 + i * 0.8)
 		end
 
 		-- 정면 화분과 A형 입간판
